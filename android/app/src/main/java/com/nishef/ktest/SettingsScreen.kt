@@ -497,7 +497,7 @@ private fun ActiveSettingsPanel(
         val savedFamily = savedValues["destination_family"] as? String ?: "both"
         KeyValue("Saved mode", savedMode)
         KeyValue("Saved method", savedMethod)
-        KeyValue("Saved coverage", if (savedCoverage == "proxy") "Local proxy" else "System-wide VPN")
+        KeyValue("Saved coverage", when (savedCoverage) { "proxy" -> "Local proxy"; "both" -> "VPN + proxy"; else -> "System-wide VPN" })
         KeyValue("Saved destination family", savedFamily)
         Hairline()
         if (active == null) {
@@ -516,6 +516,7 @@ private fun ActiveSettingsPanel(
             KeyValue("Core-selected method", current.optString("method").ifBlank { "Not reported" })
             KeyValue("Effective TLS", current.optString("tls_summary").ifBlank { "Not reported" })
             KeyValue("Destination family", current.optString("destination_family", active.family))
+            KeyValue("Session coverage selection", active.requestedCoverage)
             KeyValue("Coverage", if (active.vpn && vpnState == "tun_running_unverified") "VPN adapter running" else if (active.vpn) "VPN not confirmed" else "Local proxy")
             KeyValue("Active SOCKS5", current.optString("socks").ifBlank { "Not reported" }, mono = true)
             KeyValue("Active HTTP", current.optString("http").ifBlank { "Not reported" }, mono = true)
@@ -543,7 +544,7 @@ private fun ActiveSettingsPanel(
         )
         if (active != null && (saved != session || savedMode != active.mode ||
             savedMethod != active.requestedMethod || savedFamily != active.family ||
-            (savedCoverage != "proxy") != active.vpn)) {
+            savedCoverage != active.requestedCoverage)) {
             Note("Saved preferences differ from the session inputs. They will be used on the next manual connection.", Tone.Warn)
         }
         rows.forEach { (label, stored, input) ->

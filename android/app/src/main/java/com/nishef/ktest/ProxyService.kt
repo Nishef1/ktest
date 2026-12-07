@@ -53,6 +53,7 @@ class ProxyService : Service() {
         const val EXTRA_METHOD = "method"
         const val EXTRA_TITLE = "title"
         const val EXTRA_VPN = "vpn"
+        const val EXTRA_COVERAGE = "coverage"
         const val EXTRA_DESTINATION_FAMILY = "destination_family"
         // App-wide foreground notification shared with KTestVpnService.
         internal const val CHANNEL = "ktest_proxy"
@@ -392,6 +393,8 @@ class ProxyService : Service() {
                 val method = intent.getStringExtra(EXTRA_METHOD) ?: "auto"
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: mode.replaceFirstChar { it.uppercase() }
                 val vpn = intent.getBooleanExtra(EXTRA_VPN, false)
+                val requestedCoverage = if (!vpn) "proxy" else
+                    intent.getStringExtra(EXTRA_COVERAGE)?.takeIf { it == "both" } ?: "vpn"
                 val family = intent.getStringExtra(EXTRA_DESTINATION_FAMILY) ?: "both"
                 reconnectJob?.cancel()
                 reconnectJob = null
@@ -509,7 +512,7 @@ class ProxyService : Service() {
                                     it.copy(connectedAt = SystemClock.elapsedRealtime(),
                                         connectionState = if (it.verifiedExitIP.isNotBlank()) "connected" else "limited",
                                         activeSettings = ActiveConnectionSettings(
-                                            options, mode, method, vpn, family, observed))
+                                            options, mode, method, vpn, family, observed, requestedCoverage))
                                 }
                                 getSystemService(NotificationManager::class.java).notify(
                                     NOTIFICATION_ID,

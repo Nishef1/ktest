@@ -21,7 +21,8 @@ internal data class ActiveConnectionSettings(
     val requestedMethod: String,
     val vpn: Boolean,
     val family: String,
-    val coreReport: String
+    val coreReport: String,
+    val requestedCoverage: String = if (vpn) "vpn" else "proxy"
 )
 
 internal data class VpnServiceSnapshot(

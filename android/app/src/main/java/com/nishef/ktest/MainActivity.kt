@@ -173,7 +173,7 @@ private fun KTestApp(appState: KTestActivityState) {
     // Active service inputs take precedence over editable persisted settings.
     val activeMode = modes.firstOrNull { it.id == (proxySnapshot.activeSettings?.mode ?: modeId) } ?: modes.first()
     val effectiveCoverage = proxySnapshot.activeSettings?.let {
-        if (!it.vpn) "proxy" else "vpn"
+        it.requestedCoverage
     } ?: coverage
     val manualTesting = routePlan.manualBusy
     val scanBusy = tools.cdnStarting || tools.cdnStatus.optBoolean("running")
@@ -235,6 +235,7 @@ private fun KTestApp(appState: KTestActivityState) {
                     putExtra(ProxyService.EXTRA_UPSTREAM, upstream.trim())
                     putExtra(ProxyService.EXTRA_METHOD, nativeMethod)
                     putExtra(ProxyService.EXTRA_VPN, effectiveCoverage != "proxy")
+                    putExtra(ProxyService.EXTRA_COVERAGE, effectiveCoverage)
                     putExtra(ProxyService.EXTRA_DESTINATION_FAMILY, destinationFamily)
                 })
         } catch (e: Exception) {

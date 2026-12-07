@@ -7,14 +7,28 @@ import (
 	"errors"
 	"path/filepath"
 	"runtime"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Nishef1/ktest/internal/aether"
 	"github.com/Nishef1/ktest/internal/front"
 )
 
-var registerMu sync.Mutex
+var manualIdentityActive atomic.Bool
+
+// Identity migration, backup and enrollment must not race with a core
+// selecting or writing its credentials. Reserve under the shared admission gate.
+func beginManualIdentityWork() (func(), error) {
+	if !proxyStartMu.TryLock() {
+		return nil, errors.New("finish startup before managing Aether identities")
+	}
+	defer proxyStartMu.Unlock()
+	if routeWorkActive() || cdnScanRunning() {
+		return nil, errors.New("disconnect and finish offline operations before managing Aether identities")
+	}
+	manualIdentityActive.Store(true)
+	return func() { manualIdentityActive.Store(false) }, nil
+}
 
 // RegisterAetherIdentity obtains missing WARP keys while KTest is
 // disconnected: use a user-supplied local proxy (if set), then native direct
@@ -35,13 +49,11 @@ func RegisterAetherIdentityKind(nativeLibraryDir, privateDir, via, kind string) 
 	if !filepath.IsAbs(privateDir) {
 		return "", errors.New("WARP registration requires an app-private absolute path")
 	}
-	if ProxyReady() {
-		return "", errors.New("disconnect KTest first; a running connection must not switch identities")
+	release, err := beginManualIdentityWork()
+	if err != nil {
+		return "", err
 	}
-	if !registerMu.TryLock() {
-		return "", errors.New("WARP registration is already running")
-	}
-	defer registerMu.Unlock()
+	defer release()
 	paths, err := aether.AndroidBundlePaths(nativeLibraryDir, runtime.GOARCH)
 	if err != nil {
 		return "", err

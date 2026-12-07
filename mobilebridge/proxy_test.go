@@ -219,3 +219,26 @@ func TestManualTLSCalibrationRefusesRunningScan(t *testing.T) {
 		t.Fatal("failed calibration acquired reservation")
 	}
 }
+
+
+func TestManualIdentityWorkExcludesOtherOperations(t *testing.T) {
+	StopProxy()
+	defer StopProxy()
+	release, err := beginManualIdentityWork()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if _, err := beginManualIdentityWork(); err == nil {
+		t.Fatal("duplicate identity operation accepted")
+	}
+	if _, err := beginManualTLSCalibration(); err == nil {
+		t.Fatal("TLS calibration accepted during identity operation")
+	}
+	if _, err := StartProxy("balanced"); err == nil || !strings.Contains(err.Error(), "identity management") {
+		t.Fatalf("connection accepted during identity operation: %v", err)
+	}
+	if err := StartCDNScan(1, 1); err == nil {
+		t.Fatal("scan accepted during identity operation")
+	}
+}

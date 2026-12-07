@@ -18,6 +18,11 @@ func ExportAetherIdentityBackup(privateDir, password string) (string, error) {
 	if !filepath.IsAbs(privateDir) {
 		return "", errors.New("Android identity backup requires an app-private absolute path")
 	}
+	release, err := beginManualIdentityWork()
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	target := filepath.Join(privateDir, "aether")
 	if _, err := aether.MigrateIdentityFiles(target, filepath.Join(privateDir, "automatic-exits")); err != nil {
 		return "", err
@@ -33,6 +38,11 @@ func ImportAetherIdentityBackup(privateDir, password, encoded string) (string, e
 	if !filepath.IsAbs(privateDir) {
 		return "", errors.New("Android identity restore requires an app-private absolute path")
 	}
+	release, err := beginManualIdentityWork()
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	target := filepath.Join(privateDir, "aether")
 	if _, err := aether.MigrateIdentityFiles(target, filepath.Join(privateDir, "automatic-exits")); err != nil {
 		return "", err
@@ -57,7 +67,11 @@ func AetherIdentityStatus(privateDir string) string {
 	if filepath.IsAbs(privateDir) {
 		// A settings visit should recognize an already-issued identity from
 		// the previous Balanced/Fast layout before offering a new one.
-		_, _ = aether.MigrateIdentityFiles(target, filepath.Join(privateDir, "automatic-exits"))
+		// Status reads must not mutate identity files during an active operation.
+		if release, err := beginManualIdentityWork(); err == nil {
+			_, _ = aether.MigrateIdentityFiles(target, filepath.Join(privateDir, "automatic-exits"))
+			release()
+		}
 	}
 	count := 0
 	masqueReady, wireguardReady := false, false

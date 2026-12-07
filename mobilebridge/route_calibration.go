@@ -77,7 +77,7 @@ func routeWorkActive() bool {
 	routeTestMu.Lock()
 	active = active || routeTestState.Running
 	routeTestMu.Unlock()
-	return active || nativeComparisonActive.Load() || manualTLSActive.Load()
+	return active || nativeComparisonActive.Load() || manualTLSActive.Load() || manualIdentityActive.Load()
 }
 
 // StartRouteTest is an explicit offline action. It starts the existing cores,
