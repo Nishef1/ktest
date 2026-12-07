@@ -88,6 +88,15 @@ internal class KTestActivityState(application: android.app.Application) : Androi
     val settings = SettingsState(application.getSharedPreferences("ktest_android", Context.MODE_PRIVATE))
     val routePlan = RoutePlanState()
     val routeTargets = RouteTargetsState()
+    // Pending UI commands survive Activity recreation, just like the service.
+    // These flags only describe command delivery, not actual tunnel health.
+    var connecting by mutableStateOf(false)
+    var disconnecting by mutableStateOf(false)
+    var connectRequestedAt by mutableLongStateOf(0L)
+    var disconnectRequestedAt by mutableLongStateOf(0L)
+    var checkingRoute by mutableStateOf(false)
+    var routeReport by mutableStateOf<JSONObject?>(null)
+    var error by mutableStateOf<String?>(null)
 }
 
 
@@ -127,13 +136,13 @@ private fun KTestApp(appState: KTestActivityState) {
     // capability check may inspect or recover native packet adapters.
     var status by remember { mutableStateOf(JSONObject()) }
     var vpnCapability by remember { mutableStateOf(JSONObject()) }
-    var connecting by remember { mutableStateOf(false) }
-    var disconnecting by remember { mutableStateOf(false) }
-    var connectRequestedAt by remember { mutableLongStateOf(0L) }
-    var disconnectRequestedAt by remember { mutableLongStateOf(0L) }
-    var checkingRoute by remember { mutableStateOf(false) }
-    var routeReport by remember { mutableStateOf<JSONObject?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var connecting by appState::connecting
+    var disconnecting by appState::disconnecting
+    var connectRequestedAt by appState::connectRequestedAt
+    var disconnectRequestedAt by appState::disconnectRequestedAt
+    var checkingRoute by appState::checkingRoute
+    var routeReport by appState::routeReport
+    var error by appState::error
     var coverage by rememberSaveable { mutableStateOf(prefs.getString("coverage", "vpn") ?: "vpn") }
     var destinationFamily by rememberSaveable {
         mutableStateOf(prefs.getString("destination_family", "both")
@@ -324,49 +333,80 @@ private fun KTestApp(appState: KTestActivityState) {
         }
     }
 
-    // Start immediately on entering Settings, without polling this panel elsewhere.
+    // A fresh read on entry/resume and on relevant service changes is enough
+    // for idle capability. While a tunnel is active, sample its display-only
+    // adapter details separately (Xray -> HEV fallback need not change state).
     if (tab == 2) {
-        WhileVisible {
-            while (isActive) {
-                val capability = try {
-                    withContext(Dispatchers.IO) { JSONObject(Mobilebridge.vpnStatus()) }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    JSONObject()
-                }
-                if (capability.toString() != vpnCapability.toString()) vpnCapability = capability
-                delay(15_000)
+        key(vpnState, serviceConnectionState) {
+            WhileVisible {
+                do {
+                    val capability = try {
+                        withContext(Dispatchers.IO) { JSONObject(Mobilebridge.vpnStatus()) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        JSONObject()
+                    }
+                    if (capability.toString() != vpnCapability.toString()) vpnCapability = capability
+                    if (KTestVpnService.state != "tun_running_unverified") break
+                    delay(15_000L)
+                } while (isActive)
             }
         }
     }
 
-    // Diagnostics are valuable, but they are not on the connection feedback path.
-    WhileVisible {
-        while (isActive) {
-            try {
-                routePlan.report = withContext(Dispatchers.IO) {
-                    JSONObject(Mobilebridge.routeTestStatus(privateDir, "balanced"))
+    // Reconcile on entry/resume, tab changes, session transitions and local
+    // commands. Read only the diagnostic that is actually still running;
+    // a completed or idle diagnostic does not need periodic disk/JNI reads.
+    key(tab, serviceConnectionState, routePlan.starting, routePlan.canceling,
+        routePlan.changedProfileAt, tools.cdnStarting) {
+        WhileVisible {
+            var readRoute = !routePlan.starting && !routePlan.canceling
+            var readCdn = !tools.cdnStarting
+            var routeRetry = true
+            var cdnRetry = true
+            while (isActive && (readRoute || readCdn)) {
+                if (readRoute) {
+                    try {
+                        val report = withContext(Dispatchers.IO) {
+                            JSONObject(Mobilebridge.routeTestStatus(privateDir, "balanced"))
+                        }
+                        if (!routePlan.starting && !routePlan.canceling) {
+                            if (routePlan.report?.toString() != report.toString()) routePlan.report = report
+                            routePlan.readError = null
+                        }
+                        readRoute = report.optBoolean("running")
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        routePlan.readError = e.message ?: "Could not read saved route observations"
+                        readRoute = routePlan.busy || routeRetry
+                        routeRetry = false
+                    }
                 }
-                routePlan.readError = null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                routePlan.readError = e.message ?: "Could not read saved route observations"
+                if (readCdn) {
+                    try {
+                        val report = withContext(Dispatchers.IO) { JSONObject(Mobilebridge.cdnScanStatus()) }
+                        if (!tools.cdnStarting) {
+                            if (tools.cdnStatus.toString() != report.toString()) tools.cdnStatus = report
+                            tools.cdnStatusLoaded = true
+                            tools.cdnStatusError = null
+                        }
+                        readCdn = report.optBoolean("running")
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        tools.cdnStatusError = e.message ?: "Could not read CDN scan status"
+                        readCdn = tools.cdnStatus.optBoolean("running") || cdnRetry
+                        cdnRetry = false
+                    }
+                }
+                if (readRoute || readCdn) delay(1_500L)
             }
-            try {
-                tools.cdnStatus = withContext(Dispatchers.IO) { JSONObject(Mobilebridge.cdnScanStatus()) }
-                tools.cdnStatusLoaded = true
-                tools.cdnStatusError = null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                tools.cdnStatusError = e.message ?: "Could not read CDN scan status"
-            }
-            // Fast while a route test or CDN scan shows live progress; relaxed otherwise.
-            val live = routePlan.busy || tools.cdnStatus.optBoolean("running")
-            delay(if (live) 1_500 else 15_000)
         }
+    }
+    LaunchedEffect(proxySnapshot.connectedAt) {
+        routeReport = null
     }
     LaunchedEffect(serviceConnectionState, tab) {
         if (serviceConnectionState == "failed" && tab == 0) scrolls[0].animateScrollTo(0)
@@ -450,13 +490,20 @@ private fun KTestApp(appState: KTestActivityState) {
                                 if (running && !checkingRoute && !routePlan.busy) {
                                     checkingRoute = true
                                     routeReport = null
+                                    val sessionStartedAt = proxySnapshot.connectedAt
+                                    fun sameSession(): Boolean {
+                                        val latest = ProxyService.snapshot.value
+                                        return sessionStartedAt > 0L && latest.connectedAt == sessionStartedAt &&
+                                            latest.connectionState in setOf("connected", "limited")
+                                    }
                                     scope.launch {
                                         try {
-                                            routeReport = withContext(Dispatchers.IO) { JSONObject(Mobilebridge.checkRoute()) }
+                                            val report = withContext(Dispatchers.IO) { JSONObject(Mobilebridge.checkRoute()) }
+                                            if (sameSession()) routeReport = report
                                         } catch (e: CancellationException) {
                                             throw e
                                         } catch (e: Exception) {
-                                            error = e.message ?: "Route check failed"
+                                            if (sameSession()) error = e.message ?: "Route check failed"
                                         } finally {
                                             checkingRoute = false
                                         }
