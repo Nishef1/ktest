@@ -22,6 +22,13 @@ func ensureNativeIdentity(ctx context.Context, o nativeOptions, paths aether.And
 	if err, checked := o.identityChecks[key]; checked {
 		return err
 	}
+	// Only skip the redundant probe on the first attempt with verified history.
+	// Do not cache the bypass: subsequent attempts still check the credential.
+	if o.preferCachedIdentity {
+		if m := gatewayMemoryFor(o, p); m != nil && m.fresh() {
+			return nil
+		}
+	}
 	err := bootstrapAndroidWARP(ctx, o, paths, p)
 	// An expired phase is not evidence against a credential.
 	if ctx.Err() == nil {

@@ -738,14 +738,14 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 			}
 		}()
 	}
-	if managed != nil && mode == "aether" {
+	if managed != nil && (mode == "aether" || mode == "psiphon" || mode == "tor") {
 		// The process can outlive its tunnel (network change, dropped QUIC or
 		// WireGuard session). End the session so automatic recovery rebuilds it.
 		go superviseNativeLiveness(ctx, managed, mode, verifyModeUpstream, func() {
 			proxyMu.Lock()
 			stopped := activeProxy == session
 			if stopped {
-				proxyFailure = "Aether tunnel stopped answering; reconnecting"
+				proxyFailure = "Native tunnel stopped answering; reconnecting"
 				stopLocked()
 			}
 			proxyMu.Unlock()

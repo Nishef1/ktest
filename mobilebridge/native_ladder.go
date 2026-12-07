@@ -229,6 +229,7 @@ func launchPsiphonTorLadder(ctx context.Context, mode string, o nativeOptions) (
 		candidate := o
 		candidate.carrier = route.carrier
 		candidate.profile = &p
+		candidate.preferCachedIdentity = i == 0
 		name := "direct"
 		if route.carrier != "" {
 			name = "Fast carrier"

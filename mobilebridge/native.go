@@ -29,6 +29,7 @@ type nativeOptions struct {
 	// Only sequential session launchers set this map. Parallel discovery
 	// deliberately keeps its existing identity serialization.
 	identityChecks map[string]error
+	preferCachedIdentity bool
 }
 
 type nativeCore struct {
@@ -41,6 +42,7 @@ type nativeCore struct {
 	log                  *stageLog
 	advanceOnScanFailure bool // automatic MASQUE attempts yield after a full native scan fails
 	usesExternalCarrier  bool
+	gatewayMemory        *nativeGatewayMemory
 }
 
 // StartNativeProxy runs the packaged Aether core, including its existing Tor
@@ -279,6 +281,7 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		}
 		candidate := o
 		candidate.profile = &profile
+		candidate.preferCachedIdentity = i == 0
 		if profile.ExitNode() != "" {
 			// This measured mask must not be replaced by Fast's carrier.
 			candidate.carrier = ""
@@ -367,6 +370,10 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	gatewayMemory := gatewayMemoryFor(o, p)
+	if gatewayMemory != nil {
+		gatewayMemory.restore()
+	}
 	if region := aether.WithPsiphonRegion(p, currentPsiphonRegion()); region.Has("--psiphon-region") && !p.Has("--psiphon-region") {
 		if ok, inspectErr := aether.InspectProfiles(ctx, paths.Aether, []aether.Profile{region}); inspectErr == nil && len(ok) > 0 {
 			p = ok[0]
@@ -438,6 +445,7 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 	n := &nativeCore{address: address, method: p.Method(), tlsSummary: tlsshape.ActiveSummary(p), cancel: cancel, done: make(chan struct{}), log: newStageLog()}
 	launched = true
 	n.usesExternalCarrier = usesExternalCarrier
+	n.gatewayMemory = gatewayMemory
 	n.advanceOnScanFailure = (mode == "aether" || p.ChainFlag() == "--psiphon") && o.profile != nil && !p.Has("--peer") &&
 		(p.Transport() == "masque-h2" || p.Transport() == "masque-h3")
 	go func() {
@@ -492,6 +500,9 @@ func verifyModeUpstream(ctx context.Context, mode, address string) (observedExit
 
 func waitNative(ctx context.Context, mode string, n *nativeCore) (observedExit, error) {
 	checked, err := waitNativeWithProbe(ctx, mode, n, verifyModeUpstream)
+	if err == nil && n.gatewayMemory != nil {
+		n.gatewayMemory.saveVerified()
+	}
 	if last := n.log.last(); err != nil && last != "" {
 		err = fmt.Errorf("%w; core said: %s", err, last)
 	}

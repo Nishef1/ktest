@@ -89,7 +89,11 @@ class ProxyService : Service() {
                 caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
                 else -> "other"
             }
-            Mobilebridge.setRouteNetworkToken("$kind:${network.networkHandle}")
+            val boot = runCatching {
+                android.provider.Settings.Global.getInt(context.contentResolver,
+                    android.provider.Settings.Global.BOOT_COUNT, -1)
+            }.getOrDefault(-1)
+            Mobilebridge.setRouteNetworkToken("$kind:$boot:${network.networkHandle}")
             val links = cm.getLinkProperties(network)
             val hasV6Route = links?.routes?.any {
                 it.destination.address is java.net.Inet6Address && it.destination.prefixLength == 0
@@ -274,7 +278,7 @@ class ProxyService : Service() {
                         pendingUnderlyingNetwork = null
                     }
                 }
-                delay(250)
+                delay(1_000)
             }
             if (wanted && networkInvalidated) {
                 lastError = "No stable replacement internet network appeared within 20 seconds."
@@ -291,7 +295,13 @@ class ProxyService : Service() {
         if (!wanted || stopping || networkInvalidated || reconnectJob?.isActive == true || pendingReconnect != null) {
             return false
         }
-        if (automaticRecoveryAttempts >= MAX_AUTOMATIC_RECOVERIES) return false
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        val power = getSystemService(android.os.PowerManager::class.java)
+        val conserve = power.isPowerSaveMode ||
+            (connectivity.isActiveNetworkMetered &&
+                connectivity.restrictBackgroundStatus != ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED)
+        val recoveryLimit = if (conserve) 1 else MAX_AUTOMATIC_RECOVERIES
+        if (automaticRecoveryAttempts >= recoveryLimit) return false
         val request = activeRequest?.let {
             Intent(it).apply {
                 action = ACTION_CONNECT
