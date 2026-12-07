@@ -159,11 +159,12 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 			continue
 		}
 		// Preserve the SOCKS header, including numeric IPv6 destinations.
-		if _, err := exit.socket.Write(outgoing); err == nil {
-			if sent := coreSentFor(exit.control); sent != nil {
-				sent.Store(time.Now().UnixNano())
-			}
+		// Record demand before the write: a broken local relay is also
+		// an unanswered request, and a fast reply may arrive immediately.
+		if sent := coreSentFor(exit.control); sent != nil {
+			sent.Store(time.Now().UnixNano())
 		}
+		_, _ = exit.socket.Write(outgoing)
 	}
 }
 

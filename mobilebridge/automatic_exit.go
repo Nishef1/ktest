@@ -406,6 +406,9 @@ func (a *automaticExit) run() {
 		r.core.stop()
 		// Retry the last working transport first, then every other method.
 		lastWorking = tlsshape.HistoryKey(r.profile)
+		if !a.waitForDemand() {
+			return
+		}
 		refresh()
 	}
 }
