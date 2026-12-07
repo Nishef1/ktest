@@ -118,16 +118,19 @@ func pipeWatch(a, b net.Conn, w *stallWatch) relayResult {
 	var up, down, firstUp, lastDown atomic.Int64
 	cp := func(dst net.Conn, src io.Reader, down bool) {
 		n, err := io.Copy(dst, src)
-		if tc, ok := dst.(interface{ CloseWrite() error }); ok {
-			_ = tc.CloseWrite()
+		if err == nil {
+			if tc, ok := dst.(interface{ CloseWrite() error }); ok {
+				err = tc.CloseWrite()
+			}
 		}
 		done <- copied{down, n, err, time.Since(began)}
 	}
 	var stalled atomic.Bool
 	var downAtStall atomic.Int64
 	stop := make(chan struct{})
+	var watcher sync.WaitGroup
 	if w != nil && w.after > 0 && w.onStall != nil {
-		go func() {
+		watcher.Go(func() {
 			tick := time.NewTicker(max(w.after/8, 10*time.Millisecond))
 			defer tick.Stop()
 			for {
@@ -155,13 +158,20 @@ func pipeWatch(a, b net.Conn, w *stallWatch) relayResult {
 					}
 				}
 			}
-		}()
+		})
 	}
 	go cp(a, countedReader{r: b, n: &down, last: &lastDown, also: coreActivityFor(b)}, true)
 	go cp(b, countedReader{r: a, n: &up, first: &firstUp, also: coreSentFor(b)}, false)
 	first := <-done
 	close(stop)
+	// A failed copy is not a graceful TCP half-close. Release the opposite
+	// direction even when it is blocked in Write, not only in Read.
+	if first.err != nil {
+		_ = a.Close()
+		_ = b.Close()
+	}
 	second := <-done
+	watcher.Wait()
 	r := relayResult{remoteFirst: first.down, elapsed: first.elapsed}
 	for _, c := range []copied{first, second} {
 		if c.down {

@@ -91,3 +91,32 @@ func TestRepeatedSessionStopClosesAcceptedSOCKSClients(t *testing.T) {
 		})
 	}
 }
+
+func TestConcurrentListenerRegistrationAndStop(t *testing.T) {
+	for i := 0; i < 20; i++ {
+		p, err := smartproxy.New(smartproxy.Config{Upstreams: smartproxy.PlainUpstreams()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := Start(context.Background(), p, "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, _ = s.StartHTTP("127.0.0.1:0", nil)
+			_, _ = s.StartProbes()
+		}()
+		s.Stop()
+		<-done
+		s.Stop()
+		for _, l := range s.listeners {
+			c, err := net.DialTimeout("tcp", l.Addr().String(), 100*time.Millisecond)
+			if err == nil {
+				_ = c.Close()
+				t.Fatal("listener survived concurrent stop")
+			}
+		}
+	}
+}

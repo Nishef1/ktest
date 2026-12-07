@@ -63,7 +63,7 @@ func (s *Session) serve(name string, listener net.Listener, run func() error) {
 	}()
 }
 
-func (s *Session) listen(address string) (net.Listener, error) {
+func (s *Session) listen(address, name string, run func(net.Listener) error) (net.Listener, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.ctx.Err(); err != nil {
@@ -74,27 +74,28 @@ func (s *Session) listen(address string) (net.Listener, error) {
 		return nil, err
 	}
 	s.listeners = append(s.listeners, listener)
+	// Register the goroutine before releasing mu so Stop cannot finish
+	// waiting while a concurrently opened listener is still unpublished.
+	s.serve(name, listener, func() error { return run(listener) })
 	return listener, nil
 }
 
 // StartHTTP uses the same learned Go routes, or the caller's Windscribe-only
 // dial contract. It never constructs an independent transport engine.
 func (s *Session) StartHTTP(address string, dial func(context.Context, string, string) (net.Conn, error)) (string, error) {
-	listener, err := s.listen(address)
+	bridge := &httpproxy.Server{Upstream: s.SOCKS.Addr().String(), Dial: dial}
+	listener, err := s.listen(address, "HTTP", func(l net.Listener) error { return bridge.Serve(s.ctx, l) })
 	if err != nil {
 		return "", err
 	}
-	bridge := &httpproxy.Server{Upstream: s.SOCKS.Addr().String(), Dial: dial}
-	s.serve("HTTP", listener, func() error { return bridge.Serve(s.ctx, listener) })
 	return listener.Addr().String(), nil
 }
 
 func (s *Session) StartProbes() (int, error) {
-	listener, err := s.listen("127.0.0.1:0")
+	listener, err := s.listen("127.0.0.1:0", "probes", func(l net.Listener) error { return s.Proxy.ServeProbes(s.ctx, l) })
 	if err != nil {
 		return 0, err
 	}
-	s.serve("probes", listener, func() error { return s.Proxy.ServeProbes(s.ctx, listener) })
 	return listener.Addr().(*net.TCPAddr).Port, nil
 }
 
@@ -108,7 +109,7 @@ func (s *Session) Err() error {
 
 // Stop is idempotent and waits for listeners to end. Cancellation closes
 // existing SOCKS, UDP associations and hijacked HTTP CONNECT streams too.
-// Callers serialize StartHTTP/StartProbes with Stop.
+// Listener registration is serialized with Stop.
 func (s *Session) Stop() {
 	s.cancel()
 	s.mu.Lock()

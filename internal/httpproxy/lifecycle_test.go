@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"testing"
@@ -62,5 +63,46 @@ func TestStoppingBridgeClosesActiveCONNECT(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A SOCKS server that accepts TCP but never answers its greeting must not
+// keep a cancelled HTTP request alive for the full handshake timeout.
+func TestCancelledSOCKSHandshake(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := &Server{Upstream: l.Addr().String()}
+	done := make(chan error, 1)
+	go func() {
+		c, err := s.socksDial(ctx, "example.com:443")
+		if c != nil {
+			_ = c.Close()
+		}
+		done <- err
+	}()
+	_ = l.(*net.TCPListener).SetDeadline(time.Now().Add(2 * time.Second))
+	peer, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	_ = peer.SetReadDeadline(time.Now().Add(time.Second))
+	greeting := make([]byte, 3)
+	if _, err := io.ReadFull(peer, greeting); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("cancelled handshake succeeded")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cancelled handshake still owns a socket")
 	}
 }

@@ -694,9 +694,14 @@ func (p *Proxy) ServeProbes(ctx context.Context, l net.Listener) error {
 
 func (p *Proxy) Serve(ctx context.Context, l net.Listener) error {
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	stop := context.AfterFunc(ctx, func() { _ = l.Close() })
-	defer stop()
+	var handlers sync.WaitGroup
+	defer func() {
+		cancel()
+		stop()
+		_ = l.Close()
+		handlers.Wait()
+	}()
 	for {
 		c, err := l.Accept()
 		if err != nil {
@@ -709,7 +714,7 @@ func (p *Proxy) Serve(ctx context.Context, l net.Listener) error {
 			}
 			return err
 		}
-		go p.handle(ctx, c)
+		handlers.Go(func() { p.handle(ctx, c) })
 	}
 }
 
@@ -806,6 +811,7 @@ func (p *Proxy) handle(ctx context.Context, client net.Conn) {
 	stopWinner := context.AfterFunc(ctx, win.release)
 	defer stopWinner()
 	if win.sess != nil {
+		defer win.sess.Close()
 		if err := win.sess.Serve(client, flight); err != nil {
 			p.rejectTakeover(host, port, win.path)
 			p.logf("%s:%s %s: %v", host, port, win.path, err)

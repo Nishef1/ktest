@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -43,15 +44,35 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 		return errors.New("HTTP bridge cannot proxy through itself")
 	}
 	serveCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	var mu sync.Mutex
+	var handlers sync.WaitGroup
+	closing := false
 	server := &http.Server{
-		Handler: http.HandlerFunc(s.handle), ReadHeaderTimeout: 8 * time.Second,
-		IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10,
-		BaseContext: func(net.Listener) context.Context { return serveCtx },
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			if closing {
+				mu.Unlock()
+				return
+			}
+			handlers.Add(1)
+			mu.Unlock()
+			defer handlers.Done()
+			s.handle(w, r)
+		}),
+		ReadHeaderTimeout: 8 * time.Second,
+		IdleTimeout:       30 * time.Second,
+		MaxHeaderBytes:    16 << 10,
+		BaseContext:       func(net.Listener) context.Context { return serveCtx },
 	}
-	stop := context.AfterFunc(serveCtx, func() { _ = server.Close() })
-	defer stop()
+	stop := context.AfterFunc(serveCtx, func() { _ = listener.Close() })
 	err = server.Serve(listener)
+	mu.Lock()
+	closing = true
+	mu.Unlock()
+	cancel()
+	stop()
+	_ = server.Close()
+	handlers.Wait()
 	if errors.Is(err, http.ErrServerClosed) || (ctx.Err() != nil && errors.Is(err, net.ErrClosed)) {
 		return nil
 	}
@@ -99,6 +120,8 @@ func (s *Server) socksDial(ctx context.Context, target string) (net.Conn, error)
 			_ = conn.Close()
 		}
 	}()
+	stopHandshake := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stopHandshake()
 	_ = conn.SetDeadline(time.Now().Add(8 * time.Second))
 	if _, err = conn.Write([]byte{5, 1, 0}); err != nil {
 		return nil, err
@@ -152,13 +175,16 @@ func (s *Server) socksDial(ctx context.Context, target string) (net.Conn, error)
 	if _, err = io.CopyN(io.Discard, conn, int64(length+2)); err != nil {
 		return nil, err
 	}
+	if !stopHandshake() || ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	_ = conn.SetDeadline(time.Time{})
 	good = true
 	return conn, nil
 }
 
 func closeWrite(c net.Conn) {
-	if t, ok := c.(*net.TCPConn); ok {
+	if t, ok := c.(interface{ CloseWrite() error }); ok {
 		_ = t.CloseWrite()
 	}
 }
@@ -166,13 +192,19 @@ func closeWrite(c net.Conn) {
 func relay(client net.Conn, buffered *bufio.ReadWriter, upstream net.Conn) {
 	defer client.Close()
 	defer upstream.Close()
-	done := make(chan struct{}, 2)
-	go func() { _, _ = io.Copy(upstream, buffered); closeWrite(upstream); done <- struct{}{} }()
-	go func() { _, _ = io.Copy(client, upstream); closeWrite(client); done <- struct{}{} }()
-	<-done
-	// A half-close must leave time for the remote side's final response.
-	_ = client.SetReadDeadline(time.Now().Add(30 * time.Second))
-	_ = upstream.SetReadDeadline(time.Now().Add(30 * time.Second))
+	done := make(chan error, 2)
+	go func() { _, err := io.Copy(upstream, buffered); closeWrite(upstream); done <- err }()
+	go func() { _, err := io.Copy(client, upstream); closeWrite(client); done <- err }()
+	if err := <-done; err != nil {
+		_ = client.Close()
+		_ = upstream.Close()
+	} else {
+		// Bound both reads and writes after a half-close. A blocked write
+		// would otherwise keep the relay alive beyond the existing grace.
+		deadline := time.Now().Add(30 * time.Second)
+		_ = client.SetDeadline(deadline)
+		_ = upstream.SetDeadline(deadline)
+	}
 	<-done
 }
 
