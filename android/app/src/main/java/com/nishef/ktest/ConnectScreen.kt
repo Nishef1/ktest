@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import mobilebridge.Mobilebridge
 import org.json.JSONObject
 
@@ -102,7 +103,7 @@ internal fun ConnectScreen(
         // Connection is the primary action; keep it above network diagnostics
         // on compact phones so the user need not scroll before connecting.
         Hero(activeMode, state, status, upstream, coverage, vpnActive, connectBlocked, routePlan.manualBusy, onPower)
-        PublicIpPanel(state == LinkState.Active, destinationFamily)
+        PublicIpPanel(state == LinkState.Active, destinationFamily, !locked || state == LinkState.Active)
         AnimatedVisibility(error != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             Banner(error.orEmpty(), Tone.Danger, onDismissError)
         }
@@ -395,43 +396,49 @@ internal fun flagOf(country: String): String =
     else String(Character.toChars(0x1F1E6 + (country[0] - 'A'))) + String(Character.toChars(0x1F1E6 + (country[1] - 'A')))
 
 @Composable
-private fun PublicIpPanel(connected: Boolean, destinationFamily: String) {
+private fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRefresh: Boolean) {
     // ProxyService owns connected-IP verification. The UI only reads its
     // result; a separate probe here would race and contradict notification.
     val context = androidx.compose.ui.platform.LocalContext.current
     val displayFamily = destinationFamily
-    var before by remember(displayFamily) {
-        mutableStateOf(lastDirectIp?.takeIf { it.optString("family") == displayFamily })
-    }
-    var busyDirect by remember { mutableStateOf(false) }
-    var directError by remember { mutableStateOf<String?>(null) }
-    var refresh by remember { mutableIntStateOf(0) }
+    val cm = remember(context) { context.getSystemService(android.net.ConnectivityManager::class.java) }
+    var currentHandle by remember(cm) { mutableLongStateOf(cm.activeNetwork?.networkHandle ?: -1L) }
+    var cached by remember { mutableStateOf(lastDirectIp) }
+    val before = cached?.takeIf { it.networkHandle == currentHandle && it.family == displayFamily }?.report
+    var busyDirect by remember(displayFamily, connected) { mutableStateOf(false) }
+    var directError by remember(displayFamily, connected) { mutableStateOf<String?>(null) }
+    var refresh by remember(displayFamily, connected) { mutableIntStateOf(0) }
     // Bumped whenever the real (non-VPN) default network changes, so the
     // "Before" address follows Wi-Fi/cellular switches without restarting the app.
     var networkKey by remember { mutableIntStateOf(0) }
-    DisposableEffect(context) {
-        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
-        var lastHandle = -1L
+    DisposableEffect(cm) {
         val cb = object : android.net.ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
                 if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) return
                 if (!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)) return
-                if (network.networkHandle == lastHandle) return
-                val first = lastHandle == -1L
-                lastHandle = network.networkHandle
-                if (!first) {
-                    before = null
+                if (network.networkHandle == currentHandle) return
+                currentHandle = network.networkHandle
+                cached = null
+                lastDirectIp = null
+                networkKey++
+            }
+            override fun onLost(network: android.net.Network) {
+                if (network.networkHandle == currentHandle) {
+                    currentHandle = -1L
+                    cached = null
                     lastDirectIp = null
                     networkKey++
                 }
             }
         }
-        val registered = runCatching { cm.registerDefaultNetworkCallback(cb) }.isSuccess
+        val registered = runCatching {
+            cm.registerDefaultNetworkCallback(cb, android.os.Handler(android.os.Looper.getMainLooper()))
+        }.isSuccess
         onDispose { if (registered) runCatching { cm.unregisterNetworkCallback(cb) } }
     }
     // Only a deliberate user action performs an IP lookup. A network
     // change invalidates the display but does not wake the radio.
-    LaunchedEffect(refresh) {
+    LaunchedEffect(refresh, displayFamily, connected) {
         if (refresh == 0) return@LaunchedEffect
         if (connected) {
             context.startService(android.content.Intent(context, ProxyService::class.java).apply {
@@ -440,6 +447,7 @@ private fun PublicIpPanel(connected: Boolean, destinationFamily: String) {
             return@LaunchedEffect
         }
         val checkedNetwork = networkKey
+        val checkedHandle = cm.activeNetwork?.networkHandle ?: -1L
         busyDirect = true
         directError = null
         try {
@@ -448,10 +456,15 @@ private fun PublicIpPanel(connected: Boolean, destinationFamily: String) {
                     JSONObject(Mobilebridge.publicIPForFamily(false, displayFamily))
                 }
             }
-            if (checkedNetwork != networkKey) return@LaunchedEffect
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (checkedNetwork != networkKey || checkedHandle < 0L ||
+                cm.activeNetwork?.networkHandle != checkedHandle) return@LaunchedEffect
             val ok = result.getOrNull()
             if (ok != null && ok.optString("ip").isNotBlank()) {
-                before = ok; lastDirectIp = ok
+                val snapshot = DirectIpSnapshot(checkedHandle, displayFamily, ok)
+                currentHandle = checkedHandle
+                cached = snapshot
+                lastDirectIp = snapshot
             } else {
                 directError = result.exceptionOrNull()?.message ?: "Could not read the current public IP"
             }
@@ -476,7 +489,7 @@ private fun PublicIpPanel(connected: Boolean, destinationFamily: String) {
             if (busy) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(16.dp), color = K.mint, strokeWidth = 2.dp)
             }
-            else IconButton(onClick = { refresh++ }, modifier = Modifier.size(48.dp)) {
+            else IconButton(onClick = { refresh++ }, enabled = canRefresh, modifier = Modifier.size(48.dp)) {
                 Icon(KIcons.Search, "Check IP again", tint = K.muted, modifier = Modifier.size(16.dp))
             }
         }
@@ -526,7 +539,8 @@ private fun IpRow(label: String, info: JSONObject?, tint: androidx.compose.ui.gr
 }
 
 /** Survives tab switches/recomposition within the process. */
-internal var lastDirectIp: JSONObject? = null
+private data class DirectIpSnapshot(val networkHandle: Long, val family: String, val report: JSONObject)
+private var lastDirectIp: DirectIpSnapshot? = null
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
@@ -646,7 +660,7 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
                             DropdownMenuItem(
                                 text = { Text(title, color = if (id == method) K.mint else K.text) },
                                 trailingIcon = { if (id == method) Icon(KIcons.Check, null, tint = K.mint) },
-                                onClick = { onMethod(id); expanded = false })
+                                enabled = enabled, onClick = { if (enabled) onMethod(id); expanded = false })
                         }
                     }
                 }
@@ -745,7 +759,10 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
                         DropdownMenuItem(
                             text = { Text(if (code.isEmpty()) name else "$name ($code)", color = if (code == region) K.mint else K.text) },
                             trailingIcon = { if (code == region) Icon(KIcons.Check, null, tint = K.mint) },
-                            onClick = { region = code; prefs.edit().putString("psiphon_region", code).apply(); open = false })
+                            enabled = enabled, onClick = {
+                                if (enabled) { region = code; prefs.edit().putString("psiphon_region", code).apply() }
+                                open = false
+                            })
                     }
                 }
             }

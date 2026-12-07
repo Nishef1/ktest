@@ -199,7 +199,7 @@ class ProxyService : Service() {
         return directory.canonicalPath
     }
 
-    private fun watchBalancedNetwork(expectedHandle: Long) {
+    @Synchronized private fun watchBalancedNetwork(expectedHandle: Long) {
         clearNetworkWatch()
         networkInvalidated = false
         val manager = getSystemService(ConnectivityManager::class.java)
@@ -214,27 +214,34 @@ class ProxyService : Service() {
                         KTestVpnService.state in setOf("starting", "preparing", "tun_running_unverified", "stopping"))) return
                 if (network.networkHandle != expectedHandle &&
                     capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-                    invalidateBalancedNetwork(network)
+                    invalidateBalancedNetwork(network, this)
                 }
             }
             override fun onLost(network: Network) {
                 if (network.networkHandle != expectedHandle) return
                 // onLost can mean "no longer default" rather than physically
                 // gone. Check on the service worker, outside the callback.
+                val watcher = this
                 worker.launch {
                     delay(350)
                     val stillPresent = manager.allNetworks.any { it.networkHandle == expectedHandle }
-                    if (!stillPresent) invalidateBalancedNetwork(null)
+                    if (!stillPresent) invalidateBalancedNetwork(null, watcher)
                 }
             }
         }
-        manager.registerDefaultNetworkCallback(cb)
         networkWatch = cb
+        try {
+            manager.registerDefaultNetworkCallback(cb)
+        } catch (e: Exception) {
+            networkWatch = null
+            throw e
+        }
     }
 
     /** Debounce network handovers, then rebuild the entire session on the new underlying network. */
-    private fun invalidateBalancedNetwork(candidate: Network?) {
-        if (!wanted || activeRequest == null) return
+    @Synchronized private fun invalidateBalancedNetwork(candidate: Network?, watcher: ConnectivityManager.NetworkCallback) {
+        // Old callbacks can still arrive after unregister, including delayed onLost tasks.
+        if (networkWatch !== watcher || !wanted || stopping || activeRequest == null) return
         if (candidate != null) {
             val caps = getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(candidate)
                 ?: return
@@ -245,10 +252,12 @@ class ProxyService : Service() {
         connectionState = "recovering"
         lastError = null
         if (reconnectJob?.isActive == true) return
+        val generation = sessionGeneration
         reconnectJob = worker.launch {
             val manager = getSystemService(ConnectivityManager::class.java)
             val deadline = SystemClock.elapsedRealtime() + 20_000L
-            while (wanted && isActive && SystemClock.elapsedRealtime() < deadline) {
+            while (wanted && isActive && networkWatch === watcher && sessionGeneration == generation &&
+                SystemClock.elapsedRealtime() < deadline) {
                 val network = pendingUnderlyingNetwork
                 if (network != null) {
                     val caps = manager.getNetworkCapabilities(network)
@@ -260,29 +269,38 @@ class ProxyService : Service() {
                         val stable = manager.allNetworks.any { it.networkHandle == network.networkHandle }
                         if (wanted && stable && stableCaps != null &&
                             stableCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-                            val request = activeRequest?.let {
-                                Intent(it).apply {
-                                    action = ACTION_CONNECT
-                                    putExtra(EXTRA_AUTOMATIC_RECOVERY, true)
+                            val scheduled = withContext(Dispatchers.Main) {
+                                synchronized(this@ProxyService) {
+                                    if (networkWatch !== watcher || sessionGeneration != generation || !wanted ||
+                                        stopping || pendingUnderlyingNetwork != network) return@synchronized false
+                                    val request = activeRequest?.let {
+                                        Intent(it).apply {
+                                            action = ACTION_CONNECT
+                                            putExtra(EXTRA_AUTOMATIC_RECOVERY, true)
+                                        }
+                                    } ?: return@synchronized false
+                                    pendingReconnect = request
+                                    startService(Intent(this@ProxyService, ProxyService::class.java).apply {
+                                        action = ACTION_RECONNECT
+                                    })
+                                    true
                                 }
                             }
-                            if (request != null) {
-                                pendingReconnect = request
-                                startService(Intent(this@ProxyService, ProxyService::class.java).apply {
-                                    action = ACTION_RECONNECT
-                                })
-                            }
-                            return@launch
+                            if (scheduled) return@launch
                         }
                     } else {
-                        pendingUnderlyingNetwork = null
+                        synchronized(this@ProxyService) {
+                            if (networkWatch === watcher && pendingUnderlyingNetwork == network) pendingUnderlyingNetwork = null
+                        }
                     }
                 }
                 delay(1_000)
             }
-            if (wanted && networkInvalidated) {
-                lastError = "No stable replacement internet network appeared within 20 seconds."
-                startService(Intent(this@ProxyService, ProxyService::class.java).apply { action = ACTION_STOP })
+            withContext(Dispatchers.Main) {
+                if (wanted && networkInvalidated && networkWatch === watcher && sessionGeneration == generation) {
+                    lastError = "No stable replacement internet network appeared within 20 seconds."
+                    startService(Intent(this@ProxyService, ProxyService::class.java).apply { action = ACTION_STOP })
+                }
             }
         }
     }
@@ -316,7 +334,7 @@ class ProxyService : Service() {
         return true
     }
 
-    private fun clearNetworkWatch() {
+    @Synchronized private fun clearNetworkWatch() {
         val callback = networkWatch
         networkWatch = null
         if (callback != null) {
@@ -630,6 +648,7 @@ class ProxyService : Service() {
                 }
             }
             ACTION_STOP -> {
+                if (connectionState == "disconnecting") return START_NOT_STICKY
                 connectionState = "disconnecting"
                 val wasVpn = activeRequest?.getBooleanExtra(EXTRA_VPN, false) == true
                 reconnectEpoch++

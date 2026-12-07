@@ -133,7 +133,6 @@ private fun KTestApp() {
     val routePlan = remember { RoutePlanState() }
     val routeTargets = remember { RouteTargetsState() }
     var serviceConnectionState by remember { mutableStateOf(ProxyService.connectionState) }
-    val backendRunning = status.optBoolean("running")
     val serviceTransitioning = serviceConnectionState in setOf("connecting", "recovering", "verifying", "activating_vpn", "disconnecting")
     // A listening Go SOCKS port is not a verified exit. The owning service
     // distinguishes connected and limited after a real HTTPS IP preflight.
@@ -220,9 +219,13 @@ private fun KTestApp() {
     // capability calls must not delay the connect-button animation or state.
     WhileVisible {
         while (isActive) {
-            val fresh = runCatching {
+            val fresh = try {
                 withContext(Dispatchers.IO) { JSONObject(Mobilebridge.proxyStatus()) }
-            }.getOrNull()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
             if (fresh != null && fresh.toString() != status.toString()) status = fresh
 
             val phase = status.optString("phase")
@@ -289,10 +292,10 @@ private fun KTestApp() {
         }
     }
 
-    // Diagnostics are valuable, but they are not on the connection feedback path.
-    WhileVisible {
-        while (isActive) {
-            if (tab == 2) {
+    // Start immediately on entering Settings, without polling this panel elsewhere.
+    if (tab == 2) {
+        WhileVisible {
+            while (isActive) {
                 val capability = try {
                     withContext(Dispatchers.IO) { JSONObject(Mobilebridge.vpnStatus()) }
                 } catch (e: CancellationException) {
@@ -301,7 +304,14 @@ private fun KTestApp() {
                     JSONObject()
                 }
                 if (capability.toString() != vpnCapability.toString()) vpnCapability = capability
+                delay(15_000)
             }
+        }
+    }
+
+    // Diagnostics are valuable, but they are not on the connection feedback path.
+    WhileVisible {
+        while (isActive) {
             try {
                 routePlan.report = withContext(Dispatchers.IO) {
                     JSONObject(Mobilebridge.routeTestStatus(privateDir, "balanced"))
@@ -352,9 +362,9 @@ private fun KTestApp() {
                         0 -> ConnectScreen(
                             activeMode = activeMode, state = linkState, status = status,
                             upstream = upstream,
-                            onUpstream = { upstream = it; prefs.edit().putString("upstream_$modeId", it).apply() },
+                            onUpstream = { if (offline) { upstream = it; prefs.edit().putString("upstream_$modeId", it).apply() } },
                             nativeMethod = nativeMethod,
-                            onNativeMethod = { nativeMethod = it; prefs.edit().putString("method_$modeId", it).apply() },
+                            onNativeMethod = { if (offline) { nativeMethod = it; prefs.edit().putString("method_$modeId", it).apply() } },
                             error = error, onDismissError = { error = null; ProxyService.lastError = null },
                             routePlan = routePlan, connectBlocked = connectBlocked, scanBusy = scanBusy,
                             canTestRoutes = canTestRoutes,
