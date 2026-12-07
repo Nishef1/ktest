@@ -2,6 +2,7 @@ package mobilebridge
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"github.com/Nishef1/ktest/internal/aether"
 	"github.com/Nishef1/ktest/internal/egresscheck"
 	"github.com/Nishef1/ktest/internal/exitnode"
+	"github.com/Nishef1/ktest/internal/front"
 	"github.com/Nishef1/ktest/internal/tlsshape"
 )
 
@@ -38,6 +40,7 @@ type nativeCore struct {
 	err                  error // read only after done closes
 	log                  *stageLog
 	advanceOnScanFailure bool // automatic MASQUE attempts yield after a full native scan fails
+	usesExternalCarrier  bool
 }
 
 // StartNativeProxy runs the packaged Aether core, including its existing Tor
@@ -224,9 +227,14 @@ func nativeAutoAttemptProfiles(profiles []aether.Profile) []aether.Profile {
 // already been filtered to that transport. Failed processes stop before the
 // next IPv4/IPv6, ECH/non-ECH or compatible carrier candidate starts.
 func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*nativeCore, observedExit, error) {
-	// Calibration is explicit; reuse saved measurements and let real connection
-	// outcomes choose the next attempt. Core-managed ECH remains a fallback.
+	// Calibration is explicit. On a warm connection, try the known route
+	// before spending any traffic on optional discovery.
+	memoryKey := sharedOuterHistoryKey(o)
+	_, warm := freshNativeHint(o.privateDir, memoryKey)
 	ech, ip := "", ""
+	if !warm {
+		ech, ip = discoverNativeECH(ctx)
+	}
 	profiles, err := nativeAutoCandidatesWithECHAndPrivateDir(o.carrier != "", ech, ip, o.privateDir)
 	if err != nil {
 		return nil, observedExit{}, err
@@ -239,11 +247,33 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	hintKey := nativeTLSHistoryKey(o)
 	attempts := nativeAutoAttemptProfiles(profiles)
 	attempts = preferNativeTLSHistory(attempts, o.privateDir, hintKey)
-	memoryKey := sharedOuterHistoryKey(o)
 	attempts = preferSharedOuterProfiles(attempts, o.privateDir, memoryKey)
 	var lastErr error
 	o.identityChecks = make(map[string]error)
-	for _, profile := range attempts {
+	for i := 0; i < len(attempts); i++ {
+		if i == 1 && warm {
+			// The remembered route did not connect. Discover independent ECH
+			// once, as a fallback, without repeating existing candidates.
+			ech, ip = discoverNativeECH(ctx)
+			if ech != "" {
+				if extra, err := nativeAutoCandidatesWithECHAndPrivateDir(o.carrier != "", ech, ip, o.privateDir); err == nil {
+					extra = eligibleOuterProfiles(extra, currentOuterIPv6())
+					if extra, err = nativeProfilesForSelection(extra, o.method, o.carrier != ""); err == nil {
+						seen := make(map[string]bool)
+						for _, p := range attempts {
+							seen[p.ID()] = true
+						}
+						for _, p := range extra {
+							if !seen[p.ID()] {
+								attempts = append(attempts, p)
+								seen[p.ID()] = true
+							}
+						}
+					}
+				}
+			}
+		}
+		profile := attempts[i]
 		if err := ctx.Err(); err != nil {
 			return nil, observedExit{}, err
 		}
@@ -280,6 +310,15 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		selection = "Auto"
 	}
 	return nil, observedExit{}, fmt.Errorf("no Aether %s profile passed HTTPS carrier verification: %w", selection, lastErr)
+}
+
+func discoverNativeECH(ctx context.Context) (string, string) {
+	discoveryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if cfg, address, err := front.SharedCloudflareECH(discoveryCtx); err == nil {
+		return base64.StdEncoding.EncodeToString(cfg), address
+	}
+	return "", ""
 }
 
 func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCore, error) {
@@ -349,8 +388,10 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 	address := listener.Addr().String()
 	_ = listener.Close() // Aether binds its own socket; no inherited-fd API.
 	args := paths.ProfileArgs(p, port, o.stateDir)
+	usesExternalCarrier := o.carrier != "" && (p.LocalCarrier() ||
+		(!p.OwnedUpstream() && mode != "aether" && (p.ChainFlag() == "" || p.Transport() == "masque-h2")))
 	var ownedNodeCancel context.CancelFunc
-	if preset := p.ExitNode(); preset != "" && o.carrier == "" {
+	if preset := p.ExitNode(); preset != "" {
 		mask, err := exitnode.Preset(preset)
 		if err != nil {
 			return nil, err
@@ -396,6 +437,7 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 	}
 	n := &nativeCore{address: address, method: p.Method(), tlsSummary: tlsshape.ActiveSummary(p), cancel: cancel, done: make(chan struct{}), log: newStageLog()}
 	launched = true
+	n.usesExternalCarrier = usesExternalCarrier
 	n.advanceOnScanFailure = (mode == "aether" || p.ChainFlag() == "--psiphon") && o.profile != nil && !p.Has("--peer") &&
 		(p.Transport() == "masque-h2" || p.Transport() == "masque-h3")
 	go func() {

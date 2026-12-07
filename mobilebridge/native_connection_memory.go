@@ -40,7 +40,7 @@ func memoryProfile(p aether.Profile, fast, outer bool) aether.Profile {
 				i++
 			}
 			continue
-		case "--turbo", "--balanced", "--thorough", "--verified", "--ironclad":
+		case "--turbo", "--balanced", "--thorough", "--verified", "--ironclad", "--no-fragment":
 			continue
 		case "--psiphon":
 			if outer {

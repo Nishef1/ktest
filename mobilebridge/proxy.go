@@ -334,18 +334,8 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 	if localStateDir != "" && realPrivateDirectory(localStateDir) {
 		cdnranges.Load(localStateDir)
 	}
-	// Bounded preflight, not an exhaustive scan: keep measured edges for this
-	// network, then allow live routing to adapt to actual target responses.
-	if !testOnly {
-		probeDir := localStateDir
-		if probeDir == "" && native != nil {
-			probeDir = native.privateDir
-		}
-		if frontDir != "" || (mode == "psiphon" && native != nil &&
-			(native.method == "" || native.method == "auto" || native.method == "psiphon-cdn")) {
-			autoPrepareNetworkEdges(startContext, probeDir, mode)
-		}
-	}
+	// Keep cached/manual CDN observations, but do not scan proactively on
+	// every cold network. The actual requested connection drives discovery.
 	switch mode {
 	case "balanced", "fast", "aether", "serverless":
 	case "psiphon", "tor":
@@ -377,7 +367,7 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 				carrier, native.carrier, native.viaFast = nil, "", false
 			} else {
 				defer func() {
-					if !keepCarrier {
+					if !keepCarrier && carrier != nil {
 						carrier.stop()
 					}
 				}()
@@ -403,6 +393,10 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 		}
 		if err != nil {
 			return "", err
+		}
+		if carrier != nil && !managed.usesExternalCarrier {
+			carrier.stop()
+			carrier = nil
 		}
 		cancelNative := context.AfterFunc(startContext, managed.cancel)
 		defer func() {

@@ -43,3 +43,14 @@ func TestIPv4OnlyCarrierDoesNotRemoveIPv4OrUnknownIPv6(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedOuterFastProfileNormalizesCarrierWithoutMixingDirect(t *testing.T) {
+	plain := aether.Profile{Args: []string{"--masque", "--h2", "--no-fragment", "--upstream", aether.LocalCarrierURL}}
+	chain := aether.Profile{Args: []string{"--masque", "--h2", "--psiphon"}}
+	if memoryProfile(plain, false, true).ID() != memoryProfile(chain, true, true).ID() {
+		t.Fatal("same outer Fast route was not shared")
+	}
+	if memoryProfile(plain, false, true).ID() == memoryProfile(chain, false, true).ID() {
+		t.Fatal("Fast and direct evidence must remain distinct")
+	}
+}
