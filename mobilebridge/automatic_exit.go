@@ -449,5 +449,5 @@ func (a *automaticExit) watch(n *nativeCore) {
 
 func automaticExitNeedsProbe(up, down, now time.Time) bool {
 	return !up.IsZero() && now.Sub(up) <= 2*time.Minute &&
-		(down.IsZero() || now.Sub(down) >= time.Minute)
+		(down.IsZero() || (down.Before(up) && now.Sub(down) >= time.Minute))
 }

@@ -243,6 +243,7 @@ func TestAutomaticExitIdleDoesNotNeedProbe(t *testing.T) {
 		{"idle", time.Time{}, time.Time{}, false},
 		{"old request", now.Add(-3 * time.Minute), time.Time{}, false},
 		{"recent response", now.Add(-time.Second), now.Add(-time.Second), false},
+		{"answered older request", now.Add(-90 * time.Second), now.Add(-80 * time.Second), false},
 		{"unanswered request", now.Add(-time.Minute), time.Time{}, true},
 	} {
 		if got := automaticExitNeedsProbe(tc.up, tc.down, now); got != tc.want {
