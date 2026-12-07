@@ -153,6 +153,14 @@ func TestUDPAssociationClosesWithTCPControl(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("closing TCP did not cancel outstanding DNS")
 	}
+	select {
+	case <-e.done:
+	case <-time.After(time.Second):
+		t.Fatal("UDP exit control reader did not terminate")
+	}
+	if _, err := e.socket.Write(packet); err == nil {
+		t.Fatal("UDP relay socket remained open after control closed")
+	}
 }
 
 func TestUDPRejectsFragmentedAndMalformedDatagrams(t *testing.T) {
