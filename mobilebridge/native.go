@@ -2,7 +2,6 @@ package mobilebridge
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -15,7 +14,6 @@ import (
 	"github.com/Nishef1/ktest/internal/aether"
 	"github.com/Nishef1/ktest/internal/egresscheck"
 	"github.com/Nishef1/ktest/internal/exitnode"
-	"github.com/Nishef1/ktest/internal/front"
 	"github.com/Nishef1/ktest/internal/tlsshape"
 )
 
@@ -226,27 +224,14 @@ func nativeAutoAttemptProfiles(profiles []aether.Profile) []aether.Profile {
 // already been filtered to that transport. Failed processes stop before the
 // next IPv4/IPv6, ECH/non-ECH or compatible carrier candidate starts.
 func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*nativeCore, observedExit, error) {
-	// Calibrate the user's Auto SNI, fingerprint and fragment preferences
-	// for this network once, using a bounded window; fixed values remain.
-	if o.privateDir != "" && (o.method == "" || o.method == "auto" || o.method == "masque-h2") {
-		if allowAutoTLSProbe(tlsNetworkKey(), currentAetherTLS().Key(), time.Now()) {
-			tlsCtx, cancelTLS := context.WithTimeout(ctx, 8*time.Second)
-			_, _ = mobileTLSShape(tlsCtx, o.privateDir, true)
-			cancelTLS()
-		}
-	}
-	// Discover ECH once, but keep non-ECH IPv4/IPv6 profiles first. A failed
-	// ECH bootstrap must not suppress ordinary MASQUE H2/H3 or WireGuard routes.
+	// Calibration is explicit; reuse saved measurements and let real connection
+	// outcomes choose the next attempt. Core-managed ECH remains a fallback.
 	ech, ip := "", ""
-	discoveryCtx, stopDiscovery := context.WithTimeout(ctx, 3*time.Second)
-	if cfg, address, discoveryErr := front.SharedCloudflareECH(discoveryCtx); discoveryErr == nil {
-		ech, ip = base64.StdEncoding.EncodeToString(cfg), address
-	}
-	stopDiscovery()
 	profiles, err := nativeAutoCandidatesWithECHAndPrivateDir(o.carrier != "", ech, ip, o.privateDir)
 	if err != nil {
 		return nil, observedExit{}, err
 	}
+	profiles = eligibleOuterProfiles(profiles, currentOuterIPv6())
 	profiles, err = nativeProfilesForSelection(profiles, o.method, o.carrier != "")
 	if err != nil {
 		return nil, observedExit{}, err
@@ -254,6 +239,8 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	hintKey := nativeTLSHistoryKey(o)
 	attempts := nativeAutoAttemptProfiles(profiles)
 	attempts = preferNativeTLSHistory(attempts, o.privateDir, hintKey)
+	memoryKey := sharedOuterHistoryKey(o)
+	attempts = preferSharedOuterProfiles(attempts, o.privateDir, memoryKey)
 	var lastErr error
 	o.identityChecks = make(map[string]error)
 	for _, profile := range attempts {
@@ -278,7 +265,10 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		cancel()
 		if err == nil {
 			if hintKey == nativeTLSHistoryKey(o) {
-				saveNativeTLSHistory(o.privateDir, hintKey, profile)
+				_ = saveNativeTLSHistory(o.privateDir, hintKey, profile)
+			}
+			if memoryKey == sharedOuterHistoryKey(o) {
+				_ = saveNativeTLSHistory(o.privateDir, memoryKey, memoryProfile(profile, false, true))
 			}
 			return core, checked, nil
 		}

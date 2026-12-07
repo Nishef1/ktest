@@ -90,6 +90,11 @@ class ProxyService : Service() {
                 else -> "other"
             }
             Mobilebridge.setRouteNetworkToken("$kind:${network.networkHandle}")
+            val links = cm.getLinkProperties(network)
+            val hasV6Route = links?.routes?.any {
+                it.destination.address is java.net.Inet6Address && it.destination.prefixLength == 0
+            } == true
+            Mobilebridge.setOuterIPv6Available(links != null, hasV6Route)
         }
 
         /** Shared by normal startup and the offline test; never changes Android trust. */
@@ -460,7 +465,6 @@ class ProxyService : Service() {
                                 notification(title, verifiedExitIP.isNotBlank(), limited = verifiedExitIP.isBlank())
                             )
                         }
-                        var nextExitCheck = SystemClock.elapsedRealtime() + 60_000L
                         while (wanted && isActive) {
                             val status = JSONObject(Mobilebridge.proxyStatus())
                             if (!status.optBoolean("running")) {
@@ -484,17 +488,9 @@ class ProxyService : Service() {
                                 wanted = false
                                 break
                             }
-                            if (SystemClock.elapsedRealtime() >= nextExitCheck) {
-                                nextExitCheck = SystemClock.elapsedRealtime() + 60_000L
-                                val verified = verifyPublicExit(generation)
-                                if (wanted && generation == sessionGeneration) {
-                                    if (recoverNewIPv6Route()) break
-                                    connectionState = if (verified) "connected" else "limited"
-                                    getSystemService(NotificationManager::class.java)
-                                        .notify(NOTIFICATION_ID, notification(title, verified, limited = !verified))
-                                }
-                            }
-                            delay(2000)
+                            // No periodic HTTPS IP checks while connected. The native
+                            // watchdog is demand-driven; manual refresh stays available.
+                            delay(5_000)
                         }
                     } catch (e: TimeoutCancellationException) {
                         // withTimeout reports expiry as a cancellation; it is a real failure.

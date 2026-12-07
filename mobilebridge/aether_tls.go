@@ -58,7 +58,10 @@ func tlsNetworkKey() string {
 }
 
 func tlsCalibrationConfig(privateDir string) tlsshape.Config {
-	return tlsshape.Config{Candidates: tlsshape.CandidatesFrom(filepath.Join(privateDir, "aether", "masque-lastconn.toml"))}
+	return tlsshape.Config{
+		Candidates: tlsshape.CandidatesFrom(filepath.Join(privateDir, "aether", "masque-lastconn.toml")),
+		SkipIPv6:   currentOuterIPv6() == 1,
+	}
 }
 
 // mobileTLSShape is the shape of a connection's profiles. With measure, a

@@ -190,8 +190,10 @@ func launchPsiphonTorLadder(ctx context.Context, mode string, o nativeOptions) (
 		return nil, observedExit{}, err
 	}
 	options, measured := mobileTLSShape(ctx, o.privateDir, false)
-	profiles = shapeLadderProfiles(profiles, options, measured)
+	profiles = eligibleOuterProfiles(shapeLadderProfiles(profiles, options, measured), currentOuterIPv6())
 	attempts := planLadderAttempts(profiles, o.carrier)
+	outerKey, chainKey := sharedOuterHistoryKey(o), chainHistoryKey(o)
+	attempts = preferRememberedChain(attempts, o.privateDir, outerKey, chainKey)
 	o.identityChecks = make(map[string]error)
 	chainCtx := ctx
 	if mode == "psiphon" && (o.method == "" || o.method == "auto") {
@@ -243,6 +245,10 @@ func launchPsiphonTorLadder(ctx context.Context, mode string, o nativeOptions) (
 			checked, err = waitNative(attempt, mode, core)
 			cancel()
 			if err == nil {
+				if p.ChainFlag() == "--psiphon" && outerKey == sharedOuterHistoryKey(o) && chainKey == chainHistoryKey(o) {
+					_ = saveNativeTLSHistory(o.privateDir, outerKey, memoryProfile(p, route.carrier != "", true))
+					_ = saveNativeTLSHistory(o.privateDir, chainKey, memoryProfile(p, route.carrier != "", false))
+				}
 				return core, checked, nil
 			}
 			core.stop()

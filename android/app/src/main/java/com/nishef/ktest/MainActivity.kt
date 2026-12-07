@@ -291,7 +291,7 @@ private fun KTestApp() {
                 (backendActive || ProxyService.connectionState == "connected")) {
                 error = "VPN: ${KTestVpnService.lastError}"
             }
-            delay(450)
+            delay(if (connecting || disconnecting) 450L else 2_000L)
         }
     }
 
@@ -322,7 +322,7 @@ private fun KTestApp() {
             }
             // Fast while a route test or CDN scan shows live progress; relaxed otherwise.
             val live = routePlan.busy || tools.cdnStatus.optBoolean("running")
-            delay(if (live) 1_500 else 4_000)
+            delay(if (live) 1_500 else 15_000)
         }
     }
     LaunchedEffect(status.optString("phase")) {

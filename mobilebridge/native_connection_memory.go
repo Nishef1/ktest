@@ -1,0 +1,96 @@
+package mobilebridge
+
+import (
+	"strings"
+
+	"github.com/Nishef1/ktest/internal/aether"
+	"github.com/Nishef1/ktest/internal/tlsshape"
+)
+
+// Both exits share only outer WARP evidence, never Psiphon readiness.
+// Keep separate exact chain evidence scoped by region, settings and core.
+func sharedOuterHistoryKey(o nativeOptions) string {
+	o.carrier = ""
+	key := nativeTLSHistoryKey(o)
+	if key == "" {
+		return ""
+	}
+	return key + "|outer-v1"
+}
+
+func chainHistoryKey(o nativeOptions) string {
+	key := sharedOuterHistoryKey(o)
+	if key == "" {
+		return ""
+	}
+	return key + "|chain-v1|" + currentPsiphonRegion()
+}
+
+// Canonicalize labels and scan policy, but preserve actual TLS/family/mask
+// options. An external Fast carrier is normalized to the local placeholder.
+// Cached commands are never executed.
+func memoryProfile(p aether.Profile, fast, outer bool) aether.Profile {
+	q := aether.Profile{Label: "verified-native-route"}
+	for i := 0; i < len(p.Args); i++ {
+		arg := p.Args[i]
+		name, _, inline := strings.Cut(arg, "=")
+		switch name {
+		case "--scan", "--startup-secs":
+			if !inline {
+				i++
+			}
+			continue
+		case "--turbo", "--balanced", "--thorough", "--verified", "--ironclad":
+			continue
+		case "--psiphon":
+			if outer {
+				continue
+			}
+		}
+		q.Args = append(q.Args, arg)
+	}
+	if fast && !p.Has("--upstream") {
+		q.Args = append(q.Args, "--upstream", aether.LocalCarrierURL)
+	}
+	return q
+}
+
+func preferSharedOuterProfiles(profiles []aether.Profile, dir, key string) []aether.Profile {
+	hint, ok := freshNativeHint(dir, key)
+	if !ok {
+		return profiles
+	}
+	for i, p := range profiles {
+		if tlsshape.HistoryKey(memoryProfile(p, false, true)) == hint.ID {
+			out := append([]aether.Profile(nil), profiles...)
+			copy(out[1:i+1], out[:i])
+			out[0] = p
+			return out
+		}
+	}
+	return profiles
+}
+
+func preferRememberedChain(attempts []ladderAttempt, dir, outerKey, chainKey string) []ladderAttempt {
+	for _, entry := range []struct {
+		key   string
+		outer bool
+	}{{chainKey, false}, {outerKey, true}} {
+		hint, ok := freshNativeHint(dir, entry.key)
+		if !ok {
+			continue
+		}
+		for i, a := range attempts {
+			if a.profile.ChainFlag() != "--psiphon" {
+				continue
+			}
+			if tlsshape.HistoryKey(memoryProfile(a.profile, a.carrier != "", entry.outer)) == hint.ID {
+				out := append([]ladderAttempt(nil), attempts...)
+				copy(out[1:i+1], out[:i])
+				out[0] = a
+				return out
+			}
+		}
+	}
+	return attempts
+}

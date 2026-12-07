@@ -429,36 +429,35 @@ private fun PublicIpPanel(connected: Boolean, destinationFamily: String) {
         val registered = runCatching { cm.registerDefaultNetworkCallback(cb) }.isSuccess
         onDispose { if (registered) runCatching { cm.unregisterNetworkCallback(cb) } }
     }
-    LaunchedEffect(connected, refresh, networkKey, displayFamily) {
+    // Only a deliberate user action performs an IP lookup. A network
+    // change invalidates the display but does not wake the radio.
+    LaunchedEffect(refresh) {
+        if (refresh == 0) return@LaunchedEffect
         if (connected) {
-            if (refresh > 0) {
-                context.startService(android.content.Intent(context, ProxyService::class.java).apply {
-                    action = ProxyService.ACTION_VERIFY_EXIT
-                })
-            }
+            context.startService(android.content.Intent(context, ProxyService::class.java).apply {
+                action = ProxyService.ACTION_VERIFY_EXIT
+            })
             return@LaunchedEffect
         }
+        val checkedNetwork = networkKey
         busyDirect = true
         directError = null
-        // Let a fresh network settle, then retry a few times: a lookup made
-        // while the link is still coming up fails and would otherwise stay
-        // empty until the app is restarted.
-        if (networkKey > 0) kotlinx.coroutines.delay(700)
-        for (wait in longArrayOf(0, 2_000, 5_000, 12_000)) {
-            if (wait > 0) kotlinx.coroutines.delay(wait)
+        try {
             val result = runCatching {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     JSONObject(Mobilebridge.publicIPForFamily(false, displayFamily))
                 }
             }
+            if (checkedNetwork != networkKey) return@LaunchedEffect
             val ok = result.getOrNull()
             if (ok != null && ok.optString("ip").isNotBlank()) {
-                before = ok; lastDirectIp = ok; directError = null
-                break
+                before = ok; lastDirectIp = ok
+            } else {
+                directError = result.exceptionOrNull()?.message ?: "Could not read the current public IP"
             }
-            directError = result.exceptionOrNull()?.message ?: "Could not read the current public IP"
+        } finally {
+            busyDirect = false
         }
-        busyDirect = false
     }
     val checkedExit = if (connected) {
         runCatching { JSONObject(ProxyService.verifiedExitReport) }.getOrNull()
@@ -496,7 +495,7 @@ private fun PublicIpPanel(connected: Boolean, destinationFamily: String) {
                     color = K.amber, fontSize = 11.sp, lineHeight = 15.sp)
             }
         }
-        Text("IP checks follow the connection's IP family. A failed check may mean the measurement service is blocked.",
+        Text("Tap refresh to check IP. IPv4 and IPv6 are independent; an unavailable family does not mean the connection failed.",
             color = K.muted, fontSize = 11.sp, lineHeight = 15.sp)
         if (!error.isNullOrBlank()) {
             Text(error.take(150), color = K.amber, fontSize = 11.sp, lineHeight = 15.sp)

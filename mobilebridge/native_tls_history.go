@@ -45,11 +45,8 @@ func preferNativeTLSHistory(profiles []aether.Profile, dir, key string) []aether
 	if dir == "" || key == "" {
 		return profiles
 	}
-	nativeHistoryMu.Lock()
-	hints := readNativeTLSHistory(dir)
-	nativeHistoryMu.Unlock()
-	hint, ok := hints[key]
-	if !ok || hint.Key != key || time.Since(hint.Checked) > 24*time.Hour || time.Until(hint.Checked) > time.Minute {
+	hint, ok := freshNativeHint(dir, key)
+	if !ok {
 		return profiles
 	}
 	for i, p := range profiles {
@@ -120,4 +117,16 @@ func readNativeTLSHistory(dir string) map[string]nativeHint {
 		hints[old.Key] = old
 	}
 	return hints
+}
+
+// A history hint is local, bounded and only ranks the current inventory.
+func freshNativeHint(dir, key string) (nativeHint, bool) {
+	if dir == "" || key == "" {
+		return nativeHint{}, false
+	}
+	nativeHistoryMu.Lock()
+	hints := readNativeTLSHistory(dir)
+	nativeHistoryMu.Unlock()
+	hint, ok := hints[key]
+	return hint, ok && hint.Key == key && time.Since(hint.Checked) <= 24*time.Hour && time.Until(hint.Checked) <= time.Minute
 }

@@ -158,6 +158,7 @@ type Config struct {
 	Gateways   []string
 	Candidates []string
 	Probe      ProbeFunc
+	SkipIPv6   bool // local carrier has no IPv6 default route
 	// Progress, when set, is told each finished trial.
 	Progress func(Trial)
 }
@@ -204,6 +205,9 @@ func Calibrate(ctx context.Context, o Options, c Config) Result {
 			return Result{Options: o.Key(), Checked: time.Now()}
 		}
 		return calibrateFamily(ctx, o, cfg)
+	}
+	if c.SkipIPv6 {
+		return measure(v4)
 	}
 	ch := make(chan Result, 1)
 	go func() { ch <- measure(v6) }()

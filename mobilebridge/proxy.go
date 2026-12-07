@@ -688,14 +688,8 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 	session := &proxySession{family: family, mode: mode, upstream: upstream, exitLocation: location, socks: core.SOCKS, httpAddress: httpAddress, cancel: cancel, core: core, closeDNS: closeDNS, diagnostics: diagnostics, native: managed, carrier: carrier, localCores: localCores, fronter: fronter, xrayError: xrayError, automatic: automatic}
 	activeProxy = session
 	session.frontDir = frontDir
-	if !testOnly && localStateDir != "" {
-		refreshRangesInBackground(ctx, localStateDir, core.SOCKS.Addr().String())
-	}
-	if automatic != nil && shouldWarmAutomaticExit(mode) {
-		// Warm the foreign exit up now, in parallel with local routes, so the
-		// first protected site does not wait for its bootstrap in Balanced.
-		go func() { _ = automatic.ensure(ctx) }()
-	}
+	// Android uses packaged/cached CDN ranges and starts foreign exits only
+	// on actual protected traffic. Explicit range refresh remains available.
 	keepDNS = true
 	keepManaged = true
 	keepLocal = true
