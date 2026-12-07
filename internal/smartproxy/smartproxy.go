@@ -143,6 +143,10 @@ type Config struct {
 	// LocalOnly forbids any path other than explicitly marked local anti-DPI
 	// SOCKS cores or built-in ClientHello modifiers on direct connections.
 	LocalOnly bool
+	// NativeLocalProfile delegates the original SOCKS destination and byte
+	// stream to one pinned loopback profile. Its own routing and DNS policy
+	// must not be replaced by Go's adaptive race or foreign-exit policy.
+	NativeLocalProfile bool
 	// Stagger bounds the preferred path's head start before the small fallback wave.
 	Stagger time.Duration
 	// MaxParallel bounds speculative TLS attempts; zero retains full hedging.
@@ -314,7 +318,19 @@ func allowedLocalOnly(u Upstream) bool {
 	return u.Addr == "" && u.Send != nil
 }
 
+func nativeLocalUpstream(u Upstream) bool {
+	return u.LocalBypass && u.Addr != "" && !u.LocalDNS && !u.AIEligible &&
+		u.Send == nil && u.Dial == nil && u.Match == nil && allowedLocalOnly(u)
+}
+
 func New(cfg Config) (*Proxy, error) {
+	if cfg.NativeLocalProfile {
+		if !cfg.LocalOnly || !cfg.RejectExits || cfg.ExitOnly != nil || cfg.ExitRequired != nil ||
+			cfg.EnsureExit != nil || cfg.Frozen != nil || len(cfg.Upstreams) != 1 ||
+			!nativeLocalUpstream(cfg.Upstreams[0]) {
+			return nil, errors.New("native local profile requires exactly one trusted loopback SOCKS route")
+		}
+	}
 	if !ValidDestinationFamily(cfg.DestinationFamily) {
 		return nil, errors.New("destination IP family must be both, ipv4 or ipv6")
 	}
@@ -717,6 +733,10 @@ func (p *Proxy) handle(ctx context.Context, client net.Conn) {
 		p.emit(ctx, Event{Host: host, Port: port, Site: siteKey(host), Blocked: true, Err: "destination IP family is prohibited"})
 		return
 	}
+	if p.cfg.NativeLocalProfile && !(port == "53" && p.cfg.ExchangeDNS != nil) {
+		p.serveNativeLocal(ctx, client, host, port)
+		return
+	}
 	// Success is announced before any upstream is known: a TLS client only
 	// sends its ClientHello after this reply.
 	if _, err := client.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0}); err != nil {
@@ -807,6 +827,40 @@ func (p *Proxy) handle(ctx context.Context, client net.Conn) {
 	if win.tls && ctx.Err() == nil {
 		p.observeRelay(ctx, host, port, win.path, result)
 	}
+}
+
+// serveNativeLocal leaves protocol detection, FakeDNS, fragmentation and
+// destination rewrites to the selected native profile. A SOCKS CONNECT
+// success is still only local acceptance, not proof of Internet access.
+func (p *Proxy) serveNativeLocal(ctx context.Context, client net.Conn, host, port string) {
+	p.mu.Lock()
+	var route *upstreamState
+	if len(p.ups) == 1 && nativeLocalUpstream(p.ups[0].Upstream) {
+		route = p.ups[0]
+	}
+	p.mu.Unlock()
+	if route == nil {
+		_, _ = client.Write([]byte{5, 1, 0, 1, 0, 0, 0, 0, 0, 0})
+		return
+	}
+	began := time.Now()
+	conn, err := p.dial(ctx, route, host, port)
+	if err != nil {
+		_, _ = client.Write([]byte{5, 1, 0, 1, 0, 0, 0, 0, 0, 0})
+		if ctx.Err() == nil {
+			p.emit(ctx, Event{Host: host, Port: port, Site: siteKey(host), Path: route.Name, Err: err.Error()})
+		}
+		return
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	if _, err := client.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0}); err != nil {
+		return
+	}
+	p.emit(ctx, Event{Host: host, Port: port, Site: siteKey(host), Path: route.Name,
+		Took: time.Since(began), TCPOnly: true})
+	pipe(client, conn)
 }
 
 // nameFor returns the name a connection is about: the SOCKS host, except when
@@ -1410,6 +1464,9 @@ func (p *Proxy) racePlain(parent context.Context, cands []*upstreamState, host, 
 func (p *Proxy) Add(u Upstream) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.cfg.NativeLocalProfile {
+		return errors.New("native local profile routes are immutable for the session")
+	}
 	if u.Name == "" {
 		return errors.New("upstream name is required")
 	}

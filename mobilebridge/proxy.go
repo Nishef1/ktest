@@ -557,6 +557,10 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 		}
 	}
 	connectionpolicy.Configure(mode, &config)
+	if mode == "serverless" {
+		config.NativeLocalProfile = true
+		config.RecoverIPHostSNI = false
+	}
 	// Serverless consumes the override in its generated Xray profile.
 	// Other modes consume it in Go, through an exit when one is required.
 	savedDNS := currentDNSOverride()
@@ -586,6 +590,12 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 		return "", err
 	}
 	config.ExchangeDNS = exchange
+	if mode == "serverless" && family == "both" {
+		// The original Xray profile intercepts TCP and UDP port 53 itself.
+		// Preserve its FakeDNS answers and native timeout instead of imposing
+		// a second DNS protocol/timeout layer in Go.
+		config.ExchangeDNS = nil
+	}
 	keepDNS := false
 	defer func() {
 		if !keepDNS {

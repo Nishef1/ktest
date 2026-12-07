@@ -166,11 +166,20 @@ func (a *xrayTunPacketAdapter) Start(fd int, socksAddress string) bool {
 	}
 	proxyMu.Lock()
 	family := "both"
-	if activeProxy != nil && activeProxy.family != "" {
-		family = activeProxy.family
+	nativeProfile := false
+	if activeProxy != nil {
+		if activeProxy.family != "" {
+			family = activeProxy.family
+		}
+		nativeProfile = activeProxy.mode == "serverless"
 	}
 	proxyMu.Unlock()
-	config, err := xraycfg.TunConfigForFamily(port, plan.MTU, family)
+	var config []byte
+	if nativeProfile {
+		config, err = xraycfg.TunConfigForNativeProfile(port, plan.MTU, family)
+	} else {
+		config, err = xraycfg.TunConfigForFamily(port, plan.MTU, family)
+	}
 	if err != nil {
 		return fail(err)
 	}

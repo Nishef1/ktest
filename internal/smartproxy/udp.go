@@ -222,7 +222,11 @@ func (p *Proxy) udpExitAllowed(u *upstreamState, host string) bool {
 	carrier := p.udpCarrierAllowed(host)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.cfg.LocalOnly || p.cfg.RejectExits || !p.udpRouteEligibleLocked(u, host, carrier) {
+	if p.cfg.NativeLocalProfile {
+		if !nativeLocalUpstream(u.Upstream) {
+			return false
+		}
+	} else if p.cfg.LocalOnly || p.cfg.RejectExits || !p.udpRouteEligibleLocked(u, host, carrier) {
 		return false
 	}
 	for _, active := range p.ups {
@@ -241,6 +245,12 @@ func (p *Proxy) udpCandidates(host string) []*upstreamState {
 	carrier := p.udpCarrierAllowed(host)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.cfg.NativeLocalProfile {
+		if len(p.ups) == 1 && nativeLocalUpstream(p.ups[0].Upstream) {
+			return []*upstreamState{p.ups[0]}
+		}
+		return nil
+	}
 	selected := p.aiPinned
 	if pins := p.cfg.Frozen; pins != nil && protected {
 		if pins.Protected == "" {
@@ -288,12 +298,18 @@ func (p *Proxy) openUDPExit(ctx context.Context, host, port string) (*udpExit, e
 		}
 		e.close()
 	}
+	if p.cfg.NativeLocalProfile {
+		return nil, errors.New("native local profile refused SOCKS UDP; direct fallback is disabled")
+	}
 	return nil, errors.New("UDP requires a verified SOCKS5 exit with UDP ASSOCIATE (foreign unless the destination is known to be ordinary); direct fallback is disabled")
 }
 
 // verifyUDPRoute mirrors TCP: a foreign exit keeps its trust lease, a
 // carrier is only rechecked as a working carrier.
 func (p *Proxy) verifyUDPRoute(ctx context.Context, u *upstreamState) error {
+	if p.cfg.NativeLocalProfile && nativeLocalUpstream(u.Upstream) {
+		return nil // the pinned Xray profile, not a foreign exit, owns UDP policy
+	}
 	if u.AIEligible {
 		return p.verifyExit(ctx, u)
 	}

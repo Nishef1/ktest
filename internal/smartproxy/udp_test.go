@@ -236,3 +236,93 @@ func TestAetherUDPRidesWorkingCarrierEndToEnd(t *testing.T) {
 		t.Fatal("protected UDP rode an Iran-located carrier")
 	}
 }
+
+func TestNativeLocalProfileDelegatesUDPWithoutForeignExit(t *testing.T) {
+	_, upstream, _ := packetProxy(t, Config{
+		Upstreams: PlainUpstreams(),
+		ExchangeDNS: func(_ context.Context, b []byte) ([]byte, error) { return b, nil },
+	})
+	p, address, _ := packetProxy(t, Config{
+		Upstreams:          []Upstream{{Name: "pinned-xray", Addr: upstream, LocalBypass: true}},
+		LocalOnly:          true,
+		RejectExits:        true,
+		NativeLocalProfile: true,
+	})
+	if len(p.udpCandidates("example.com")) != 1 {
+		t.Fatal("native profile did not receive non-DNS UDP")
+	}
+	e := associate(t, address)
+	packet, _ := udpPacket("1.1.1.1", "53", []byte("native DNS payload"))
+	_, _ = e.socket.Write(packet)
+	receiveUDP(t, e, packet)
+	if p.HasVerifiedExit() {
+		t.Fatal("local native profile was incorrectly classified as a foreign exit")
+	}
+	if err := p.Add(Upstream{Name: "other", Addr: upstream, LocalBypass: true}); err == nil {
+		t.Fatal("pinned route accepted a second upstream")
+	}
+}
+
+func TestNativeLocalProfileCannotDelegateToUntrustedRoute(t *testing.T) {
+	for _, u := range []Upstream{
+		{Name: "plain"},
+		{Name: "external", Addr: "192.0.2.1:1080", LocalBypass: true},
+		{Name: "exit", Addr: "127.0.0.1:1080", Exit: true, LocalBypass: true},
+	} {
+		if _, err := New(Config{Upstreams: []Upstream{u}, LocalOnly: true,
+			RejectExits: true, NativeLocalProfile: true}); err == nil {
+			t.Fatalf("unsafe native profile route accepted: %s", u.Name)
+		}
+	}
+}
+
+func TestNativeLocalProfilePreservesOriginalTCPDestination(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	type destination struct{ host, port string }
+	seen := make(chan destination, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+		_, host, port, err := socksCommand(conn)
+		if err != nil {
+			return
+		}
+		seen <- destination{host, port}
+		_, _ = conn.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
+		// Server-first data must reach the application without an extra
+		// ClientHello inspection or race.
+		_, _ = conn.Write([]byte("native"))
+	}()
+	_, address, _ := packetProxy(t, Config{
+		Upstreams:          []Upstream{{Name: "pinned-xray", Addr: listener.Addr().String(), LocalBypass: true}},
+		LocalOnly:          true,
+		RejectExits:        true,
+		NativeLocalProfile: true,
+	})
+	conn, err := DialVia(context.Background(), address, "198.18.0.2", "443", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+	buf := make([]byte, 6)
+	if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "native" {
+		t.Fatalf("native server-first stream failed: %q %v", buf, err)
+	}
+	select {
+	case got := <-seen:
+		if got.host != "198.18.0.2" || got.port != "443" {
+			t.Fatalf("native destination changed: %+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("native SOCKS server did not observe the original destination")
+	}
+}
