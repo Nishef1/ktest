@@ -159,4 +159,14 @@ func TestAndroidByeDPIReadyStrategyIsNotBlockedByEarlierSlowCore(t *testing.T) {
 	if len(set.upstreams) != 1 || set.upstreams[0].Name != "ByeDPI healthy" {
 		t.Fatalf("slow first core starved healthy second core: %+v", set.upstreams)
 	}
+	if len(set.cores) != 1 || set.cores[0].method != "ByeDPI healthy" {
+		t.Fatalf("failed readiness core retained: %d owned cores", len(set.cores))
+	}
+	if count := coreprocess.Count(); count != 1 {
+		t.Fatalf("failed readiness core survived: %d owned processes", count)
+	}
+	set.stop()
+	if count := coreprocess.Count(); count != 0 {
+		t.Fatalf("disconnect left %d owned processes", count)
+	}
 }
