@@ -213,6 +213,14 @@ func encodeReport(v proxyReport) string {
 	return string(b)
 }
 
+// ProxyRunning reports the published session state without collecting diagnostics
+// or serializing JSON. Like ProxyStatus, it is not an internet reachability check.
+func ProxyRunning() bool {
+	proxyMu.Lock()
+	defer proxyMu.Unlock()
+	return activeProxy != nil
+}
+
 // ProxyStatus can be polled by Android without changing the network.
 func ProxyStatus() string {
 	proxyMu.Lock()

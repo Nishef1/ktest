@@ -28,7 +28,11 @@ func TestBalancedConnectDoesNotRequireOrProbeCalibrationTargets(t *testing.T) {
 }
 
 func TestProxyStartsAndStopsWithRealLoopbackListeners(t *testing.T) {
+	StopProxy()
 	defer StopProxy()
+	if ProxyRunning() {
+		t.Fatal("stopped session reported running")
+	}
 	if _, err := StartProxy("tor"); err == nil {
 		t.Fatal("unsupported mode should never be reported connected")
 	}
@@ -40,7 +44,7 @@ func TestProxyStartsAndStopsWithRealLoopbackListeners(t *testing.T) {
 	if err := json.Unmarshal([]byte(data), &status); err != nil {
 		t.Fatal(err)
 	}
-	if !status.Running || status.Coverage != "proxy" || status.Mode != "balanced" {
+	if !ProxyRunning() || !status.Running || status.Coverage != "proxy" || status.Mode != "balanced" {
 		t.Fatalf("unexpected status: %+v", status)
 	}
 	for _, addr := range []string{status.Socks, status.HTTP} {
@@ -58,6 +62,9 @@ func TestProxyStartsAndStopsWithRealLoopbackListeners(t *testing.T) {
 		t.Fatal("mode change without disconnect must fail")
 	}
 	StopProxy()
+	if ProxyRunning() {
+		t.Fatal("disconnected session reported running")
+	}
 	if got := ProxyStatus(); !json.Valid([]byte(got)) {
 		t.Fatalf("invalid status: %s", got)
 	}

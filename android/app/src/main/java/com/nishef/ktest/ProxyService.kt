@@ -469,8 +469,9 @@ class ProxyService : Service() {
                             )
                         }
                         while (wanted && isActive) {
-                            val status = JSONObject(Mobilebridge.proxyStatus())
-                            if (!status.optBoolean("running")) {
+                            if (!Mobilebridge.proxyRunning()) {
+                                val status = JSONObject(Mobilebridge.proxyStatus())
+                                if (status.optBoolean("running")) continue
                                 val reason = status.optString("error").takeIf { it.isNotBlank() }
                                     ?: "Connection stopped unexpectedly"
                                 // Network handover recovery already owns this failure if pending.
