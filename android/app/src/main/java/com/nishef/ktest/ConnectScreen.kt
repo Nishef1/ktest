@@ -88,6 +88,7 @@ internal enum class LinkState { Idle, Connecting, Disconnecting, Active, Unavail
 @Composable
 internal fun ConnectScreen(
     activeMode: ConnectionMode, state: LinkState, status: JSONObject,
+    exitReport: String, exitBusy: Boolean, exitError: String,
     upstream: String, onUpstream: (String) -> Unit,
     nativeMethod: String, onNativeMethod: (String) -> Unit,
     error: String?, onDismissError: () -> Unit,
@@ -102,8 +103,11 @@ internal fun ConnectScreen(
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // Connection is the primary action; keep it above network diagnostics
         // on compact phones so the user need not scroll before connecting.
-        Hero(activeMode, state, status, upstream, coverage, vpnActive, connectBlocked, routePlan.manualBusy, onPower)
-        PublicIpPanel(state == LinkState.Active, destinationFamily, !locked || state == LinkState.Active)
+        val verifiedExit = remember(exitReport) { runCatching { JSONObject(exitReport) }.getOrNull() }
+        val exitConfirmed = !verifiedExit?.optString("ip").isNullOrBlank()
+        Hero(activeMode, state, status, upstream, coverage, vpnActive, exitConfirmed, connectBlocked, routePlan.manualBusy, onPower)
+        PublicIpPanel(state == LinkState.Active, destinationFamily, !locked || state == LinkState.Active,
+            verifiedExit, exitBusy, exitError)
         AnimatedVisibility(error != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             Banner(error.orEmpty(), Tone.Danger, onDismissError)
         }
@@ -142,12 +146,11 @@ internal fun ConnectScreen(
 @Composable
 private fun Hero(
     mode: ConnectionMode, state: LinkState, status: JSONObject, upstream: String,
-    coverage: String, vpnActive: Boolean, connectBlocked: Boolean, manualTesting: Boolean, onPower: () -> Unit
+    coverage: String, vpnActive: Boolean, exitConfirmed: Boolean, connectBlocked: Boolean, manualTesting: Boolean, onPower: () -> Unit
 ) {
     val phase = status.optString("phase")
-    val exitConfirmed = ProxyService.verifiedExitIP.isNotBlank()
     Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        PowerOrb(state, connectBlocked, onPower)
+        PowerOrb(state, exitConfirmed, connectBlocked, onPower)
         Spacer(Modifier.height(14.dp))
         Text(
             when (state) {
@@ -286,9 +289,8 @@ private fun PhaseSteps(steps: List<Pair<String, String>>, phase: String) {
 }
 
 @Composable
-private fun PowerOrb(state: LinkState, connectBlocked: Boolean, onClick: () -> Unit) {
+private fun PowerOrb(state: LinkState, exitConfirmed: Boolean, connectBlocked: Boolean, onClick: () -> Unit) {
     val active = state == LinkState.Active
-    val exitConfirmed = ProxyService.verifiedExitIP.isNotBlank()
     val connecting = state == LinkState.Connecting
     val busy = connecting || state == LinkState.Disconnecting
     val enabled = active || connecting ||
@@ -303,11 +305,11 @@ private fun PowerOrb(state: LinkState, connectBlocked: Boolean, onClick: () -> U
         },
         tween(120), label = "orbIcon"
     )
-    // Do not keep an infinite animation alive while disconnected.
-    val motion = if (active || busy) {
+    // Keep the stable connected state static to avoid continuous redraws.
+    val motion = if (busy) {
         val transition = rememberInfiniteTransition(label = "orb")
         transition.animateFloat(0f, 1f, infiniteRepeatable(
-            tween(if (busy) 760 else 2200, easing = LinearEasing)), label = "orbMotion").value
+            tween(760, easing = LinearEasing)), label = "orbMotion").value
     } else 0f
     // The main action stays visible on compact-height and landscape phones.
     val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
@@ -338,10 +340,7 @@ private fun PowerOrb(state: LinkState, connectBlocked: Boolean, onClick: () -> U
             }
             drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = if (active || busy) .22f else .10f), Color.Transparent),
                 center, r), r)
-            if (active) for (k in 0..1) {
-                val p = (motion + k * .5f) % 1f
-                drawCircle((if (exitConfirmed) K.mint else K.amber).copy(alpha = (1f - p) * .28f), r * (.66f + p * .32f), style = Stroke(1.5.dp.toPx()))
-            }
+            if (active) drawCircle(glow.copy(alpha = .16f), r * .9f, style = Stroke(1.5.dp.toPx()))
             val ringR = r * .72f
             val ringTopLeft = Offset(center.x - ringR, center.y - ringR)
             val ringSize = Size(ringR * 2, ringR * 2)
@@ -396,7 +395,8 @@ internal fun flagOf(country: String): String =
     else String(Character.toChars(0x1F1E6 + (country[0] - 'A'))) + String(Character.toChars(0x1F1E6 + (country[1] - 'A')))
 
 @Composable
-private fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRefresh: Boolean) {
+private fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRefresh: Boolean,
+                          verifiedExit: JSONObject?, exitBusy: Boolean, exitError: String) {
     // ProxyService owns connected-IP verification. The UI only reads its
     // result; a separate probe here would race and contradict notification.
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -472,11 +472,9 @@ private fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRefr
             busyDirect = false
         }
     }
-    val checkedExit = if (connected) {
-        runCatching { JSONObject(ProxyService.verifiedExitReport) }.getOrNull()
-    } else null
-    val busy = if (connected) ProxyService.exitCheckInProgress else busyDirect
-    val error = if (connected) ProxyService.exitCheckError else directError
+    val checkedExit = if (connected) verifiedExit else null
+    val busy = if (connected) exitBusy else busyDirect
+    val error = if (connected) exitError.ifBlank { directError.orEmpty() } else directError
     val families = when (displayFamily) {
         "ipv4" -> listOf("ipv4" to "v4")
         "ipv6" -> listOf("ipv6" to "v6")

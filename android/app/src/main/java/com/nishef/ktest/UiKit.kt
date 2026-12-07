@@ -144,12 +144,13 @@ internal fun PrimaryButton(
 ) {
     val shape = RoundedCornerShape(16.dp)
     Box(
-        modifier.fillMaxWidth().height(50.dp).clip(shape)
+        modifier.fillMaxWidth().heightIn(min = 50.dp).clip(shape)
             .background(if (enabled && !busy) K.accentBrush else Brush.linearGradient(listOf(K.surfaceHigh, K.surfaceHigh)))
             .clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center) {
             if (busy) {
                 CircularProgressIndicator(Modifier.size(16.dp), color = K.mint, strokeWidth = 2.dp)
                 Spacer(Modifier.width(10.dp))

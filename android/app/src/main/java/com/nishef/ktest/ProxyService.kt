@@ -235,12 +235,8 @@ class ProxyService : Service() {
     @Synchronized private fun invalidateBalancedNetwork(candidate: Network?, watcher: ConnectivityManager.NetworkCallback) {
         // Old callbacks can still arrive after unregister, including delayed onLost tasks.
         if (networkWatch !== watcher || !wanted || stopping || activeRequest == null) return
-        if (candidate != null) {
-            val caps = getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(candidate)
-                ?: return
-            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return
-            pendingUnderlyingNetwork = candidate
-        }
+        // The callback already supplied capabilities; revalidate on the worker.
+        if (candidate != null) pendingUnderlyingNetwork = candidate
         networkInvalidated = true
         connectionState = "recovering"
         lastError = null

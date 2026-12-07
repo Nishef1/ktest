@@ -89,7 +89,6 @@ internal class KTestActivityState(application: android.app.Application) : Androi
     val routeTargets = RouteTargetsState()
 }
 
-private val connectingPhases = setOf("preparing", "starting_core", "verifying_upstream", "verifying", "activating_vpn", "calibrating")
 
 // A saved native method can disappear after a core upgrade or a mode change.
 // Validate it against the same Go-owned method catalog used by the selector.
@@ -145,6 +144,9 @@ private fun KTestApp(appState: KTestActivityState) {
     val routePlan = appState.routePlan
     val routeTargets = appState.routeTargets
     var serviceConnectionState by remember { mutableStateOf(ProxyService.connectionState) }
+    var exitReport by remember { mutableStateOf(ProxyService.verifiedExitReport) }
+    var exitBusy by remember { mutableStateOf(ProxyService.exitCheckInProgress) }
+    var exitError by remember { mutableStateOf(ProxyService.exitCheckError) }
     val serviceTransitioning = serviceConnectionState in setOf("connecting", "recovering", "verifying", "activating_vpn", "disconnecting")
     // A listening Go SOCKS port is not a verified exit. The owning service
     // distinguishes connected and limited after a real HTTPS IP preflight.
@@ -247,9 +249,11 @@ private fun KTestApp(appState: KTestActivityState) {
             }
             if (fresh != null && fresh.toString() != status.toString()) status = fresh
 
-            val phase = status.optString("phase")
             val serviceState = ProxyService.connectionState
             serviceConnectionState = serviceState
+            exitReport = ProxyService.verifiedExitReport
+            exitBusy = ProxyService.exitCheckInProgress
+            exitError = ProxyService.exitCheckError
             val backendActive = status.optBoolean("running")
             vpnState = KTestVpnService.state
             val now = android.os.SystemClock.elapsedRealtime()
@@ -275,22 +279,17 @@ private fun KTestApp(appState: KTestActivityState) {
                     // Keep immediate feedback while Android delivers ACTION_CONNECT;
                     // a previous stopped/failed Go report may still be stale.
                 }
-                serviceState == "failed" || phase == "failed" -> {
+                serviceState == "failed" -> {
                     connecting = false
                     disconnecting = false
                     connectRequestedAt = 0L
-                    error = ProxyService.lastError
-                        ?: status.optString("error").takeIf { it.isNotBlank() }
-                        ?: "Connection failed"
+                    // Offline diagnostic phases are not connection failures.
+                    ProxyService.lastError?.let { error = it }
                 }
                 serviceState in setOf("connected", "limited") -> {
                     connecting = false
                     disconnecting = false
                     connectRequestedAt = 0L
-                }
-                phase in connectingPhases -> {
-                    connecting = true
-                    disconnecting = false
                 }
                 connecting && connectRequestedAt > 0L && now - connectRequestedAt >= 15_000L -> {
                     connecting = false
@@ -307,7 +306,7 @@ private fun KTestApp(appState: KTestActivityState) {
                 (backendActive || ProxyService.connectionState == "connected")) {
                 error = "VPN: ${KTestVpnService.lastError}"
             }
-            delay(if (connecting || disconnecting) 450L else 2_000L)
+            delay(if (connecting || disconnecting || exitBusy) 450L else 2_000L)
         }
     }
 
@@ -355,8 +354,8 @@ private fun KTestApp(appState: KTestActivityState) {
             delay(if (live) 1_500 else 15_000)
         }
     }
-    LaunchedEffect(status.optString("phase")) {
-        if (status.optString("phase") == "failed" && tab == 0) scrolls[0].animateScrollTo(0)
+    LaunchedEffect(serviceConnectionState) {
+        if (serviceConnectionState == "failed" && tab == 0) scrolls[0].animateScrollTo(0)
         if (!running) routeReport = null
     }
 
@@ -380,6 +379,7 @@ private fun KTestApp(appState: KTestActivityState) {
                     when (page) {
                         0 -> ConnectScreen(
                             activeMode = activeMode, state = linkState, status = status,
+                            exitReport = exitReport, exitBusy = exitBusy, exitError = exitError,
                             upstream = upstream,
                             onUpstream = { if (offline) { upstream = it; prefs.edit().putString("upstream_$modeId", it).apply() } },
                             nativeMethod = nativeMethod,
