@@ -31,7 +31,10 @@ import kotlinx.coroutines.withContext
 import mobilebridge.Mobilebridge
 import org.json.JSONObject
 
-internal class SettingsState {
+internal class SettingsState(preferences: android.content.SharedPreferences) {
+    val tls = AetherTlsState(preferences)
+    val identity = AetherIdentityState()
+    val connectionTaskBusy: Boolean get() = tls.busy || identity.busy || caBusy
     var checkingUpdates by mutableStateOf(false)
     var update by mutableStateOf<UpdateInfo?>(null)
     var bundleBusy by mutableStateOf(false)
@@ -73,7 +76,7 @@ internal fun SettingsScreen(
     s: SettingsState, scope: CoroutineScope, nativeLibraryDir: String,
     routeTargets: RouteTargetsState, targetsEditable: Boolean, manualTesting: Boolean, onTargetsChanged: () -> Unit,
     vpn: JSONObject, vpnServiceState: String, vpnError: String?,
-    onVpnAction: () -> Unit, openUrl: (String) -> Unit
+    openUrl: (String) -> Unit
 ) {
     val context = LocalContext.current
     val privateDir = remember(context) { context.filesDir.canonicalPath }
@@ -123,8 +126,10 @@ internal fun SettingsScreen(
     }
 
     var showPorts by remember { mutableStateOf(false) }
-    var socksPort by remember { mutableStateOf(preferences.getInt("listener_socks_port", 10808).toString()) }
-    var httpPort by remember { mutableStateOf(preferences.getInt("listener_http_port", 10809).toString()) }
+    var savedSocksPort by remember { mutableStateOf(preferences.getInt("listener_socks_port", 10808).toString()) }
+    var savedHttpPort by remember { mutableStateOf(preferences.getInt("listener_http_port", 10809).toString()) }
+    var socksPort by remember { mutableStateOf(savedSocksPort) }
+    var httpPort by remember { mutableStateOf(savedHttpPort) }
     var portError by remember { mutableStateOf<String?>(null) }
     var portSaved by remember { mutableStateOf(false) }
 
@@ -140,7 +145,7 @@ internal fun SettingsScreen(
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Local proxy ports", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text("SOCKS5 $socksPort · HTTP $httpPort", color = K.muted, fontSize = 12.sp)
+                    Text("Saved: SOCKS5 $savedSocksPort · HTTP $savedHttpPort", color = K.muted, fontSize = 12.sp)
                 }
                 Icon(KIcons.ExpandMore, "Change ports", tint = K.muted)
             }
@@ -160,11 +165,15 @@ internal fun SettingsScreen(
                             Mobilebridge.setLocalProxyPorts(socks.toLong(), http.toLong())
                             preferences.edit().putInt("listener_socks_port", socks)
                                 .putInt("listener_http_port", http).apply()
+                            savedSocksPort = socks.toString()
+                            savedHttpPort = http.toString()
+                            socksPort = savedSocksPort
+                            httpPort = savedHttpPort
                             portSaved = true
                             null
                         }.getOrElse { it.message ?: "Could not save ports" }
                     }
-                }, Modifier.fillMaxWidth(), enabled = targetsEditable)
+                }, Modifier.fillMaxWidth(), enabled = targetsEditable && (socksPort != savedSocksPort || httpPort != savedHttpPort))
                 portError?.let { Note(it, Tone.Warn) }
                 if (portSaved) Note("Saved for the next connection.", Tone.Good)
             }
@@ -255,10 +264,7 @@ internal fun SettingsScreen(
                 Note("Automatic packet-adapter recovery: $it", Tone.Warn)
             }
             vpnError?.let { Note(it, Tone.Danger) }
-            if (vpn.optBoolean("available") || vpnServiceState == "tun_running_unverified") {
-                SecondaryButton(if (vpnServiceState == "tun_running_unverified") "Stop VPN" else "Start system VPN",
-                    onVpnAction, Modifier.fillMaxWidth(), enabled = vpnServiceState == "tun_running_unverified" || !manualTesting)
-            }
+            Note("Choose System-wide VPN on Connect before starting a connection. Start and stop the entire connection there.")
         }
 
         Panel {
@@ -368,7 +374,7 @@ internal fun SettingsScreen(
                                 "Opted in for the next Balanced/Fast connection. A manual test is optional; live routes stay adaptive."
                             else "Domain fronting disabled for future connections. Run Test while offline to update the saved profile."
                             onTargetsChanged()
-                        }, Modifier.fillMaxWidth(), enabled = !manualTesting && !routeTargets.busy, icon = KIcons.Route
+                        }, Modifier.fillMaxWidth(), enabled = targetsEditable && !manualTesting && !routeTargets.busy, icon = KIcons.Route
                     )
                 }
             }
@@ -390,9 +396,9 @@ internal fun SettingsScreen(
                 "Remove the user CA manually from Android's trusted credentials too.")
         }
 
-        AetherTlsPanel(scope, preferences, privateDir, targetsEditable && !manualTesting)
+        AetherTlsPanel(s.tls, scope, preferences, privateDir, targetsEditable && !manualTesting)
 
-        AetherIdentityBackupPanel(scope, privateDir, nativeLibraryDir, targetsEditable && !manualTesting)
+        AetherIdentityBackupPanel(s.identity, scope, privateDir, nativeLibraryDir, targetsEditable && !manualTesting)
 
         RouteTargetsPanel(routeTargets, scope, privateDir, targetsEditable,
             s.caReport?.optString("fingerprint").orEmpty(), onTargetsChanged)

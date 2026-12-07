@@ -183,6 +183,12 @@ func TestVpnAutomaticallyFallsBackWhenXrayExits(t *testing.T) {
 	xray.running = false
 	xray.lastError = "test process exited"
 	var report vpnReport
+	if err := json.Unmarshal([]byte(VpnStatus()), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.Active || hev.starts != 0 || xray.starts != 1 {
+		t.Fatalf("read-only VPN status recovered a failed adapter: report=%+v xray=%+v hev=%+v", report, xray, hev)
+	}
 	if err := json.Unmarshal([]byte(VpnCapability()), &report); err != nil {
 		t.Fatal(err)
 	}

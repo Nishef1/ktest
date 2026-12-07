@@ -23,30 +23,54 @@ import mobilebridge.Mobilebridge
 
 internal val aetherFingerprints = listOf("auto", "chrome", "firefox", "semi-python", "go")
 
+internal class AetherTlsState(preferences: SharedPreferences) {
+    var fingerprint by mutableStateOf(preferences.getString("aether_fingerprint", "auto") ?: "auto")
+    var sni by mutableStateOf(preferences.getString("masque_sni", "auto") ?: "auto")
+    var fragment by mutableStateOf(preferences.getString("aether_fragment", "auto") ?: "auto")
+    var savedFingerprint by mutableStateOf(fingerprint)
+    var savedSni by mutableStateOf(sni)
+    var savedFragment by mutableStateOf(fragment)
+    val dirty: Boolean get() = fingerprint != savedFingerprint || sni != savedSni || fragment != savedFragment
+    var busy by mutableStateOf(false)
+    var message by mutableStateOf("")
+    var error by mutableStateOf("")
+    var details by mutableStateOf("")
+    var showDetails by mutableStateOf(false)
+    var comparing by mutableStateOf(false)
+    var capabilities by mutableStateOf("")
+}
+
 // F&F (Fragment + Fingerprint) and the MASQUE server name of Aether's
 // handshakes. Auto, the default, is measured per network and saved; a fixed
 // value is used as given. Read by ProxyService at each start.
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-internal fun AetherTlsPanel(scope: CoroutineScope, preferences: SharedPreferences, privateDir: String, canMeasure: Boolean) {
+internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, preferences: SharedPreferences, privateDir: String, canMeasure: Boolean) {
     val context = LocalContext.current
-    var fingerprint by remember { mutableStateOf(preferences.getString("aether_fingerprint", "auto") ?: "auto") }
-    var sni by remember { mutableStateOf(preferences.getString("masque_sni", "auto") ?: "auto") }
-    var fragment by remember { mutableStateOf(preferences.getString("aether_fragment", "auto") ?: "auto") }
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf("") }
-    var details by remember { mutableStateOf("") }
-    var showDetails by remember { mutableStateOf(false) }
-    var comparing by remember { mutableStateOf(false) }
-    var capabilities by remember { mutableStateOf("") }
+    var fingerprint by state::fingerprint
+    var sni by state::sni
+    var fragment by state::fragment
+    var busy by state::busy
+    var message by state::message
+    var error by state::error
+    var details by state::details
+    var showDetails by state::showDetails
+    var comparing by state::comparing
+    var capabilities by state::capabilities
 
     // Validated by the same Go parser the connection uses.
     fun save(fp: String, name: String, frag: String): Boolean {
+        if (!canMeasure || busy) return false
         return try {
             Mobilebridge.setAetherTLS(fp, name, frag)
             preferences.edit().putString("aether_fingerprint", fp).putString("masque_sni", name)
                 .putString("aether_fragment", frag).apply()
+            state.savedFingerprint = fp
+            state.savedSni = name
+            state.savedFragment = frag
+            fingerprint = fp
+            sni = name
+            fragment = frag
             error = ""
             true
         } catch (e: Exception) {
@@ -61,30 +85,37 @@ internal fun AetherTlsPanel(scope: CoroutineScope, preferences: SharedPreference
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             aetherFingerprints.forEach { fp ->
                 FilterChip(selected = fingerprint == fp, onClick = {
-                    if (save(fp, sni, fragment)) fingerprint = fp
-                }, label = { Text(fp) }, enabled = !busy)
+                    fingerprint = fp
+                    message = ""
+                    error = ""
+                }, label = { Text(fp) }, enabled = canMeasure && !busy)
             }
         }
         OutlinedTextField(
-            value = sni, onValueChange = { sni = it }, modifier = Modifier.fillMaxWidth(),
+            value = sni, onValueChange = { sni = it; message = ""; error = "" }, modifier = Modifier.fillMaxWidth(),
             label = { Text("MASQUE SNI: auto, a name, or names separated by commas") },
-            singleLine = true, enabled = !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+            singleLine = true, enabled = canMeasure && !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
         )
         OutlinedTextField(
-            value = fragment, onValueChange = { fragment = it }, modifier = Modifier.fillMaxWidth(),
+            value = fragment, onValueChange = { fragment = it; message = ""; error = "" }, modifier = Modifier.fillMaxWidth(),
             label = { Text("Aether TLS fragmentation: auto, off, or size/delay (e.g. 8-16/2-10)") },
-            singleLine = true, enabled = !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
+            singleLine = true, enabled = canMeasure && !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
         )
+        KeyValue("Saved fingerprint", state.savedFingerprint)
+        KeyValue("Saved SNI", state.savedSni, mono = true)
+        KeyValue("Saved fragmentation", state.savedFragment, mono = true)
+        if (state.dirty) Note("Unsaved changes. Save before measuring or connecting with these values.", Tone.Warn)
         SecondaryButton("Save", {
-            if (save(fingerprint, sni.ifBlank { "auto" }, fragment.ifBlank { "auto" })) message = "Saved · applies on the next connection"
-        }, Modifier.fillMaxWidth(), enabled = !busy)
+            if (save(fingerprint, sni.trim().ifBlank { "auto" }, fragment.trim().ifBlank { "auto" })) message = "Saved · applies on the next connection"
+        }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && state.dirty)
         SecondaryButton("Measure this network now", {
-            if (save(fingerprint, sni.ifBlank { "auto" }, fragment.ifBlank { "auto" })) {
+            if (canMeasure && !busy && !state.dirty) {
                 busy = true
                 message = ""
                 scope.launch {
                     try {
                         message = withContext(Dispatchers.IO) {
+                            Mobilebridge.setAetherTLS(state.savedFingerprint, state.savedSni, state.savedFragment)
                             ProxyService.prepareUnderlyingNetwork(context)
                             Mobilebridge.calibrateAetherTLS(privateDir)
                         }
@@ -97,15 +128,16 @@ internal fun AetherTlsPanel(scope: CoroutineScope, preferences: SharedPreference
                     }
                 }
             }
-        }, Modifier.fillMaxWidth(), enabled = canMeasure, busy = busy)
+        }, Modifier.fillMaxWidth(), enabled = canMeasure && !state.dirty, busy = busy)
         SecondaryButton("Compare real MASQUE H2 tunnels", {
-            if (save(fingerprint, sni.ifBlank { "auto" }, fragment.ifBlank { "auto" })) {
+            if (canMeasure && !busy && !state.dirty) {
                 busy = true
                 comparing = true
                 message = ""
                 scope.launch {
                     try {
                         message = withContext(Dispatchers.IO) {
+                            Mobilebridge.setAetherTLS(state.savedFingerprint, state.savedSni, state.savedFragment)
                             ProxyService.prepareUnderlyingNetwork(context)
                             Mobilebridge.compareAetherNative(context.applicationInfo.nativeLibraryDir, privateDir)
                         }
@@ -120,7 +152,7 @@ internal fun AetherTlsPanel(scope: CoroutineScope, preferences: SharedPreference
                     }
                 }
             }
-        }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy, busy = comparing)
+        }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty, busy = comparing)
         if (comparing) SecondaryButton("Cancel comparison", {
             Mobilebridge.cancelAetherNativeComparison()
         }, Modifier.fillMaxWidth())
@@ -138,8 +170,14 @@ internal fun AetherTlsPanel(scope: CoroutineScope, preferences: SharedPreference
         SecondaryButton(if (showDetails) "Hide measurements" else "Show saved measurements", {
             if (showDetails) showDetails = false else {
                 scope.launch {
-                    details = withContext(Dispatchers.IO) { Mobilebridge.aetherTLSResults(privateDir) }
-                    showDetails = true
+                    try {
+                        details = withContext(Dispatchers.IO) { Mobilebridge.aetherTLSResults(privateDir) }
+                        showDetails = true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        error = e.message ?: "Could not read saved measurements"
+                    }
                 }
             }
         }, Modifier.fillMaxWidth(), enabled = !busy)

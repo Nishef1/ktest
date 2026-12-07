@@ -21,16 +21,22 @@ import kotlinx.coroutines.withContext
 import mobilebridge.Mobilebridge
 import org.json.JSONObject
 
+internal class AetherIdentityState {
+    var busy by mutableStateOf(false)
+    var message by mutableStateOf("")
+    var error by mutableStateOf("")
+}
+
 // Android's private app files survive ordinary upgrades but not full removal.
 // A portable backup is therefore created *only* after a deliberate user
 // action, encrypted in Go before its bytes enter a shared SAF document.
 @Composable
-internal fun AetherIdentityBackupPanel(scope: CoroutineScope, privateDir: String, nativeLibraryDir: String, canRestore: Boolean) {
+internal fun AetherIdentityBackupPanel(state: AetherIdentityState, scope: CoroutineScope, privateDir: String, nativeLibraryDir: String, canRestore: Boolean) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var password by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf("") }
+    var busy by state::busy
+    var message by state::message
+    var error by state::error
     var valid by remember { mutableIntStateOf(0) }
     var masqueReady by remember { mutableStateOf(false) }
     var wireguardReady by remember { mutableStateOf(false) }
@@ -56,7 +62,7 @@ internal fun AetherIdentityBackupPanel(scope: CoroutineScope, privateDir: String
     val export = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        if (uri != null && !busy) {
+        if (uri != null && !busy && canRestore) {
             val secret = password
             busy = true
             message = ""
@@ -85,7 +91,7 @@ internal fun AetherIdentityBackupPanel(scope: CoroutineScope, privateDir: String
     val restore = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null && !busy) {
+        if (uri != null && !busy && canRestore) {
             val secret = password
             busy = true
             message = ""
@@ -128,7 +134,7 @@ internal fun AetherIdentityBackupPanel(scope: CoroutineScope, privateDir: String
     // PattNG keeps key selection independent of each connection profile.
     // Direct WARP API/edge remains first; ECH and Psiphon CDN are fallbacks.
     fun register(kind: String) {
-        if (busy) return
+        if (busy || !canRestore) return
         val proxy = via.trim()
         busy = true
         message = ""
@@ -192,7 +198,7 @@ internal fun AetherIdentityBackupPanel(scope: CoroutineScope, privateDir: String
         )
         SecondaryButton("Save encrypted WARP backup", {
             export.launch("ktest-warp-backup.json")
-        }, Modifier.fillMaxWidth(), enabled = !busy && password.length >= 12)
+        }, Modifier.fillMaxWidth(), enabled = canRestore && !busy && password.length >= 12)
         SecondaryButton("Restore encrypted WARP backup", {
             restore.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
         }, Modifier.fillMaxWidth(), enabled = canRestore && !busy && password.length >= 12)

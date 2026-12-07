@@ -203,6 +203,10 @@ func recoverStoppedPacketAdapterLocked() {
 }
 
 func vpnReportLocked() vpnReport {
+	return vpnReportWithRecoveryLocked(true)
+}
+
+func vpnReportWithRecoveryLocked(recoverAdapter bool) vpnReport {
 	proxyMu.Lock()
 	running := activeProxy != nil
 	proxyMu.Unlock()
@@ -211,7 +215,6 @@ func vpnReportLocked() vpnReport {
 		PacketAdapterInstalled: packetAdapter != nil || xrayTun != nil,
 		UDPReady:               coreSOCKSUDPReady,
 		IPv6Ready:              coreIPv6VPNReady,
-		Active:                 vpnActive,
 		SOCKSUDPImplemented:    true,
 		PacketDNSImplemented:   true,
 	}
@@ -232,7 +235,9 @@ func vpnReportLocked() vpnReport {
 		if vpnActive {
 			// Recover the packet adapter itself without requiring a manual
 			// disconnect/reconnect. Each failure consumes a bounded retry budget.
-			recoverStoppedPacketAdapterLocked()
+			if recoverAdapter {
+				recoverStoppedPacketAdapterLocked()
+			}
 			if activePacketAdapter != nil && activePacketAdapter.IsRunning() {
 				state.Active = true
 				state.PacketAdapter = activeAdapterName
@@ -241,7 +246,10 @@ func vpnReportLocked() vpnReport {
 			} else {
 				state.Active = false
 				state.FallbackReason = xrayFallbackReason
-				state.Reason = "The packet adapter stopped and automatic fallback failed; VPN traffic is not verified."
+				state.Reason = "The packet adapter stopped; VPN traffic is not verified."
+				if recoverAdapter {
+					state.Reason = "The packet adapter stopped and automatic fallback failed; VPN traffic is not verified."
+				}
 			}
 		} else if xrayTun != nil {
 			state.Reason = "Packet routing is available. Xray TUN will be attempted first; HEV is the automatic fallback."
@@ -253,10 +261,20 @@ func vpnReportLocked() vpnReport {
 }
 
 // VpnCapability is a machine-readable live capability check, not a promise
-// that a TUN session or network egress exists. Used by Android UI and service.
+// that a TUN session or network egress exists. Used by the owning service.
 func VpnCapability() string {
+	return vpnCapabilityJSON(true)
+}
+
+// VpnStatus observes the packet path without starting or recovering adapters.
+// Android UI must not compete with the service that owns tunnel lifecycle.
+func VpnStatus() string {
+	return vpnCapabilityJSON(false)
+}
+
+func vpnCapabilityJSON(recoverAdapter bool) string {
 	vpnMu.Lock()
-	state := vpnReportLocked()
+	state := vpnReportWithRecoveryLocked(recoverAdapter)
 	vpnMu.Unlock()
 	body, err := json.Marshal(state)
 	if err != nil {

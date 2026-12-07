@@ -127,12 +127,12 @@ private fun KTestApp() {
             ?.takeIf { it in setOf("ipv4", "both", "ipv6") } ?: "both")
     }
     var vpnState by remember { mutableStateOf(KTestVpnService.state) }
-    var connectAfterConsent by remember { mutableStateOf(false) }
+    var connectAfterConsent by rememberSaveable { mutableStateOf(false) }
     val tools = remember { ToolsState() }
-    val settings = remember { SettingsState() }
+    val settings = remember(prefs) { SettingsState(prefs) }
     val routePlan = remember { RoutePlanState() }
     val routeTargets = remember { RouteTargetsState() }
-    val serviceConnectionState = ProxyService.connectionState
+    var serviceConnectionState by remember { mutableStateOf(ProxyService.connectionState) }
     val backendRunning = status.optBoolean("running")
     val serviceTransitioning = serviceConnectionState in setOf("connecting", "recovering", "verifying", "activating_vpn", "disconnecting")
     // A listening Go SOCKS port is not a verified exit. The owning service
@@ -141,16 +141,16 @@ private fun KTestApp() {
     val activeMode = modes.firstOrNull { it.id == modeId } ?: modes.first()
     val effectiveCoverage = coverage
     val manualTesting = routePlan.manualBusy
-    val offline = !running && !connecting && !disconnecting && !connectAfterConsent && !routePlan.busy &&
+    val scanBusy = tools.cdnStarting || tools.cdnStatus.optBoolean("running")
+    val offline = !settings.connectionTaskBusy && !scanBusy && !routeTargets.busy && !running && !connecting && !disconnecting && !connectAfterConsent && !routePlan.busy &&
         !serviceTransitioning && serviceConnectionState != "connected" &&
         vpnState != "preparing" && vpnState != "tun_running_unverified"
     val routeStatusReady = routePlan.report != null && routePlan.readError == null
-    val scanBusy = tools.cdnStarting || tools.cdnStatus.optBoolean("running")
     val scanStatusReady = tools.cdnStatusLoaded && tools.cdnStatusError == null
     // Failure to read a diagnostic status must not make Fast unusable.
     // Go independently checks whether an active scan is incompatible with startup.
     val connectBlocked = routePlan.busy ||
-        routeTargets.busy || scanBusy
+        routeTargets.busy || scanBusy || settings.connectionTaskBusy
     val canTestRoutes = offline && destinationFamily == "both" && routeStatusReady && !routeTargets.busy && !settings.caBusy &&
         !scanBusy && scanStatusReady && activeMode.id in listOf("balanced", "fast")
     val linkState = when {
@@ -166,18 +166,10 @@ private fun KTestApp() {
     val notificationConsent = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* Connection continues if notifications are declined. */ }
-    val startVpn: () -> Unit = {
-        try {
-            ContextCompat.startForegroundService(context, Intent(context, KTestVpnService::class.java).apply {
-                action = KTestVpnService.ACTION_START
-            })
-        } catch (e: Exception) {
-            error = e.message ?: "Unable to start the Android VPN adapter"
-        }
-    }
     val launchConnect: () -> Unit = connect@{
-        if (connectBlocked) {
-            error = "Stop any CDN scan, finish the manual test or target update, and wait for status before connecting."
+        if (connectBlocked || settings.connectionTaskBusy || routePlan.busy || routeTargets.busy ||
+            tools.cdnStarting || tools.cdnStatus.optBoolean("running") || connecting || disconnecting) {
+            error = "Finish the current network or settings task before connecting."
             return@connect
         }
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -212,7 +204,8 @@ private fun KTestApp() {
     ) { result ->
         val resume = connectAfterConsent
         connectAfterConsent = false
-        if (result.resultCode == Activity.RESULT_OK) { if (resume) launchConnect() else startVpn() }
+        if (!resume) return@rememberLauncherForActivityResult
+        if (result.resultCode == Activity.RESULT_OK) launchConnect()
         else error = "Android VPN permission was not granted. Choose \"Proxy apps only\" to connect without a VPN."
     }
     val copy: (String) -> Unit = { text ->
@@ -230,10 +223,11 @@ private fun KTestApp() {
             val fresh = runCatching {
                 withContext(Dispatchers.IO) { JSONObject(Mobilebridge.proxyStatus()) }
             }.getOrNull()
-            if (fresh != null) status = fresh
+            if (fresh != null && fresh.toString() != status.toString()) status = fresh
 
             val phase = status.optString("phase")
             val serviceState = ProxyService.connectionState
+            serviceConnectionState = serviceState
             val backendActive = status.optBoolean("running")
             vpnState = KTestVpnService.state
             val now = android.os.SystemClock.elapsedRealtime()
@@ -298,9 +292,16 @@ private fun KTestApp() {
     // Diagnostics are valuable, but they are not on the connection feedback path.
     WhileVisible {
         while (isActive) {
-            vpnCapability = runCatching {
-                withContext(Dispatchers.IO) { JSONObject(Mobilebridge.vpnCapability()) }
-            }.getOrElse { JSONObject() }
+            if (tab == 2) {
+                val capability = try {
+                    withContext(Dispatchers.IO) { JSONObject(Mobilebridge.vpnStatus()) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    JSONObject()
+                }
+                if (capability.toString() != vpnCapability.toString()) vpnCapability = capability
+            }
             try {
                 routePlan.report = withContext(Dispatchers.IO) {
                     JSONObject(Mobilebridge.routeTestStatus(privateDir, "balanced"))
@@ -431,8 +432,10 @@ private fun KTestApp() {
                                 }
                             },
                             onCoverage = {
-                                coverage = it
-                                prefs.edit().putString("coverage", it).apply()
+                                if (offline) {
+                                    coverage = it
+                                    prefs.edit().putString("coverage", it).apply()
+                                }
                             },
                             onPower = {
                                 error = null
@@ -476,18 +479,8 @@ private fun KTestApp() {
                                 routePlan.changedProfileAt = routePlan.report?.optJSONObject("profile")?.optString("completed_at").orEmpty()
                             },
                             nativeLibraryDir = context.applicationInfo.nativeLibraryDir,
-                            vpn = vpnCapability, vpnServiceState = KTestVpnService.state,
+                            vpn = vpnCapability, vpnServiceState = vpnState,
                             vpnError = KTestVpnService.lastError,
-                            onVpnAction = {
-                                if (KTestVpnService.state == "tun_running_unverified") {
-                                    context.startService(Intent(context, KTestVpnService::class.java).apply {
-                                        action = KTestVpnService.ACTION_STOP
-                                    })
-                                } else if (vpnCapability.optBoolean("available") && !manualTesting) {
-                                    val consent = VpnService.prepare(context)
-                                    if (consent == null) startVpn() else vpnConsent.launch(consent)
-                                }
-                            },
                             openUrl = openUrl
                         )
                     }
