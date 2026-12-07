@@ -50,7 +50,9 @@ class KTestVpnService : VpnService() {
 
         var state: String
             get() = mutableSnapshot.value.state
-            private set(value) { mutableSnapshot.update { it.copy(state = value) } }
+            private set(value) { mutableSnapshot.update {
+                it.copy(state = value, capabilityReport = if (value == "tun_running_unverified") it.capabilityReport else "")
+            } }
         var lastError: String?
             get() = mutableSnapshot.value.lastError
             private set(value) { mutableSnapshot.update { it.copy(lastError = value) } }
@@ -178,7 +180,9 @@ class KTestVpnService : VpnService() {
                             if (!isActive || startGeneration != runGeneration) {
                                 throw CancellationException("VPN startup canceled")
                             }
-                            state = "tun_running_unverified"
+                            mutableSnapshot.update {
+                                it.copy(state = "tun_running_unverified", capabilityReport = report.toString())
+                            }
                             startForeground(NOTIFICATION_ID, notification(
                                 "System tunnel active; destination routes adapt automatically"
                             ))
@@ -188,9 +192,19 @@ class KTestVpnService : VpnService() {
                         // before reporting the packet path inactive.
                         while (isActive) {
                             delay(3000)
-                            if (!JSONObject(Mobilebridge.vpnCapability()).optBoolean("active")) {
+                            val capabilityReport = Mobilebridge.vpnCapability()
+                            if (!JSONObject(capabilityReport).optBoolean("active")) {
                                 adapterStopped = true
                                 break
+                            }
+                            // Reuse the existing native health report; no extra JNI
+                            // call or UI timer is needed to observe adapter fallback.
+                            if (mutableSnapshot.value.capabilityReport != capabilityReport) {
+                                withContext(Dispatchers.Main) {
+                                    if (startGeneration == runGeneration && state == "tun_running_unverified") {
+                                        mutableSnapshot.update { it.copy(capabilityReport = capabilityReport) }
+                                    }
+                                }
                             }
                         }
                         withContext(NonCancellable + Dispatchers.IO) { closeTunnel() }

@@ -96,6 +96,7 @@ internal class KTestActivityState(application: android.app.Application) : Androi
     var disconnectRequestedAt by mutableLongStateOf(0L)
     var checkingRoute by mutableStateOf(false)
     var routeReport by mutableStateOf<JSONObject?>(null)
+    var routeReportSession by mutableLongStateOf(0L)
     var error by mutableStateOf<String?>(null)
 }
 
@@ -135,7 +136,7 @@ private fun KTestApp(appState: KTestActivityState) {
     // Never call Go/JNI status APIs synchronously during composition: the VPN
     // capability check may inspect or recover native packet adapters.
     var status by remember { mutableStateOf(JSONObject()) }
-    var vpnCapability by remember { mutableStateOf(JSONObject()) }
+    var idleVpnCapability by remember { mutableStateOf(JSONObject()) }
     var connecting by appState::connecting
     var disconnecting by appState::disconnecting
     var connectRequestedAt by appState::connectRequestedAt
@@ -150,6 +151,11 @@ private fun KTestApp(appState: KTestActivityState) {
     }
     val vpnSnapshot by KTestVpnService.snapshot.collectAsStateWithLifecycle()
     val vpnState = vpnSnapshot.state
+    val vpnCapability = remember(vpnSnapshot.capabilityReport, idleVpnCapability) {
+        if (vpnSnapshot.capabilityReport.isNotEmpty()) {
+            runCatching { JSONObject(vpnSnapshot.capabilityReport) }.getOrElse { JSONObject() }
+        } else idleVpnCapability
+    }
     var connectAfterConsent by rememberSaveable { mutableStateOf(false) }
     val tools = appState.tools
     val settings = appState.settings
@@ -276,7 +282,7 @@ private fun KTestApp(appState: KTestActivityState) {
         if (serviceConnectionState !in setOf("recovering", "connecting", "disconnecting")) {
             proxySnapshot.lastError?.let { error = it }
         }
-        if (vpnState in setOf("failed", "revoked") && running) {
+        if (vpnState in setOf("failed", "revoked") && running && proxySnapshot.activeSettings?.vpn == true) {
             vpnSnapshot.lastError?.let { error = "VPN: $it" }
         }
     }
@@ -333,24 +339,18 @@ private fun KTestApp(appState: KTestActivityState) {
         }
     }
 
-    // A fresh read on entry/resume and on relevant service changes is enough
-    // for idle capability. While a tunnel is active, sample its display-only
-    // adapter details separately (Xray -> HEV fallback need not change state).
-    if (tab == 2) {
+    // The active tunnel publishes the report from its existing watchdog.
+    // Offline capability needs only a local read on entry/resume or transition.
+    if (tab == 2 && vpnState != "tun_running_unverified") {
         key(vpnState, serviceConnectionState) {
             WhileVisible {
-                do {
-                    val capability = try {
-                        withContext(Dispatchers.IO) { JSONObject(Mobilebridge.vpnStatus()) }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        JSONObject()
-                    }
-                    if (capability.toString() != vpnCapability.toString()) vpnCapability = capability
-                    if (KTestVpnService.state != "tun_running_unverified") break
-                    delay(15_000L)
-                } while (isActive)
+                idleVpnCapability = try {
+                    withContext(Dispatchers.IO) { JSONObject(Mobilebridge.vpnStatus()) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    JSONObject()
+                }
             }
         }
     }
@@ -406,7 +406,7 @@ private fun KTestApp(appState: KTestActivityState) {
         }
     }
     LaunchedEffect(proxySnapshot.connectedAt) {
-        routeReport = null
+        if (appState.routeReportSession != proxySnapshot.connectedAt) routeReport = null
     }
     LaunchedEffect(serviceConnectionState, tab) {
         if (serviceConnectionState == "failed" && tab == 0) scrolls[0].animateScrollTo(0)
@@ -499,7 +499,10 @@ private fun KTestApp(appState: KTestActivityState) {
                                     scope.launch {
                                         try {
                                             val report = withContext(Dispatchers.IO) { JSONObject(Mobilebridge.checkRoute()) }
-                                            if (sameSession()) routeReport = report
+                                            if (sameSession()) {
+                                                appState.routeReportSession = sessionStartedAt
+                                                routeReport = report
+                                            }
                                         } catch (e: CancellationException) {
                                             throw e
                                         } catch (e: Exception) {

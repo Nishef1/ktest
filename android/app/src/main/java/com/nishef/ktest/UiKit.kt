@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -307,7 +308,8 @@ internal fun formatDuration(seconds: Long): String {
 @Composable
 internal fun WhileVisible(block: suspend CoroutineScope.() -> Unit) {
     val owner = LocalLifecycleOwner.current
+    val latestBlock by rememberUpdatedState(block)
     LaunchedEffect(owner) {
-        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED, block)
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { latestBlock() }
     }
 }

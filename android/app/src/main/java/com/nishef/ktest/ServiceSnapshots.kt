@@ -27,5 +27,6 @@ internal data class ActiveConnectionSettings(
 internal data class VpnServiceSnapshot(
     val state: String = "disconnected",
     val lastError: String? = null,
-    val ipv6RouteInstalled: Boolean = false
+    val ipv6RouteInstalled: Boolean = false,
+    val capabilityReport: String = ""
 )
