@@ -138,6 +138,7 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 			jobs.Add(1)
 			go func() {
 				defer jobs.Done()
+				received := coreActivityFor(current.control)
 				buf := make([]byte, 65535)
 				for {
 					n, err := current.socket.Read(buf)
@@ -146,6 +147,9 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 					}
 					if host, _, _, err := parseUDPPacket(buf[:n]); err == nil &&
 						(!p.singleFamily() || net.ParseIP(host) != nil && p.familyAllows(host)) {
+						if received != nil {
+							received.Store(time.Now().UnixNano())
+						}
 						_, _ = socket.WriteToUDP(buf[:n], target)
 					}
 				}
@@ -155,7 +159,11 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 			continue
 		}
 		// Preserve the SOCKS header, including numeric IPv6 destinations.
-		_, _ = exit.socket.Write(outgoing)
+		if _, err := exit.socket.Write(outgoing); err == nil {
+			if sent := coreSentFor(exit.control); sent != nil {
+				sent.Store(time.Now().UnixNano())
+			}
+		}
 	}
 }
 

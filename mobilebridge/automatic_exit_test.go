@@ -232,3 +232,48 @@ func TestAutomaticExitOnlySerializesColdWarpIdentity(t *testing.T) {
 	}
 	a.enrollMu.Unlock()
 }
+
+func TestAutomaticExitIdleDoesNotNeedProbe(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		name     string
+		up, down time.Time
+		want     bool
+	}{
+		{"idle", time.Time{}, time.Time{}, false},
+		{"old request", now.Add(-3 * time.Minute), time.Time{}, false},
+		{"recent response", now.Add(-time.Second), now.Add(-time.Second), false},
+		{"unanswered request", now.Add(-time.Minute), time.Time{}, true},
+	} {
+		if got := automaticExitNeedsProbe(tc.up, tc.down, now); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestAutomaticExitWaitsForDemandOrCancellation(t *testing.T) {
+	a := newAutomaticExit("fast", "", t.TempDir(), "")
+	defer a.stop()
+	result := make(chan bool, 1)
+	go func() { result <- a.waitForDemand() }()
+	select {
+	case <-result:
+		t.Fatal("idle exit started another discovery")
+	case <-time.After(20 * time.Millisecond):
+	}
+	a.waiters.Add(1)
+	a.demand <- struct{}{}
+	select {
+	case ok := <-result:
+		if !ok {
+			t.Fatal("demand did not resume discovery")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("demand did not wake exit worker")
+	}
+	a.waiters.Add(-1)
+	a.cancel()
+	if a.waitForDemand() {
+		t.Fatal("canceled exit accepted demand")
+	}
+}

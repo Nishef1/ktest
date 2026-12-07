@@ -120,6 +120,9 @@ func TestUDPForeignRelayPreservesIPv6AndStopsWhenExitRemoved(t *testing.T) {
 	packet, _ := udpPacket("2606:4700:4700::1111", "53", []byte("IPv6 UDP payload"))
 	_, _ = e.socket.Write(packet)
 	receiveUDP(t, e, packet)
+	if LastCoreUpstream(upstream).IsZero() || LastCoreDownstream(upstream).IsZero() {
+		t.Fatal("UDP traffic did not update native core liveness")
+	}
 	p.Remove("verified")
 	_, _ = e.socket.Write(packet)
 	_ = e.socket.SetReadDeadline(time.Now().Add(120 * time.Millisecond))

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Nishef1/ktest/internal/aether"
@@ -30,6 +31,8 @@ type automaticExit struct {
 	cancel     context.CancelFunc
 	once       sync.Once
 	done       chan struct{}
+	demand     chan struct{}
+	waiters    atomic.Int32
 	mode       string
 	options    nativeOptions
 	proxy      *smartproxy.Proxy
@@ -64,7 +67,7 @@ func mobileHistory(mode, dir string) (string, string) {
 
 func newAutomaticExit(mode, libraryDir, stateDir, key string) *automaticExit {
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &automaticExit{ctx: ctx, cancel: cancel, done: make(chan struct{}), mode: mode, historyKey: key,
+	a := &automaticExit{ctx: ctx, cancel: cancel, done: make(chan struct{}), demand: make(chan struct{}, 1), mode: mode, historyKey: key,
 		// privateDir lets Psiphon's CDN fronting try this network's verified edges.
 		options: nativeOptions{libraryDir: libraryDir, stateDir: filepath.Join(stateDir, "aether"), privateDir: stateDir}}
 	a.attempt = func(ctx context.Context, p aether.Profile) (*nativeCore, observedExit, error) {
@@ -185,6 +188,12 @@ func (a *automaticExit) ensure(ctx context.Context) error {
 	}
 	if a.ctx.Err() != nil {
 		return a.ctx.Err()
+	}
+	a.waiters.Add(1)
+	defer a.waiters.Add(-1)
+	select {
+	case a.demand <- struct{}{}:
+	default:
 	}
 	a.once.Do(func() { go func() { defer close(a.done); a.run() }() })
 	tick := time.NewTicker(50 * time.Millisecond)
@@ -316,6 +325,22 @@ func (a *automaticExit) discover(profiles []aether.Profile) *nativeResult {
 	return selected
 }
 
+// Wait for a current request before repeating failed discovery. A buffered
+// notification wakes the worker without starting a goroutine per request.
+func (a *automaticExit) waitForDemand() bool {
+	for a.ctx.Err() == nil {
+		if a.waiters.Load() > 0 {
+			return true
+		}
+		select {
+		case <-a.ctx.Done():
+			return false
+		case <-a.demand:
+		}
+	}
+	return false
+}
+
 func (a *automaticExit) run() {
 	defer func() {
 		if a.carrier != nil {
@@ -353,6 +378,9 @@ func (a *automaticExit) run() {
 			case <-timer.C:
 			}
 			timer.Stop()
+			if !a.waitForDemand() {
+				return
+			}
 			refresh()
 			continue
 		}
@@ -393,10 +421,11 @@ func (a *automaticExit) watch(n *nativeCore) {
 		case <-n.done:
 			return
 		case <-tick.C:
-			// Relayed data from this core within the last interval already
-			// proves it works; skip the probe so the radio is not woken for
-			// an idle-time check while real traffic is flowing.
-			if last := smartproxy.LastCoreDownstream(n.address); !last.IsZero() && time.Since(last) < time.Minute {
+			// No external IP/HTTPS probe for an idle core. Recent successful
+			// traffic is also sufficient evidence; only unanswered demand
+			// needs an extra verification.
+			if !automaticExitNeedsProbe(smartproxy.LastCoreUpstream(n.address),
+				smartproxy.LastCoreDownstream(n.address), time.Now()) {
 				failures = 0
 				continue
 			}
@@ -413,4 +442,9 @@ func (a *automaticExit) watch(n *nativeCore) {
 			}
 		}
 	}
+}
+
+func automaticExitNeedsProbe(up, down, now time.Time) bool {
+	return !up.IsZero() && now.Sub(up) <= 2*time.Minute &&
+		(down.IsZero() || now.Sub(down) >= time.Minute)
 }
