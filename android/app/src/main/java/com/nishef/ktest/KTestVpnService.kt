@@ -20,6 +20,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import mobilebridge.Mobilebridge
 import org.json.JSONObject
 
@@ -42,17 +45,22 @@ class KTestVpnService : VpnService() {
         // Share the foreground notification with ProxyService: one status icon.
         private const val CHANNEL = ProxyService.CHANNEL
         private const val NOTIFICATION_ID = ProxyService.NOTIFICATION_ID
-        @Volatile var state: String = "disconnected"
-            private set
-        @Volatile var lastError: String? = null
-            private set
-        @Volatile var ipv6RouteInstalled: Boolean = false
-            private set
+        private val mutableSnapshot = MutableStateFlow(VpnServiceSnapshot())
+        internal val snapshot = mutableSnapshot.asStateFlow()
+
+        var state: String
+            get() = mutableSnapshot.value.state
+            private set(value) { mutableSnapshot.update { it.copy(state = value) } }
+        var lastError: String?
+            get() = mutableSnapshot.value.lastError
+            private set(value) { mutableSnapshot.update { it.copy(lastError = value) } }
+        var ipv6RouteInstalled: Boolean
+            get() = mutableSnapshot.value.ipv6RouteInstalled
+            private set(value) { mutableSnapshot.update { it.copy(ipv6RouteInstalled = value) } }
 
         /** Called by ProxyService right before ACTION_START so stale state is never observed. */
         fun markStarting() {
-            state = "starting"
-            lastError = null
+            mutableSnapshot.value = VpnServiceSnapshot(state = "starting")
         }
     }
 
@@ -233,7 +241,8 @@ class KTestVpnService : VpnService() {
         pending = null
         closeTunnel()
         scope.cancel()
-        state = "disconnected"
+        // Preserve terminal failures/revocations for late UI subscribers.
+        if (state !in setOf("failed", "revoked")) state = "disconnected"
         super.onDestroy()
     }
 
@@ -260,8 +269,8 @@ class KTestVpnService : VpnService() {
         stopJob = scope.launch {
             closeTunnel()
             withContext(Dispatchers.Main) {
-                state = stopTargetState
                 stopTargetError?.let { lastError = it }
+                state = stopTargetState
                 releaseForegroundNotification()
                 stopping = false
                 stopSelf()

@@ -89,6 +89,7 @@ internal enum class LinkState { Idle, Connecting, Disconnecting, Active, Unavail
 internal fun ConnectScreen(
     activeMode: ConnectionMode, state: LinkState, status: JSONObject,
     exitReport: String, exitBusy: Boolean, exitError: String,
+    servicePhase: String, connectedAt: Long,
     upstream: String, onUpstream: (String) -> Unit,
     nativeMethod: String, onNativeMethod: (String) -> Unit,
     error: String?, onDismissError: () -> Unit,
@@ -105,7 +106,7 @@ internal fun ConnectScreen(
         // on compact phones so the user need not scroll before connecting.
         val verifiedExit = remember(exitReport) { runCatching { JSONObject(exitReport) }.getOrNull() }
         val exitConfirmed = !verifiedExit?.optString("ip").isNullOrBlank()
-        Hero(activeMode, state, status, upstream, coverage, vpnActive, exitConfirmed, connectBlocked, routePlan.manualBusy, onPower)
+        Hero(activeMode, state, status, upstream, coverage, vpnActive, exitConfirmed, connectBlocked, routePlan.manualBusy, servicePhase, connectedAt, onPower)
         PublicIpPanel(state == LinkState.Active, destinationFamily, !locked || state == LinkState.Active,
             verifiedExit, exitBusy, exitError)
         AnimatedVisibility(error != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
@@ -146,7 +147,8 @@ internal fun ConnectScreen(
 @Composable
 private fun Hero(
     mode: ConnectionMode, state: LinkState, status: JSONObject, upstream: String,
-    coverage: String, vpnActive: Boolean, exitConfirmed: Boolean, connectBlocked: Boolean, manualTesting: Boolean, onPower: () -> Unit
+    coverage: String, vpnActive: Boolean, exitConfirmed: Boolean, connectBlocked: Boolean, manualTesting: Boolean,
+    servicePhase: String, connectedAt: Long, onPower: () -> Unit
 ) {
     val phase = status.optString("phase")
     Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -170,7 +172,7 @@ private fun Hero(
         Spacer(Modifier.height(6.dp))
         when (state) {
             LinkState.Active -> {
-                Uptime()
+                Uptime(connectedAt)
                 // Only explain when something is wrong; a healthy connection
                 // needs no sentence under the timer.
                 val vpnMissing = coverage != "proxy" && !vpnActive
@@ -184,8 +186,8 @@ private fun Hero(
                 }
             }
             LinkState.Connecting -> Text(
-                if (ProxyService.connectionState == "verifying") "Checking public HTTPS access before VPN activation"
-                else if (ProxyService.connectionState == "activating_vpn") "Activating VPN and attaching packet forwarding"
+                if (servicePhase == "verifying") "Checking public HTTPS access before VPN activation"
+                else if (servicePhase == "activating_vpn") "Activating VPN and attaching packet forwarding"
                 else when (phase) {
                     "starting_core" -> status.optString("detail").takeIf { it.isNotBlank() && it != "Preparing connection" }
                         ?: "Starting ${mode.title}…"
@@ -217,7 +219,7 @@ private fun Hero(
             }
             if (steps.size > 1) {
                 Spacer(Modifier.height(16.dp))
-                val current = when (val c = ProxyService.connectionState.takeIf { it == "verifying" || it == "activating_vpn" } ?: phase) {
+                val current = when (val c = servicePhase.takeIf { it == "verifying" || it == "activating_vpn" } ?: phase) {
                     "preparing" -> if (native) "starting_core" else "preparing"
                     "verifying_upstream", "calibrating" -> "verifying"
                     else -> c
@@ -244,12 +246,11 @@ private fun Hero(
 }
 
 @Composable
-private fun Uptime() {
+private fun Uptime(since: Long) {
     var now by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
     WhileVisible {
         while (true) { now = android.os.SystemClock.elapsedRealtime(); delay(1000) }
     }
-    val since = ProxyService.connectedAt
     Text(
         if (since > 0) formatDuration(((now - since) / 1000).coerceAtLeast(0)) else "Local proxy active",
         color = K.mint, fontSize = 15.sp, fontFamily = K.mono, fontWeight = FontWeight.Medium

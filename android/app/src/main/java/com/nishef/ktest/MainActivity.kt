@@ -53,6 +53,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -129,6 +130,7 @@ private fun KTestApp(appState: KTestActivityState) {
     var connecting by remember { mutableStateOf(false) }
     var disconnecting by remember { mutableStateOf(false) }
     var connectRequestedAt by remember { mutableLongStateOf(0L) }
+    var disconnectRequestedAt by remember { mutableLongStateOf(0L) }
     var checkingRoute by remember { mutableStateOf(false) }
     var routeReport by remember { mutableStateOf<JSONObject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -137,16 +139,18 @@ private fun KTestApp(appState: KTestActivityState) {
         mutableStateOf(prefs.getString("destination_family", "both")
             ?.takeIf { it in setOf("ipv4", "both", "ipv6") } ?: "both")
     }
-    var vpnState by remember { mutableStateOf(KTestVpnService.state) }
+    val vpnSnapshot by KTestVpnService.snapshot.collectAsStateWithLifecycle()
+    val vpnState = vpnSnapshot.state
     var connectAfterConsent by rememberSaveable { mutableStateOf(false) }
     val tools = appState.tools
     val settings = appState.settings
     val routePlan = appState.routePlan
     val routeTargets = appState.routeTargets
-    var serviceConnectionState by remember { mutableStateOf(ProxyService.connectionState) }
-    var exitReport by remember { mutableStateOf(ProxyService.verifiedExitReport) }
-    var exitBusy by remember { mutableStateOf(ProxyService.exitCheckInProgress) }
-    var exitError by remember { mutableStateOf(ProxyService.exitCheckError) }
+    val proxySnapshot by ProxyService.snapshot.collectAsStateWithLifecycle()
+    val serviceConnectionState = proxySnapshot.connectionState
+    val exitReport = proxySnapshot.verifiedExitReport
+    val exitBusy = proxySnapshot.exitCheckInProgress
+    val exitError = proxySnapshot.exitCheckError
     val serviceTransitioning = serviceConnectionState in setOf("connecting", "recovering", "verifying", "activating_vpn", "disconnecting")
     // A listening Go SOCKS port is not a verified exit. The owning service
     // distinguishes connected and limited after a real HTTPS IP preflight.
@@ -157,7 +161,7 @@ private fun KTestApp(appState: KTestActivityState) {
     val scanBusy = tools.cdnStarting || tools.cdnStatus.optBoolean("running")
     val offline = !settings.connectionTaskBusy && !tools.networkTaskBusy && !scanBusy && !routeTargets.busy && !running && !connecting && !disconnecting && !connectAfterConsent && !routePlan.busy &&
         !serviceTransitioning && serviceConnectionState != "connected" &&
-        vpnState != "preparing" && vpnState != "tun_running_unverified"
+        vpnState in setOf("disconnected", "failed", "revoked")
     val routeStatusReady = routePlan.report != null && routePlan.readError == null
     val scanStatusReady = tools.cdnStatusLoaded && tools.cdnStatusError == null
     // Failure to read a diagnostic status must not make Fast unusable.
@@ -199,6 +203,8 @@ private fun KTestApp(appState: KTestActivityState) {
         }
         connecting = true
         disconnecting = false
+        disconnectRequestedAt = 0L
+        status = JSONObject()
         connectRequestedAt = android.os.SystemClock.elapsedRealtime()
         routeReport = null
         ProxyService.lastError = null
@@ -236,77 +242,75 @@ private fun KTestApp(appState: KTestActivityState) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     }
 
-    // Poll connection state separately from diagnostics. Slow route/CDN/VPN
-    // capability calls must not delay the connect-button animation or state.
-    WhileVisible {
-        while (isActive) {
-            val fresh = try {
-                withContext(Dispatchers.IO) { JSONObject(Mobilebridge.proxyStatus()) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
-            if (fresh != null && fresh.toString() != status.toString()) status = fresh
-
-            val serviceState = ProxyService.connectionState
-            serviceConnectionState = serviceState
-            exitReport = ProxyService.verifiedExitReport
-            exitBusy = ProxyService.exitCheckInProgress
-            exitError = ProxyService.exitCheckError
-            val backendActive = status.optBoolean("running")
-            vpnState = KTestVpnService.state
-            val now = android.os.SystemClock.elapsedRealtime()
-
-            when {
-                disconnecting || serviceState == "disconnecting" -> {
-                    connecting = false
-                    disconnecting = true
-                    if (serviceState in setOf("disconnected", "failed") && !backendActive &&
-                        vpnState in setOf("disconnected", "failed", "revoked")) {
-                        disconnecting = false
-                        connectRequestedAt = 0L
-                    }
-                }
-                serviceState in setOf("connecting", "recovering", "verifying", "activating_vpn") -> {
-                    connecting = true
+    // Local flags bridge asynchronous Android command delivery only.
+    // Service snapshots own actual connection state, not native diagnostic JSON.
+    LaunchedEffect(serviceConnectionState, vpnState, proxySnapshot.lastError, vpnSnapshot.lastError) {
+        val terminal = serviceConnectionState in setOf("disconnected", "failed")
+        val vpnTerminal = vpnState in setOf("disconnected", "failed", "revoked")
+        when {
+            disconnecting || serviceConnectionState == "disconnecting" -> {
+                connecting = false
+                connectRequestedAt = 0L
+                if (terminal && vpnTerminal) {
                     disconnecting = false
-                }
-                connecting && connectRequestedAt > 0L &&
-                    now - connectRequestedAt < 15_000L &&
-                    serviceState in setOf("disconnected", "failed") &&
-                    ProxyService.lastError == null && !backendActive -> {
-                    // Keep immediate feedback while Android delivers ACTION_CONNECT;
-                    // a previous stopped/failed Go report may still be stale.
-                }
-                serviceState == "failed" -> {
-                    connecting = false
-                    disconnecting = false
-                    connectRequestedAt = 0L
-                    // Offline diagnostic phases are not connection failures.
-                    ProxyService.lastError?.let { error = it }
-                }
-                serviceState in setOf("connected", "limited") -> {
-                    connecting = false
-                    disconnecting = false
-                    connectRequestedAt = 0L
-                }
-                connecting && connectRequestedAt > 0L && now - connectRequestedAt >= 15_000L -> {
-                    connecting = false
-                    connectRequestedAt = 0L
-                    error = "The connection service did not acknowledge the request. Please try again."
+                    disconnectRequestedAt = 0L
                 }
             }
+            connecting && connectRequestedAt > 0L && terminal && proxySnapshot.lastError == null -> {
+                // ACTION_CONNECT has not yet been acknowledged.
+            }
+            else -> {
+                connecting = false
+                connectRequestedAt = 0L
+            }
+        }
+        if (serviceConnectionState !in setOf("recovering", "connecting", "disconnecting")) {
+            proxySnapshot.lastError?.let { error = it }
+        }
+        if (vpnState in setOf("failed", "revoked") && running) {
+            vpnSnapshot.lastError?.let { error = "VPN: $it" }
+        }
+    }
 
-            if (ProxyService.lastError != null &&
-                ProxyService.connectionState !in setOf("recovering", "connecting", "disconnecting")) {
-                error = ProxyService.lastError
+    // One bounded timer per command, rather than repeating polls.
+    LaunchedEffect(connectRequestedAt) {
+        if (connectRequestedAt > 0L) {
+            delay((15_000L - (android.os.SystemClock.elapsedRealtime() - connectRequestedAt)).coerceAtLeast(0L))
+            if (connecting && ProxyService.connectionState in setOf("disconnected", "failed")) {
+                connecting = false
+                connectRequestedAt = 0L
+                error = "The connection service did not acknowledge the request. Please try again."
             }
-            if (vpnState == "failed" && KTestVpnService.lastError != null &&
-                (backendActive || ProxyService.connectionState == "connected")) {
-                error = "VPN: ${KTestVpnService.lastError}"
+        }
+    }
+    LaunchedEffect(disconnectRequestedAt) {
+        if (disconnectRequestedAt > 0L) {
+            delay((15_000L - (android.os.SystemClock.elapsedRealtime() - disconnectRequestedAt)).coerceAtLeast(0L))
+            if (disconnecting && ProxyService.connectionState != "disconnecting") {
+                disconnecting = false
+                disconnectRequestedAt = 0L
+                if (ProxyService.connectionState !in setOf("disconnected", "failed")) {
+                    error = "The connection service did not acknowledge the stop request. Please try again."
+                }
             }
-            delay(if (connecting || disconnecting || exitBusy) 450L else 2_000L)
+        }
+    }
+
+    // Native startup details and counters are display-only telemetry. The Go
+    // bridge exposes a pull API for them. Never sample while idle or off-screen.
+    if (tab == 0 && (running || serviceTransitioning)) {
+        WhileVisible {
+            while (isActive) {
+                val fresh = try {
+                    withContext(Dispatchers.IO) { JSONObject(Mobilebridge.proxyStatus()) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                if (fresh != null && fresh.toString() != status.toString()) status = fresh
+                delay(2_000L)
+            }
         }
     }
 
@@ -354,9 +358,12 @@ private fun KTestApp(appState: KTestActivityState) {
             delay(if (live) 1_500 else 15_000)
         }
     }
-    LaunchedEffect(serviceConnectionState) {
+    LaunchedEffect(serviceConnectionState, tab) {
         if (serviceConnectionState == "failed" && tab == 0) scrolls[0].animateScrollTo(0)
-        if (!running) routeReport = null
+        if (!running && !serviceTransitioning) {
+            routeReport = null
+            status = JSONObject()
+        }
     }
 
     Box(Modifier.fillMaxSize().background(K.bg)) {
@@ -380,6 +387,7 @@ private fun KTestApp(appState: KTestActivityState) {
                         0 -> ConnectScreen(
                             activeMode = activeMode, state = linkState, status = status,
                             exitReport = exitReport, exitBusy = exitBusy, exitError = exitError,
+                            servicePhase = serviceConnectionState, connectedAt = proxySnapshot.connectedAt,
                             upstream = upstream,
                             onUpstream = { if (offline) { upstream = it; prefs.edit().putString("upstream_$modeId", it).apply() } },
                             nativeMethod = nativeMethod,
@@ -475,6 +483,7 @@ private fun KTestApp(appState: KTestActivityState) {
                                     LinkState.Active, LinkState.Connecting -> {
                                         // Animate immediately; service teardown runs asynchronously.
                                         disconnecting = true
+                                        disconnectRequestedAt = android.os.SystemClock.elapsedRealtime()
                                         connecting = false
                                         connectRequestedAt = 0L
                                         try {
@@ -483,6 +492,7 @@ private fun KTestApp(appState: KTestActivityState) {
                                             })
                                         } catch (e: Exception) {
                                             disconnecting = false
+                                            disconnectRequestedAt = 0L
                                             error = e.message ?: "Unable to stop the connection"
                                         }
                                     }
@@ -514,7 +524,7 @@ private fun KTestApp(appState: KTestActivityState) {
                             },
                             nativeLibraryDir = context.applicationInfo.nativeLibraryDir,
                             vpn = vpnCapability, vpnServiceState = vpnState,
-                            vpnError = KTestVpnService.lastError,
+                            vpnError = vpnSnapshot.lastError,
                             openUrl = openUrl
                         )
                     }

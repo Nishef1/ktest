@@ -22,6 +22,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -48,30 +52,41 @@ class ProxyService : Service() {
         const val EXTRA_TITLE = "title"
         const val EXTRA_VPN = "vpn"
         const val EXTRA_DESTINATION_FAMILY = "destination_family"
-        @Volatile var destinationFamily: String = "both"
-            private set
         // App-wide foreground notification shared with KTestVpnService.
         internal const val CHANNEL = "ktest_proxy"
         internal const val NOTIFICATION_ID = 42
         const val ACTION_VERIFY_EXIT = "com.nishef.ktest.VERIFY_EXIT"
         const val ACTION_REFRESH_NOTIFICATION = "com.nishef.ktest.REFRESH_STATUS"
-        @Volatile var lastError: String? = null
-        /** UI-safe lifecycle signal; distinct from the Go listener's running bit. */
-        @Volatile var connectionState: String = "disconnected"
-            private set
-        /** SystemClock.elapsedRealtime() when the current session became active; 0 otherwise. */
-        @Volatile var connectedAt: Long = 0
-        @Volatile var verifiedExitIP: String = ""
-            private set
-        @Volatile var verifiedExitCountry: String = ""
-            private set
-        /** Independently verified IPv4/IPv6 exit observations, never a routing promise. */
-        @Volatile var verifiedExitReport: String = ""
-            private set
-        @Volatile var exitCheckError: String = ""
-            private set
-        @Volatile var exitCheckInProgress: Boolean = false
-            private set
+        private val mutableSnapshot = MutableStateFlow(ProxyServiceSnapshot())
+        internal val snapshot = mutableSnapshot.asStateFlow()
+
+        var destinationFamily: String
+            get() = mutableSnapshot.value.destinationFamily
+            private set(value) { mutableSnapshot.update { it.copy(destinationFamily = value) } }
+        var lastError: String?
+            get() = mutableSnapshot.value.lastError
+            set(value) { mutableSnapshot.update { it.copy(lastError = value) } }
+        var connectionState: String
+            get() = mutableSnapshot.value.connectionState
+            private set(value) { mutableSnapshot.update { it.copy(connectionState = value) } }
+        var connectedAt: Long
+            get() = mutableSnapshot.value.connectedAt
+            set(value) { mutableSnapshot.update { it.copy(connectedAt = value) } }
+        var verifiedExitIP: String
+            get() = mutableSnapshot.value.verifiedExitIP
+            private set(value) { mutableSnapshot.update { it.copy(verifiedExitIP = value) } }
+        var verifiedExitCountry: String
+            get() = mutableSnapshot.value.verifiedExitCountry
+            private set(value) { mutableSnapshot.update { it.copy(verifiedExitCountry = value) } }
+        var verifiedExitReport: String
+            get() = mutableSnapshot.value.verifiedExitReport
+            private set(value) { mutableSnapshot.update { it.copy(verifiedExitReport = value) } }
+        var exitCheckError: String
+            get() = mutableSnapshot.value.exitCheckError
+            private set(value) { mutableSnapshot.update { it.copy(exitCheckError = value) } }
+        var exitCheckInProgress: Boolean
+            get() = mutableSnapshot.value.exitCheckInProgress
+            private set(value) { mutableSnapshot.update { it.copy(exitCheckInProgress = value) } }
 
         /** Set a per-network cache key before connecting or measuring; no SSID/BSSID is stored. */
         internal fun prepareUnderlyingNetwork(context: Context) {
@@ -441,18 +456,15 @@ class ProxyService : Service() {
                             if (vpn) {
                                 connectionState = "activating_vpn"
                                 // Clear a previous session's failed/revoked state first, or the
-                                // wait loop below can read it before the new start runs.
+                                // event-driven wait below can observe it before the new start runs.
                                 KTestVpnService.markStarting()
                                 withContext(Dispatchers.Main) { startVpn() }
                                 withTimeout(20_000L) {
-                                    while (wanted && isActive) {
-                                        when (KTestVpnService.state) {
-                                            "tun_running_unverified" -> break
-                                            "failed", "revoked" -> error(
-                                                KTestVpnService.lastError ?: "Android VPN did not start"
-                                            )
-                                        }
-                                        delay(250)
+                                    val result = KTestVpnService.snapshot.first {
+                                        it.state in setOf("tun_running_unverified", "failed", "revoked")
+                                    }
+                                    check(result.state == "tun_running_unverified") {
+                                        result.lastError ?: "Android VPN did not start"
                                     }
                                 }
                             }
@@ -589,8 +601,8 @@ class ProxyService : Service() {
                     if (request.getBooleanExtra(EXTRA_VPN, false)) {
                         try {
                             withTimeout(8_000L) {
-                                while (KTestVpnService.state !in setOf("disconnected", "failed", "revoked")) {
-                                    delay(100)
+                                KTestVpnService.snapshot.first {
+                                    it.state in setOf("disconnected", "failed", "revoked")
                                 }
                             }
                         } catch (_: TimeoutCancellationException) {
@@ -655,8 +667,8 @@ class ProxyService : Service() {
                     if (wasVpn) {
                         try {
                             withTimeout(8_000L) {
-                                while (KTestVpnService.state !in setOf("disconnected", "failed", "revoked")) {
-                                    delay(100)
+                                KTestVpnService.snapshot.first {
+                                    it.state in setOf("disconnected", "failed", "revoked")
                                 }
                             }
                         } catch (_: TimeoutCancellationException) {
@@ -707,6 +719,8 @@ class ProxyService : Service() {
         sessionGeneration++
         verifiedExitIP = ""
         verifiedExitCountry = ""
+        verifiedExitReport = ""
+        exitCheckInProgress = false
         exitCheckError = ""
         stopVpn()
         startup?.cancel()
