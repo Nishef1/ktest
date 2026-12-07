@@ -376,9 +376,12 @@ private fun KTestApp() {
                                     val testUpstream = upstream.trim()
                                     scope.launch {
                                         try {
+                                            val options = ConnectionOptions.read(context)
                                             routePlan.report = withContext(Dispatchers.IO) {
-                                                val fronting = ProxyService.checkedFrontingOptIn(context, privateDir)
+                                                val fronting = options.checkedFronting(privateDir)
                                                 ProxyService.prepareUnderlyingNetwork(context)
+                                                Mobilebridge.setDestinationFamily("both")
+                                                options.applyToBridge()
                                                 Mobilebridge.startRouteTest(mode, testUpstream,
                                                     context.applicationInfo.nativeLibraryDir, privateDir, fronting)
                                                 JSONObject(Mobilebridge.routeTestStatus(privateDir, mode))

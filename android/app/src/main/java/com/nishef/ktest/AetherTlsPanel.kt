@@ -24,9 +24,10 @@ import mobilebridge.Mobilebridge
 internal val aetherFingerprints = listOf("auto", "chrome", "firefox", "semi-python", "go")
 
 internal class AetherTlsState(preferences: SharedPreferences) {
-    var fingerprint by mutableStateOf(preferences.getString("aether_fingerprint", "auto") ?: "auto")
-    var sni by mutableStateOf(preferences.getString("masque_sni", "auto") ?: "auto")
-    var fragment by mutableStateOf(preferences.getString("aether_fragment", "auto") ?: "auto")
+    private val initial = ConnectionOptions.from(preferences.all)
+    var fingerprint by mutableStateOf(initial.fingerprint)
+    var sni by mutableStateOf(initial.sni)
+    var fragment by mutableStateOf(initial.fragmentation)
     var savedFingerprint by mutableStateOf(fingerprint)
     var savedSni by mutableStateOf(sni)
     var savedFragment by mutableStateOf(fragment)

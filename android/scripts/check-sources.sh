@@ -34,7 +34,7 @@ source = source.replace(go_dep, f'implementation(files("{check}/bindings.jar"))'
 build.write_text(source)
 PY
 bash "$check_dir/android/scripts/fetch-hev-aar.sh"
-gradle -p "$check_dir/android" :app:compileDebugKotlin :app:processDebugMainManifest \
+gradle -p "$check_dir/android" :app:compileDebugKotlin :app:processDebugMainManifest :app:testDebugUnitTest \
   :vpnprobe:compileDebugJavaWithJavac :vpnprobe:processDebugMainManifest \
   --no-daemon --max-workers=2 --console=plain
 echo "Android app/probe source and real HEV manifest checks passed; native linking, TUN and device behavior require separate validation."

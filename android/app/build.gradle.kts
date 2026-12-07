@@ -96,6 +96,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     // Built from the real ktest Go core; not a placeholder/mock.
     implementation(files("libs/mobilebridge.aar"))
     // Transport adapter only; the KTest Go core owns routing/verification.

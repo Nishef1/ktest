@@ -1,0 +1,46 @@
+package com.nishef.ktest
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ConnectionOptionsTest {
+    @Test fun defaultsKeepAetherDirectAndNativeFastOptional() {
+        val options = ConnectionOptions.from(emptyMap<String, Any>())
+        assertEquals("auto", options.fingerprint)
+        assertEquals("auto", options.sni)
+        assertEquals("auto", options.fragmentation)
+        assertEquals("", options.dns)
+        assertEquals("", options.psiphonRegion)
+        assertEquals(10808, options.socksPort)
+        assertEquals(10809, options.httpPort)
+        assertFalse(options.fronting)
+        assertFalse(options.viaFast("aether"))
+        assertTrue(options.viaFast("psiphon"))
+        assertTrue(options.viaFast("tor"))
+        assertFalse(options.viaFast("serverless"))
+    }
+
+    @Test fun snapshotIsIndependentOfSubsequentPreferenceEdits() {
+        val saved = mutableMapOf<String, Any>(
+            "dns_override" to "9.9.9.9",
+            "aether_fingerprint" to "chrome",
+            "aether_via_fast" to true,
+            "native_via_fast" to false,
+            "psiphon_region" to "DE",
+            "listener_socks_port" to 11080
+        )
+        val active = ConnectionOptions.from(saved)
+        saved["dns_override"] = ""
+        saved["psiphon_region"] = "US"
+        saved["aether_via_fast"] = false
+        val next = ConnectionOptions.from(saved)
+        assertEquals("9.9.9.9", active.dns)
+        assertEquals("DE", active.psiphonRegion)
+        assertTrue(active.viaFast("aether"))
+        assertFalse(active.viaFast("tor"))
+        assertEquals(11080, active.socksPort)
+        assertEquals("", next.dns)
+        assertEquals("US", next.psiphonRegion)
+        assertFalse(next.viaFast("aether"))
+    }
+}

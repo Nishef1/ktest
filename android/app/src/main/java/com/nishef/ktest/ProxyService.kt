@@ -101,15 +101,7 @@ class ProxyService : Service() {
             Mobilebridge.setOuterIPv6Available(links != null, hasV6Route)
         }
 
-        /** Shared by normal startup and the offline test; never changes Android trust. */
-        internal fun checkedFrontingOptIn(context: Context, privateDir: String): Boolean {
-            val enabled = context.getSharedPreferences("ktest_android", Context.MODE_PRIVATE)
-                .getBoolean("fronting_opt_in", false)
-            if (enabled && LocalCaTrust.inspect(privateDir).state != "installed_user") {
-                error("Fronting is enabled but the exact KTest CA is not installed. Check the CA in Settings or disable fronting.")
-            }
-            return enabled
-        }
+
     }
 
     private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -122,6 +114,7 @@ class ProxyService : Service() {
     @Volatile private var networkWatch: ConnectivityManager.NetworkCallback? = null
     @Volatile private var networkInvalidated = false
     @Volatile private var activeRequest: Intent? = null
+    private var activeOptions: ConnectionOptions? = null
     @Volatile private var pendingReconnect: Intent? = null
     @Volatile private var pendingUnderlyingNetwork: Network? = null
     @Volatile private var reconnectJob: Job? = null
@@ -357,6 +350,9 @@ class ProxyService : Service() {
                 if (wanted || stopping) return START_NOT_STICKY
                 val automaticRecovery = intent.getBooleanExtra(EXTRA_AUTOMATIC_RECOVERY, false)
                 if (!automaticRecovery) automaticRecoveryAttempts = 0
+                val options = if (automaticRecovery) activeOptions ?: ConnectionOptions.read(this)
+                    else ConnectionOptions.read(this)
+                activeOptions = options
                 connectionState = "connecting"
                 val mode = intent.getStringExtra(EXTRA_MODE) ?: "balanced"
                 val upstream = intent.getStringExtra(EXTRA_UPSTREAM).orEmpty()
@@ -387,26 +383,7 @@ class ProxyService : Service() {
                                 // Set network identity before native profile selection and TLS-cache lookup.
                                 prepareUnderlyingNetwork(this@ProxyService)
                                 Mobilebridge.setDestinationFamily(destinationFamily)
-                                // The F&F and MASQUE SNI settings; a bad saved value falls back to auto.
-                                getSharedPreferences("ktest_android", MODE_PRIVATE).let { p ->
-                                    runCatching { Mobilebridge.setDNSOverride(p.getString("dns_override", "").orEmpty()) }
-                                        .onFailure {
-                                            p.edit().remove("dns_override").apply()
-                                            runCatching { Mobilebridge.setDNSOverride("") }
-                                        }
-                                    runCatching {
-                                        Mobilebridge.setAetherTLS(p.getString("aether_fingerprint", "auto"),
-                                            p.getString("masque_sni", "auto"), p.getString("aether_fragment", "auto"))
-                                    }.onFailure { Mobilebridge.setAetherTLS("auto", "auto", "auto") }
-                                    runCatching { Mobilebridge.setPsiphonRegion(p.getString("psiphon_region", "").orEmpty()) }
-                                        .onFailure { p.edit().remove("psiphon_region").apply() }
-                                    Mobilebridge.setNativeViaAether(p.getBoolean("native_via_aether", false))
-                                    // The app always binds to stable loopback ports unless
-                                    // the user explicitly changes them in Settings.
-                                    Mobilebridge.setLocalProxyPorts(
-                                        p.getInt("listener_socks_port", 10808).toLong(),
-                                        p.getInt("listener_http_port", 10809).toLong())
-                                }
+                                options.applyToBridge()
                                 if (mode == "serverless") {
                                     // Upstream Serverless has its own DNS/outbound rules.
                                     // VPN consent controls device coverage, not the public exit IP.
@@ -427,9 +404,7 @@ class ProxyService : Service() {
                                     }.getOrNull()?.let { watchBalancedNetwork(it.networkHandle) }
                                     // Psiphon and Tor need no WARP: by default they dial out
                                     // through Fast's local anti-DPI carrier.
-                                    val prefs = getSharedPreferences("ktest_android", MODE_PRIVATE)
-                                    val viaFast = if (mode == "aether") prefs.getBoolean("aether_via_fast", false)
-                                        else prefs.getBoolean("native_via_fast", true)
+                                    val viaFast = options.viaFast(mode)
                                     if (viaFast) Mobilebridge.startNativeModeViaFast(mode, method,
                                         applicationInfo.nativeLibraryDir,
                                         File(filesDir, "aether").absolutePath, filesDir.canonicalPath)
@@ -441,7 +416,7 @@ class ProxyService : Service() {
                                     val net = getSystemService(ConnectivityManager::class.java).activeNetwork
                                         ?: error("Underlying network disappeared before connection")
                                     watchBalancedNetwork(net.networkHandle)
-                                    val enabled = destinationFamily == "both" && checkedFrontingOptIn(this@ProxyService, privateDir)
+                                    val enabled = destinationFamily == "both" && options.checkedFronting(privateDir)
                                     if (enabled) {
                                         // The user must explicitly opt in, and the exact CA must
                                         // still be in Android's user store at *each* session start.
@@ -642,6 +617,7 @@ class ProxyService : Service() {
                             lastError = "The old VPN did not shut down cleanly; automatic reconnect was stopped."
                             connectionState = "failed"
                             activeRequest = null
+                            activeOptions = null
                             stopSelfResult(startId)
                         }
                     }
@@ -659,6 +635,7 @@ class ProxyService : Service() {
                 pendingUnderlyingNetwork = null
                 networkInvalidated = false
                 activeRequest = null
+                activeOptions = null
                 wanted = false
                 connectedAt = 0
                 sessionGeneration++
@@ -728,6 +705,7 @@ class ProxyService : Service() {
             connectionState = "disconnected"
         }
         activeRequest = null
+        activeOptions = null
         connectedAt = 0
         sessionGeneration++
         verifiedExitIP = ""
