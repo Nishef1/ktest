@@ -167,10 +167,10 @@ internal fun SettingsScreen(
         }
         SectionLabel(categories[category])
         if (category == 0) {
-        ActiveSettingsPanel(saved, savedValues, active, coreStatus, serviceState, vpnServiceState, onRefreshCore)
         ManualDnsPanel(saved.dns, targetsEditable, canStart) { value ->
             preferences.edit().putString("dns_override", value).apply()
         }
+        ActiveSettingsPanel(saved, savedValues, active, coreStatus, serviceState, vpnServiceState, onRefreshCore)
 
         Panel {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)

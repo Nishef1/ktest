@@ -237,8 +237,15 @@ private fun DNSResolverTool(s: ToolsState, scope: CoroutineScope, allowed: Boole
     val preferences = remember(context) {
         context.getSharedPreferences("ktest_android", android.content.Context.MODE_PRIVATE)
     }
-    LaunchedEffect(Unit) {
+    DisposableEffect(preferences) {
         s.dnsSelected = preferences.getString("dns_override", "").orEmpty()
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            if (key == null || key == "dns_override") {
+                s.dnsSelected = prefs.getString("dns_override", "").orEmpty()
+            }
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     KField(
         s.dnsInput,
@@ -273,12 +280,13 @@ private fun DNSResolverTool(s: ToolsState, scope: CoroutineScope, allowed: Boole
         SecondaryButton(
             "Automatic",
             {
+                if (!canStart()) return@SecondaryButton
                 preferences.edit().remove("dns_override").apply()
                 s.dnsSelected = ""
-                s.dnsMessage = "Automatic encrypted DNS will be used on the next connection."
+                s.dnsMessage = "Automatic DNS policy will be used on the next connection."
             },
             Modifier.weight(1f),
-            enabled = !s.dnsBusy && s.dnsSelected.isNotBlank()
+            enabled = allowed && !s.dnsBusy && s.dnsSelected.isNotBlank()
         )
     }
     if (s.dnsSelected.isNotBlank()) {
@@ -295,12 +303,13 @@ private fun DNSResolverTool(s: ToolsState, scope: CoroutineScope, allowed: Boole
         SecondaryButton(
             "Use best verified DNS",
             {
+                if (!canStart()) return@SecondaryButton
                 preferences.edit().putString("dns_override", recommended).apply()
                 s.dnsSelected = recommended
                 s.dnsMessage = "DNS saved for the next connection."
             },
             Modifier.fillMaxWidth(),
-            enabled = !s.dnsBusy
+            enabled = allowed && !s.dnsBusy
         )
     } else if (results.isNotEmpty()) {
         Note("No resolver completed both a usable DNS answer and an HTTPS/TLS check. You can still select a DNS-only result, but Internet access is not verified.", Tone.Warn)
@@ -336,20 +345,21 @@ private fun DNSResolverTool(s: ToolsState, scope: CoroutineScope, allowed: Boole
             SecondaryButton(
                 if (s.dnsSelected == server) "Selected for next connection" else "Use this DNS",
                 {
+                    if (!canStart()) return@SecondaryButton
                     preferences.edit().putString("dns_override", server).apply()
                     s.dnsSelected = server
                     s.dnsMessage = if (internetOK) "Verified DNS saved for the next connection."
                         else "DNS responder saved for the next connection; Internet access was not verified."
                 },
                 Modifier.fillMaxWidth(),
-                enabled = dnsOK && s.dnsSelected != server && !s.dnsBusy
+                enabled = allowed && dnsOK && s.dnsSelected != server && !s.dnsBusy
             )
         }
     }
     s.dnsError?.let { Note(it, Tone.Danger) }
     s.dnsMessage?.let { Note(it, if (s.dnsSelected.isNotBlank()) Tone.Good else Tone.Info) }
     Note(
-        "The test uses this phone's underlying network, not the active KTest tunnel. IP-based DNS queries are unencrypted. A selected resolver is used on the next Balanced/Fast connection and by the optional local anti-DPI carrier. Protected Aether/Psiphon/Tor packet DNS stays on the verified exit to avoid leaks."
+        "The test uses this phone's underlying network, not the active KTest tunnel. IP-based DNS queries are unencrypted. The selected resolver is shared with Settings and applies to the next connection. Protected Aether/Psiphon/Tor application DNS goes through the verified exit; Serverless uses the selected upstream within Xray. Bootstrap DNS is separate."
     )
 }
 

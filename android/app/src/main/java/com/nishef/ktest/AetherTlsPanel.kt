@@ -191,8 +191,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         if (showDetails) Text(details.ifBlank { "No fresh measurement for these settings and network." },
             color = K.muted, fontSize = 12.sp, lineHeight = 18.sp)
         if (error.isNotBlank()) Note(error, Tone.Danger)
-        Note("Off disables Aether's own TLS fragmentation and KTest's TCP TLS-hello exit-node masks. " +
-            "Independent local anti-DPI carrier strategies may still shape the outer connection. Auto uses a saved MASQUE " +
-            "measurement when available; use Measure this network now to refresh it.")
+        Note("Off disables configurable Aether and Xray TLS fragmentation paths; independent ByeDPI and OOB strategies remain. " +
+            "Auto uses a saved MASQUE measurement when available; use Measure this network now to refresh it.")
     }
 }
