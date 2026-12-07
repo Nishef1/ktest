@@ -150,13 +150,26 @@ func startLocalCores(ctx context.Context, bin string, strategies []byedpi.Strate
 		}()
 	}
 	wg.Wait()
+	// Cancel every failed readiness candidate before waiting on any one of
+	// them. Otherwise a healthy sibling keeps unusable processes alive for
+	// the entire session.
 	for i, core := range set.cores {
-		if ready[i] {
-			set.upstreams = append(set.upstreams, smartproxy.Upstream{
-				Name: core.method, Addr: core.address, LocalDNS: true, LocalBypass: true, Rank: 2,
-			})
+		if !ready[i] {
+			core.cancel()
 		}
 	}
+	active := make([]*nativeCore, 0, len(set.cores))
+	for i, core := range set.cores {
+		if !ready[i] {
+			<-core.done
+			continue
+		}
+		active = append(active, core)
+		set.upstreams = append(set.upstreams, smartproxy.Upstream{
+			Name: core.method, Addr: core.address, LocalDNS: true, LocalBypass: true, Rank: 2,
+		})
+	}
+	set.cores = active
 	if err = ctx.Err(); err != nil {
 		return set, err
 	}
