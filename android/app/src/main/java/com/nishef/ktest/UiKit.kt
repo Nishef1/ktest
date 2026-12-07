@@ -229,10 +229,11 @@ internal fun Segmented(
                     .then(if (active) Modifier.border(1.dp, K.strokeStrong, RoundedCornerShape(10.dp)) else Modifier)
                     .clickable(enabled = enabled, role = Role.RadioButton) { onSelect(value) }
                     .semantics { this.selected = active }
-                    .padding(vertical = 9.dp),
+                    .padding(horizontal = 4.dp, vertical = 9.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(label, fontSize = 13.sp, maxLines = 1,
+                Text(label, fontSize = 13.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                     color = when { !enabled -> K.faint; active -> K.mint; else -> K.muted })
             }

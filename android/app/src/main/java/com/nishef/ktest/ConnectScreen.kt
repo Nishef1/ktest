@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -543,8 +544,8 @@ private fun IpRow(label: String, info: JSONObject?, tint: androidx.compose.ui.gr
             modifier = Modifier.weight(1f)
         ) {
             Text(info?.optString("ip")?.takeIf { it.isNotBlank() } ?: placeholder,
-                color = if (info != null) tint else K.faint, maxLines = 3,
-                softWrap = true, overflow = TextOverflow.Ellipsis, fontSize = 12.sp,
+                color = if (info != null) tint else K.faint,
+                softWrap = true, fontSize = 12.sp,
                 lineHeight = 16.sp, fontFamily = K.mono)
         }
         Text(info?.optString("country")?.takeIf { it.length == 2 } ?: "  ",
@@ -594,6 +595,7 @@ private fun ModeCard(active: ConnectionMode, enabled: Boolean, onMode: (String) 
                         .background(if (selected) K.mint.copy(alpha = .08f) else K.bg)
                         .border(1.dp, if (selected) K.mint.copy(alpha = .45f) else K.stroke, shape)
                         .clickable(enabled = mode.available, role = Role.RadioButton) { onMode(mode.id); open = false }
+                        .semantics { this.selected = selected }
                         .padding(14.dp),
                     verticalAlignment = Alignment.Top
                 ) {

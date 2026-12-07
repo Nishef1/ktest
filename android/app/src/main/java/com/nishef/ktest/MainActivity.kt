@@ -129,7 +129,6 @@ private fun KTestApp(appState: KTestActivityState) {
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     // The floating tab bar sits above the system navigation bar (3-button mode
     // is taller than gesture mode), so scrolled content must clear both.
-    val navBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var modeId by rememberSaveable { mutableStateOf(prefs.getString("mode", "balanced") ?: "balanced") }
     var upstream by remember { mutableStateOf(prefs.getString("upstream_$modeId", "") ?: "") }
     var nativeMethod by remember { mutableStateOf(validNativeMethod(modeId, prefs.getString("method_$modeId", "auto") ?: "auto")) }
@@ -436,11 +435,12 @@ private fun KTestApp(appState: KTestActivityState) {
         ))
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
             Header(linkState, proxySnapshot, vpnSnapshot)
-            AnimatedContent(tab, Modifier.weight(1f).imePadding(), label = "tab",
+            AnimatedContent(tab, Modifier.weight(1f).fillMaxWidth().imePadding(), label = "tab",
+                contentAlignment = Alignment.TopCenter,
                 transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) }) { page ->
                 Column(
-                    Modifier.fillMaxSize().verticalScroll(scrolls[page])
-                        .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = if (keyboardVisible) 24.dp else 120.dp + navBarHeight)
+                    Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(scrolls[page])
+                        .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 24.dp)
                 ) {
                     when (page) {
                         0 -> ConnectScreen(
@@ -613,12 +613,12 @@ private fun KTestApp(appState: KTestActivityState) {
                     }
                 }
             }
-        }
-        // An overlaid tab bar otherwise blocks text fields while the IME is up.
-        if (!keyboardVisible) {
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(Brush.verticalGradient(0f to Color.Transparent, .3f to K.bg.copy(alpha = .94f), 1f to K.bg))) {
-                BottomNav(tab, { tab = it }, Modifier.padding(top = 18.dp))
+            // Reserve the tab bar's actual measured height rather than overlaying
+            // scrollable controls. It can grow with accessibility font scaling.
+            if (!keyboardVisible) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    BottomNav(tab, { tab = it }, Modifier.widthIn(max = 720.dp))
+                }
             }
         }
     }
@@ -651,7 +651,7 @@ private fun Header(state: LinkState, proxy: ProxyServiceSnapshot, vpn: VpnServic
 private fun BottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
     val shape = RoundedCornerShape(26.dp)
     Row(
-        modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+        modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
             .padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth()
             .clip(shape).background(K.surface).border(1.dp, K.stroke, shape).padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -660,17 +660,19 @@ private fun BottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier
             val active = index == selected
             val bg by animateColorAsState(if (active) K.mint.copy(alpha = .12f) else Color.Transparent, label = "nav")
             val fg by animateColorAsState(if (active) K.mint else K.muted, label = "navFg")
-            Row(
-                Modifier.weight(1f).height(50.dp).clip(RoundedCornerShape(20.dp)).background(bg)
+            Column(
+                Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(20.dp)).background(bg)
                     .clickable(role = Role.Tab) { onSelect(index) }
-                    .semantics { this.selected = active; contentDescription = item.first },
-                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+                    .semantics { this.selected = active }
+                    .padding(horizontal = 2.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                Icon(item.second, if (active) null else item.first, tint = fg, modifier = Modifier.size(20.dp))
-                if (active) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(item.first, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
+                Icon(item.second, null, tint = fg, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.height(3.dp))
+                Text(item.first, color = fg, fontSize = 12.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
     }
