@@ -14,6 +14,7 @@ import (
 	"github.com/Nishef1/ktest/internal/byedpi"
 	"github.com/Nishef1/ktest/internal/coreprocess"
 	"github.com/Nishef1/ktest/internal/smartproxy"
+	"github.com/Nishef1/ktest/internal/tlsshape"
 	"github.com/Nishef1/ktest/internal/xraycfg"
 )
 
@@ -22,6 +23,9 @@ import (
 // trusted CA fronting, route racing, foreign exits and UDP leak prevention.
 // A failing optional Xray core must not disable already working ByeDPI paths.
 func attachAndroidXray(ctx context.Context, set *localCoreSet, nativeDir, privateDir string) error {
+	if currentAetherTLS().Fragment == "off" {
+		return nil // no optional Xray fragmenter when explicitly disabled
+	}
 	if set == nil || !filepath.IsAbs(privateDir) || privateDir == string(filepath.Separator) {
 		return errors.New("Xray needs a real absolute Android private directory")
 	}
@@ -40,7 +44,17 @@ func attachAndroidXray(ctx context.Context, set *localCoreSet, nativeDir, privat
 	address := listener.Addr().String()
 	port := listener.Addr().(*net.TCPAddr).Port
 	_ = listener.Close()
-	payload, err := xraycfg.ClientConfig(port)
+	fragment := currentAetherTLS().Fragment
+	var payload []byte
+	if fragment == tlsshape.Auto {
+		payload, err = xraycfg.ClientConfig(port)
+	} else {
+		size, delay, parseErr := tlsshape.ParseFragment(fragment)
+		if parseErr != nil {
+			return parseErr
+		}
+		payload, err = xraycfg.ClientConfigWithFragment(port, size.String(), delay.String())
+	}
 	if err != nil {
 		return err
 	}

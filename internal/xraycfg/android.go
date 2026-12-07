@@ -64,6 +64,15 @@ func AndroidBinary(nativeDir, goarch string) (string, error) {
 // ClientHello-cutting code. Only TCP/loopback is exposed; the shared Go policy
 // retains DNS, CA fronting, verified foreign exits and device-wide routing.
 func ClientConfig(port int) ([]byte, error) {
+	return ClientConfigWithFragment(port, "100-200", "5-10")
+}
+
+// ClientConfigWithFragment receives ranges already validated by the shared
+// TLS option parser. Retain the minimal loopback-only freedom outbound.
+func ClientConfigWithFragment(port int, size, delay string) ([]byte, error) {
+	if size == "" || delay == "" {
+		return nil, errors.New("missing TLS fragmentation range")
+	}
 	if port < 1 || port > 65535 {
 		return nil, errors.New("invalid Xray loopback port")
 	}
@@ -79,7 +88,7 @@ func ClientConfig(port int) ([]byte, error) {
 		"outbounds": []any{map[string]any{
 			"tag": "fragmented-direct", "protocol": "freedom",
 			"settings": map[string]any{
-				"fragment": map[string]any{"packets": "tlshello", "length": "100-200", "interval": "5-10"},
+				"fragment": map[string]any{"packets": "tlshello", "length": size, "interval": delay},
 			},
 			"streamSettings": map[string]any{
 				"sockopt": map[string]any{"domainStrategy": "UseIP"},

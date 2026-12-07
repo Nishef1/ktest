@@ -39,7 +39,9 @@ func startFastCarrier(ctx context.Context, nativeDir, privateDir string) (_ *fas
 		RecoverIPHostSNI: true,
 	}
 	connectionpolicy.Configure("fast", &config)
-	if config.Resolve, config.Resolve6, err = connectiondns.MobileResolversWithCustom("fast", "", currentDNSOverride()); err != nil {
+	// This is the pre-exit bootstrap of a protected mode. Do not send the
+	// user's selected plaintext resolver outside the eventual verified exit.
+	if config.Resolve, config.Resolve6, err = connectiondns.MobileResolvers("fast", ""); err != nil {
 		return nil, err
 	}
 	proxy, err := smartproxy.New(config)

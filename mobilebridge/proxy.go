@@ -187,6 +187,7 @@ func currentReportLocked() proxyReport {
 		for _, c := range activeProxy.localCores.cores {
 			if activeProxy.mode == "serverless" {
 				report.Native, report.Method = true, c.method
+				report.TLSSummary = c.tlsSummary
 				select {
 				case <-c.done:
 					report.XrayError = "Serverless Xray exited; local proxy is no longer usable"

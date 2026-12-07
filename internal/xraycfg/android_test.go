@@ -193,3 +193,14 @@ func TestAndroidTunProfileUsesOnlyLoopbackGoSOCKS(t *testing.T) {
 		}
 	}
 }
+
+
+func TestManualLocalXrayFragmentRange(t *testing.T) {
+	raw, err := ClientConfigWithFragment(31234, "16-32", "2-5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"length":"16-32"`) || !strings.Contains(string(raw), `"interval":"2-5"`) {
+		t.Fatalf("manual fragmentation missing: %s", raw)
+	}
+}

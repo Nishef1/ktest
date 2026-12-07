@@ -175,3 +175,71 @@ func WithManualDNS(payload []byte, server string) ([]byte, error) {
 	}
 	return json.MarshalIndent(root, "", "  ")
 }
+
+
+// WithManualFragment changes the TCP fragmentation routes of pinned A/B.
+// The OOB method is a different strategy whose split boundaries are integral
+// to its urgent-data operation. Never turn it into a fragment profile.
+func WithManualFragment(payload []byte, variant, size, delay string, off bool) ([]byte, error) {
+	if variant == "OOB" {
+		return payload, nil
+	}
+	if variant != "A" && variant != "B" {
+		return nil, fmt.Errorf("unknown Serverless fragment variant %q", variant)
+	}
+	if !off && (size == "" || delay == "") {
+		return nil, fmt.Errorf("missing manual fragmentation range")
+	}
+	var root map[string]any
+	if err := json.Unmarshal(payload, &root); err != nil {
+		return nil, err
+	}
+	outbounds, ok := root["outbounds"].([]any)
+	if !ok {
+		return nil, fmt.Errorf("missing pinned Serverless outbounds")
+	}
+	changed := 0
+	for _, entry := range outbounds {
+		outbound, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		tag, _ := outbound["tag"].(string)
+		if !strings.HasPrefix(tag, "tcp-fragment-tls") {
+			continue
+		}
+		stream, ok := outbound["streamSettings"].(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("missing stream settings for %s", tag)
+		}
+		mask, ok := stream["finalmask"].(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("missing finalmask for %s", tag)
+		}
+		tcp, ok := mask["tcp"].([]any)
+		if !ok {
+			return nil, fmt.Errorf("missing TCP masks for %s", tag)
+		}
+		filtered := make([]any, 0, len(tcp)+1)
+		for _, item := range tcp {
+			if m, ok := item.(map[string]any); ok && m["type"] == "fragment" {
+				continue
+			}
+			filtered = append(filtered, item)
+		}
+		if !off {
+			filtered = append(filtered, map[string]any{
+				"type": "fragment",
+				"settings": map[string]any{
+					"packets": "tlshello", "lengths": []string{size}, "delays": []string{delay}, "maxSplit": "0",
+				},
+			})
+		}
+		mask["tcp"] = filtered
+		changed++
+	}
+	if changed == 0 {
+		return nil, fmt.Errorf("no pinned TCP fragmentation routes")
+	}
+	return json.MarshalIndent(root, "", "  ")
+}

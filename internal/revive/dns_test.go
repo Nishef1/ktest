@@ -122,3 +122,57 @@ func TestManualDNSAcrossPinnedVariantsAndFamilies(t *testing.T) {
 		}
 	}
 }
+
+
+func TestManualFragmentAcrossServerlessABAndOff(t *testing.T) {
+	for _, variant := range []string{"A", "B", "OOB"} {
+		payload, err := SelectPinnedProfileForFamily(variant, 19001, "both")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, off := range []bool{false, true} {
+			out, err := WithManualFragment(payload, variant, "16-32", "2-5", off)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if variant == "OOB" {
+				if string(out) != string(payload) {
+					t.Fatal("changed the separate OOB strategy")
+				}
+				continue
+			}
+			var root map[string]any
+			if err := json.Unmarshal(out, &root); err != nil {
+				t.Fatal(err)
+			}
+			routes := 0
+			for _, item := range root["outbounds"].([]any) {
+				o := item.(map[string]any)
+				tag, _ := o["tag"].(string)
+				if len(tag) < len("tcp-fragment-tls") || tag[:len("tcp-fragment-tls")] != "tcp-fragment-tls" {
+					continue
+				}
+				routes++
+				masks := o["streamSettings"].(map[string]any)["finalmask"].(map[string]any)["tcp"].([]any)
+				count := 0
+				for _, entry := range masks {
+					m := entry.(map[string]any)
+					if m["type"] != "fragment" {
+						continue
+					}
+					count++
+					s := m["settings"].(map[string]any)
+					if s["lengths"].([]any)[0] != "16-32" || s["delays"].([]any)[0] != "2-5" {
+						t.Fatalf("%s ignored manual fragment: %+v", tag, s)
+					}
+				}
+				if (off && count != 0) || (!off && count != 1) {
+					t.Fatalf("%s/off=%v: %d fragment masks", tag, off, count)
+				}
+			}
+			if routes == 0 {
+				t.Fatal("no fragment routes checked")
+			}
+		}
+	}
+}

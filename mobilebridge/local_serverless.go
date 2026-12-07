@@ -17,6 +17,7 @@ import (
 	"github.com/Nishef1/ktest/internal/coreprocess"
 	"github.com/Nishef1/ktest/internal/revive"
 	"github.com/Nishef1/ktest/internal/smartproxy"
+	"github.com/Nishef1/ktest/internal/tlsshape"
 	"github.com/Nishef1/ktest/internal/xraycfg"
 )
 
@@ -102,6 +103,20 @@ func launchAndroidServerless(ctx context.Context, nativeDir, privateDir, variant
 			return nil, fmt.Errorf("Serverless manual DNS: %w", err)
 		}
 	}
+	fragment := currentAetherTLS().Fragment
+	if fragment != tlsshape.Auto && variant != "OOB" {
+		var size, delay tlsshape.Range
+		if fragment != "off" {
+			size, delay, err = tlsshape.ParseFragment(fragment)
+			if err != nil {
+				return nil, err
+			}
+		}
+		payload, err = revive.WithManualFragment(payload, variant, size.String(), delay.String(), fragment == "off")
+		if err != nil {
+			return nil, err
+		}
+	}
 	stateDir := filepath.Join(privateDir, "xray-serverless")
 	if err := os.MkdirAll(stateDir, 0700); err != nil {
 		return nil, fmt.Errorf("Serverless private configuration: %w", err)
@@ -138,7 +153,7 @@ func launchAndroidServerless(ctx context.Context, nativeDir, privateDir, variant
 		return nil, fmt.Errorf("Serverless config rejected: %w (%s)", checkErr, checkTail.summary(nativeDir, privateDir))
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
-	core := &nativeCore{address: address, method: "Serverless " + variant, cancel: cancel, done: make(chan struct{})}
+	core := &nativeCore{address: address, method: "Serverless " + variant, tlsSummary: "Xray " + variant + " · " + serverlessFragmentSummary(variant, fragment), cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(core.done)
 		defer os.Remove(path)
@@ -187,4 +202,15 @@ func launchAndroidServerless(ctx context.Context, nativeDir, privateDir, variant
 			LocalDNS: false,
 		}},
 	}, nil
+}
+
+
+func serverlessFragmentSummary(variant, fragment string) string {
+	if variant == "OOB" {
+		return "pinned OOB; manual TLS fragment not applicable"
+	}
+	if fragment == tlsshape.Auto {
+		return "pinned fragmentation"
+	}
+	return "TLS fragment " + fragment
 }
