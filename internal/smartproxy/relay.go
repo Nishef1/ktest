@@ -32,12 +32,12 @@ type stallWatch struct {
 }
 
 type countedReader struct {
-	r     io.Reader
-	n     *atomic.Int64
-	first *atomic.Int64 // UnixNano of the first byte, when tracked
+	r          io.Reader
+	n          *atomic.Int64
+	first      *atomic.Int64 // UnixNano of the first byte, when tracked
 	firstReady chan struct{} // closed once when the first byte is observed
-	last  *atomic.Int64 // UnixNano of the latest byte, when tracked
-	also  *atomic.Int64 // UnixNano of the latest byte from a loopback core, when tracked
+	last       *atomic.Int64 // UnixNano of the latest byte, when tracked
+	also       *atomic.Int64 // UnixNano of the latest byte from a loopback core, when tracked
 }
 
 func (c countedReader) Read(b []byte) (int, error) {

@@ -132,7 +132,7 @@ internal fun ConnectScreen(
         }
         ModeCard(activeMode, !locked, onMode)
         if (activeMode.id in nativeModes) {
-            NativeMethodPanel(activeMode.id, nativeMethod, onNativeMethod, !locked)
+            NativeMethodPanel(activeMode.id, nativeMethod, onNativeMethod, !locked, state)
         }
         if (activeMode.available && activeMode.id in listOf("balanced", "aether")) {
             UpstreamPanel(activeMode.id, upstream, onUpstream, !locked)
@@ -251,9 +251,11 @@ private fun Hero(
 
 @Composable
 private fun Uptime(since: Long) {
-    var now by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
-    WhileVisible {
-        while (true) { now = android.os.SystemClock.elapsedRealtime(); delay(1000) }
+    var now by remember(since) { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
+    if (since > 0L) {
+        WhileVisible {
+            while (true) { now = android.os.SystemClock.elapsedRealtime(); delay(1000) }
+        }
     }
     Text(
         if (since > 0) formatDuration(((now - since) / 1000).coerceAtLeast(0)) else "Local proxy active",
@@ -619,7 +621,7 @@ private fun ModeCard(active: ConnectionMode, enabled: Boolean, onMode: (String) 
 }
 
 @Composable
-private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -> Unit, enabled: Boolean) {
+private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -> Unit, enabled: Boolean, state: LinkState) {
     val choices = remember(mode) {
         runCatching {
             val catalog = JSONObject(if (mode == "serverless") Mobilebridge.serverlessMethodCatalog()
@@ -782,12 +784,18 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
                 color = K.muted, fontSize = 12.sp, lineHeight = 16.sp)
         }
         var coreLog by remember { mutableStateOf("") }
-        WhileVisible {
-            while (true) {
-                coreLog = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching { Mobilebridge.nativeLog() }.getOrDefault("")
-                }
-                delay(2000)
+        // NativeLog retains the last core's redacted warnings. When no
+        // connection is running, one read preserves those diagnostics
+        // without repeatedly crossing JNI for an unchanged log.
+        key(mode, state) {
+            WhileVisible {
+                do {
+                    coreLog = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { Mobilebridge.nativeLog() }.getOrDefault("")
+                    }
+                    if (state == LinkState.Idle || state == LinkState.Unavailable) break
+                    delay(2000)
+                } while (true)
             }
         }
         if (coreLog.isNotBlank()) {
