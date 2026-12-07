@@ -93,7 +93,6 @@ func TestExitNodeVariantsFollowPattNG(t *testing.T) {
 	}
 }
 
-
 func TestManualFragmentDoesNotCreateConflictingLocalCarriers(t *testing.T) {
 	profiles := []Profile{
 		{Label: "h2", Args: []string{"--masque", "--h2", "--fragment", "--fragment-size", "16-32", "--fragment-delay", "2-5"}},

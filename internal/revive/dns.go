@@ -132,7 +132,6 @@ func improveDNSBootstrap(root map[string]json.RawMessage, verifiedTransport stri
 	return nil
 }
 
-
 // WithManualDNS changes only the real upstream resolvers in the generated
 // local profile. Keep the vetted FakeDNS/hosts mapping and routing; the existing
 // domestic-dns tag routes numeric ordinary DNS directly, not through the
@@ -175,7 +174,6 @@ func WithManualDNS(payload []byte, server string) ([]byte, error) {
 	}
 	return json.MarshalIndent(root, "", "  ")
 }
-
 
 // WithManualFragment changes the TCP fragmentation routes of pinned A/B.
 // The OOB method is a different strategy whose split boundaries are integral

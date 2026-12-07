@@ -56,7 +56,7 @@ func TestSOCKSUDPDNSAndTCPDNSUseEncryptedExchange(t *testing.T) {
 	query := []byte("complete wire DNS fixture")
 	response := []byte("encrypted DNS response")
 	_, address, cancel := packetProxy(t, Config{
-		Upstreams: PlainUpstreams(),
+		Upstreams:   PlainUpstreams(),
 		ExchangeDNS: func(ctx context.Context, message []byte) ([]byte, error) {
 			exchanges.Add(1)
 			if !bytes.Equal(message, query) {

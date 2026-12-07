@@ -204,7 +204,6 @@ func launchAndroidServerless(ctx context.Context, nativeDir, privateDir, variant
 	}, nil
 }
 
-
 func serverlessFragmentSummary(variant, fragment string) string {
 	if variant == "OOB" {
 		return "pinned OOB; manual TLS fragment not applicable"

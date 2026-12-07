@@ -88,7 +88,6 @@ func TestDNSPreflightOnlyForLegacyServerless(t *testing.T) {
 	}
 }
 
-
 func TestManualDNSAcrossPinnedVariantsAndFamilies(t *testing.T) {
 	for _, variant := range []string{"A", "B", "OOB"} {
 		for _, family := range []string{"both", "ipv4", "ipv6"} {
@@ -122,7 +121,6 @@ func TestManualDNSAcrossPinnedVariantsAndFamilies(t *testing.T) {
 		}
 	}
 }
-
 
 func TestManualFragmentAcrossServerlessABAndOff(t *testing.T) {
 	for _, variant := range []string{"A", "B", "OOB"} {

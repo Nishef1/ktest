@@ -103,6 +103,14 @@ func TestOfficialXrayValidatesGeneratedAndroidProfile(t *testing.T) {
 		name string
 		raw  []byte
 	}{name: "tun", raw: tun})
+	nativeTun, err := TunConfigForNativeProfile(31338, 1280, "both")
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles = append(profiles, struct {
+		name string
+		raw  []byte
+	}{name: "native-profile-tun", raw: nativeTun})
 	for _, profile := range profiles {
 		path := filepath.Join(dir, profile.name+".json")
 		if err := os.WriteFile(path, profile.raw, 0600); err != nil {
@@ -193,7 +201,6 @@ func TestAndroidTunProfileUsesOnlyLoopbackGoSOCKS(t *testing.T) {
 		}
 	}
 }
-
 
 func TestManualLocalXrayFragmentRange(t *testing.T) {
 	raw, err := ClientConfigWithFragment(31234, "16-32", "2-5")

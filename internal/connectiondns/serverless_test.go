@@ -74,7 +74,6 @@ func TestServerlessPacketDNSUsesNativeSOCKS53(t *testing.T) {
 	}
 }
 
-
 func TestProtectedManualPacketDNSUsesVerifiedSOCKS(t *testing.T) {
 	for _, mode := range []string{"aether", "psiphon", "tor"} {
 		t.Run(mode, func(t *testing.T) {

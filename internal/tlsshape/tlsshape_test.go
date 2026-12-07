@@ -306,7 +306,6 @@ func TestSeparateCarrierFamilyWinners(t *testing.T) {
 	}
 }
 
-
 func TestManualTLSOverridesExistingFlagsAndKeepsProtocolScope(t *testing.T) {
 	o, err := ParseOptions("chrome", "a.example.com,b.example.com", "16-32/2-5")
 	if err != nil {

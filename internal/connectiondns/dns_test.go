@@ -79,7 +79,6 @@ func TestPacketEndpointsIncludePinnedAliDNSWireDoH(t *testing.T) {
 	}
 }
 
-
 func TestManualDNSValidatedForEveryGoModeAndFamilyPolicy(t *testing.T) {
 	for _, mode := range []string{"balanced", "fast", "aether", "psiphon", "tor"} {
 		for _, encryptedOnly := range []bool{false, true} {
