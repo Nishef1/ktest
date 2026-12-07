@@ -47,6 +47,13 @@ var scanState cdnScan
 var scanCancel context.CancelFunc
 var scanStarted time.Time
 
+// Read under scanMu while the caller owns proxyStartMu when admitting work.
+func cdnScanRunning() bool {
+	scanMu.Lock()
+	defer scanMu.Unlock()
+	return scanState.Running
+}
+
 // StartCDNScan preserves the original explicit success-goal API. Goal zero
 // scans the entire budget; budget zero scans until cancellation or exhaustion.
 func StartCDNScan(budget, goal int) error {

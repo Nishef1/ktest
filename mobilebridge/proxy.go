@@ -21,6 +21,7 @@ import (
 // The local Go proxy carries TCP, encrypted packet DNS and foreign-exit UDP.
 // This is not a system VPN and starting listeners is not proof of Internet access.
 type proxySession struct {
+	generation   uint64
 	family       string
 	mode         string
 	upstream     string
@@ -58,6 +59,7 @@ type proxyDiagnostics struct {
 }
 
 type proxyReport struct {
+	Generation        uint64 `json:"generation"`
 	DestinationFamily string `json:"destination_family,omitempty"`
 	Running           bool   `json:"running"`
 	Mode              string `json:"mode,omitempty"`
@@ -136,7 +138,10 @@ func currentReportLocked() proxyReport {
 		return report
 	}
 	report := proxyReport{
-		Running: true, Mode: activeProxy.mode, DestinationFamily: activeProxy.family,
+		Generation:        activeProxy.generation,
+		Running:           true,
+		Mode:              activeProxy.mode,
+		DestinationFamily: activeProxy.family,
 		Phase:        "listening",
 		Socks:        activeProxy.socks.Addr().String(),
 		HTTP:         activeProxy.httpAddress,
@@ -294,13 +299,8 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 	if nativeComparisonActive.Load() {
 		return "", errors.New("finish or cancel the Aether comparison before connecting")
 	}
-	if localStateDir != "" && (mode == "balanced" || mode == "fast") {
-		scanMu.Lock()
-		scanning := scanState.Running
-		scanMu.Unlock()
-		if scanning {
-			return "", errors.New("stop the CDN scan before testing or connecting")
-		}
+	if cdnScanRunning() {
+		return "", errors.New("stop the CDN scan before testing or connecting")
 	}
 	if !testOnly {
 		routeTestMu.Lock()
@@ -315,6 +315,7 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 		proxyMu.Unlock()
 		return "", errors.New("proxy already running; disconnect before switching modes")
 	}
+	proxyGeneration++
 	generation := proxyGeneration
 	budget := 25 * time.Second
 	if native != nil {
@@ -687,7 +688,7 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 		return "", listenerError("HTTP", httpBind, err)
 	}
 	// The session owns the listeners; Android only consumes their addresses.
-	session := &proxySession{family: family, mode: mode, upstream: upstream, exitLocation: location, socks: core.SOCKS, httpAddress: httpAddress, cancel: cancel, core: core, closeDNS: closeDNS, diagnostics: diagnostics, native: managed, carrier: carrier, localCores: localCores, fronter: fronter, xrayError: xrayError, automatic: automatic}
+	session := &proxySession{generation: generation, family: family, mode: mode, upstream: upstream, exitLocation: location, socks: core.SOCKS, httpAddress: httpAddress, cancel: cancel, core: core, closeDNS: closeDNS, diagnostics: diagnostics, native: managed, carrier: carrier, localCores: localCores, fronter: fronter, xrayError: xrayError, automatic: automatic}
 	activeProxy = session
 	session.frontDir = frontDir
 	// Android uses packaged/cached CDN ranges and starts foreign exits only

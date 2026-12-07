@@ -69,7 +69,10 @@ class ProxyService : Service() {
             set(value) { mutableSnapshot.update { it.copy(lastError = value) } }
         var connectionState: String
             get() = mutableSnapshot.value.connectionState
-            private set(value) { mutableSnapshot.update { it.copy(connectionState = value) } }
+            private set(value) { mutableSnapshot.update {
+                it.copy(connectionState = value,
+                    activeSettings = if (value in setOf("connected", "limited")) it.activeSettings else null)
+            } }
         var connectedAt: Long
             get() = mutableSnapshot.value.connectedAt
             set(value) { mutableSnapshot.update { it.copy(connectedAt = value) } }
@@ -125,6 +128,7 @@ class ProxyService : Service() {
     private val exitCheckMutex = Mutex()
     @Volatile private var sessionGeneration = 0L
     private var startup: Job? = null
+    private var teardown: Job? = null
     @Volatile private var wanted = false
     @Volatile private var stopping = false
     @Volatile private var networkWatch: ConnectivityManager.NetworkCallback? = null
@@ -437,7 +441,7 @@ class ProxyService : Service() {
                                 }
                             }
                         }
-                        if (wanted) {
+                        if (wanted && generation == sessionGeneration) {
                             // Warm the upstream before installing a system VPN route.
                             // Do not report Connected until a real HTTPS request
                             // through the local SOCKS proxy has returned an IP.
@@ -462,16 +466,23 @@ class ProxyService : Service() {
                                     }
                                 }
                             }
-                            if (!wanted) error("Connection stopped during VPN startup")
-                            val startedAt = SystemClock.elapsedRealtime()
-                            mutableSnapshot.update {
-                                it.copy(connectedAt = startedAt,
-                                    connectionState = if (it.verifiedExitIP.isNotBlank()) "connected" else "limited")
+                            if (!wanted || generation != sessionGeneration) error("Connection stopped during VPN startup")
+                            val observed = Mobilebridge.proxyStatus()
+                            check(JSONObject(observed).optBoolean("running")) { "Core stopped before session activation" }
+                            withContext(Dispatchers.Main) {
+                                if (!wanted || generation != sessionGeneration || networkInvalidated) return@withContext
+                                // Publish lifecycle and confirmed session inputs atomically.
+                                mutableSnapshot.update {
+                                    it.copy(connectedAt = SystemClock.elapsedRealtime(),
+                                        connectionState = if (it.verifiedExitIP.isNotBlank()) "connected" else "limited",
+                                        activeSettings = ActiveConnectionSettings(
+                                            options, mode, method, vpn, family, observed))
+                                }
+                                getSystemService(NotificationManager::class.java).notify(
+                                    NOTIFICATION_ID,
+                                    notification(title, verifiedExitIP.isNotBlank(), limited = verifiedExitIP.isBlank())
+                                )
                             }
-                            getSystemService(NotificationManager::class.java).notify(
-                                NOTIFICATION_ID,
-                                notification(title, verifiedExitIP.isNotBlank(), limited = verifiedExitIP.isBlank())
-                            )
                         }
                         while (wanted && isActive) {
                             if (!Mobilebridge.proxyRunning()) {
@@ -603,7 +614,7 @@ class ProxyService : Service() {
                 val oldStartup = startup
                 oldStartup?.cancel()
                 Mobilebridge.cancelProxyStart()
-                worker.launch {
+                teardown = worker.launch {
                     // Wait for the canceled session's finally block to finish
                     // before starting another Go session; otherwise stale cleanup
                     // could stop the replacement immediately after it connects.
@@ -671,7 +682,11 @@ class ProxyService : Service() {
                 oldStartup?.cancel()
                 // Invalidate a blocked/slow Go startup immediately.
                 Mobilebridge.cancelProxyStart()
-                worker.launch {
+                val previousTeardown = teardown
+                teardown = worker.launch {
+                    // Stop supersedes recovery; wait for its cleanup before
+                    // another teardown touches the native session.
+                    previousTeardown?.join()
                     // Do not mark the service ready for a new connect until the
                     // canceled startup has completed its own cleanup.
                     oldStartup?.join()
@@ -719,6 +734,7 @@ class ProxyService : Service() {
     override fun onDestroy() {
         clearNetworkWatch()
         val wasWanted = wanted
+        mutableSnapshot.update { it.copy(activeSettings = null) }
         wanted = false
         if (wasWanted && connectionState !in setOf("disconnecting", "recovering", "failed")) {
             connectionState = "failed"

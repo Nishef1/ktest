@@ -296,6 +296,16 @@ private fun KTestApp(appState: KTestActivityState) {
         }
     }
 
+    // Settings gets one local report when opened or a session activates;
+    // no recurring network probe or Settings polling is introduced.
+    LaunchedEffect(tab, proxySnapshot.activeSettings) {
+        if (tab == 2 && proxySnapshot.activeSettings != null) {
+            try { status = withContext(Dispatchers.IO) { JSONObject(Mobilebridge.proxyStatus()) } }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { status = JSONObject() }
+        }
+    }
+
     // Native startup details and counters are display-only telemetry. The Go
     // bridge exposes a pull API for them. Never sample while idle or off-screen.
     if (tab == 0 && (running || serviceTransitioning)) {
@@ -528,6 +538,16 @@ private fun KTestApp(appState: KTestActivityState) {
                                 routePlan.changedProfileAt = routePlan.report?.optJSONObject("profile")?.optString("completed_at").orEmpty()
                             },
                             nativeLibraryDir = context.applicationInfo.nativeLibraryDir,
+                            active = proxySnapshot.activeSettings, coreStatus = status,
+                            serviceState = serviceConnectionState,
+                            onRefreshCore = {
+                                scope.launch {
+                                    try {
+                                        status = withContext(Dispatchers.IO) { JSONObject(Mobilebridge.proxyStatus()) }
+                                    } catch (e: CancellationException) { throw e }
+                                    catch (_: Exception) { status = JSONObject() }
+                                }
+                            },
                             vpn = vpnCapability, vpnServiceState = vpnState,
                             vpnError = vpnSnapshot.lastError,
                             openUrl = openUrl

@@ -82,6 +82,8 @@ private val notices = listOf(
 internal fun SettingsScreen(
     s: SettingsState, scope: CoroutineScope, nativeLibraryDir: String,
     routeTargets: RouteTargetsState, targetsEditable: Boolean, canStart: () -> Boolean, manualTesting: Boolean, onTargetsChanged: () -> Unit,
+    active: ActiveConnectionSettings?, coreStatus: JSONObject, serviceState: String,
+    onRefreshCore: () -> Unit,
     vpn: JSONObject, vpnServiceState: String, vpnError: String?,
     openUrl: (String) -> Unit
 ) {
@@ -132,6 +134,17 @@ internal fun SettingsScreen(
         }
     }
 
+    var category by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    var savedValues by remember(preferences) { mutableStateOf(preferences.all) }
+    val saved = ConnectionOptions.from(savedValues)
+    DisposableEffect(preferences) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, _ ->
+            savedValues = prefs.all
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        savedValues = preferences.all
+        onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     var showPorts by remember { mutableStateOf(false) }
     var savedSocksPort by s::savedSocksPort
     var savedHttpPort by s::savedHttpPort
@@ -141,8 +154,20 @@ internal fun SettingsScreen(
     var portSaved by s::portSaved
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ScreenTitle("Settings", "Connection preferences")
-        Spacer(Modifier.height(4.dp))
+        ScreenTitle("Settings", "Saved preferences and active connection")
+        val categories = listOf("Connection", "Advanced", "Maintenance", "About")
+        for (row in 0..1) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (column in 0..1) {
+                    val index = row * 2 + column
+                    SecondaryButton(categories[index], { category = index }, Modifier.weight(1f),
+                        tint = if (category == index) K.mint else K.text)
+                }
+            }
+        }
+        SectionLabel(categories[category])
+        if (category == 0) {
+        ActiveSettingsPanel(saved, savedValues, active, coreStatus, serviceState, vpnServiceState, onRefreshCore)
 
         Panel {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -170,7 +195,7 @@ internal fun SettingsScreen(
                             "Choose ports from 1024 to 65535."
                         socks == http -> "SOCKS5 and HTTP ports must be different."
                         else -> runCatching {
-                            Mobilebridge.setLocalProxyPorts(socks.toLong(), http.toLong())
+                            // The service applies the validated saved ports before starting the core.
                             preferences.edit().putInt("listener_socks_port", socks)
                                 .putInt("listener_http_port", http).apply()
                             savedSocksPort = socks.toString()
@@ -185,64 +210,6 @@ internal fun SettingsScreen(
                 portError?.let { Note(it, Tone.Warn) }
                 if (portSaved) Note("Saved for the next connection.", Tone.Good)
             }
-        }
-
-        Panel {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AppMark(48.dp)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("KTest Connection", color = K.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Version ${BuildConfig.VERSION_NAME}", color = K.muted, fontSize = 12.sp)
-                }
-            }
-            Note("Updates are checked only when you ask. No background downloads or silent installs.")
-            SecondaryButton(if (s.checkingUpdates) "Checking…" else "Check for updates", {
-                s.checkingUpdates = true
-                scope.launch {
-                    s.update = try { withContext(Dispatchers.IO) { UpdateChecker.check() } }
-                    catch (_: Exception) { UpdateInfo("Cannot reach GitHub releases right now.") }
-                    s.checkingUpdates = false
-                }
-            }, Modifier.fillMaxWidth(), busy = s.checkingUpdates, icon = KIcons.Download)
-            s.update?.let { u ->
-                Note(u.message, if (u.downloadUrl != null) Tone.Good else Tone.Info)
-                u.downloadUrl?.let { url ->
-                    SecondaryButton("Open official download", { openUrl(url) }, Modifier.fillMaxWidth(),
-                        icon = KIcons.OpenInNew, tint = K.mint)
-                }
-            }
-        }
-
-        Panel {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconTile(KIcons.Chip, K.cyan)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Aether core bundle", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Aether · Psiphon · Lyrebird", color = K.muted, fontSize = 12.sp)
-                }
-            }
-            Text("Verifies the three Aether-bundle executables against pinned SHA-256 values. Nothing is downloaded or started.",
-                color = K.muted, fontSize = 12.sp, lineHeight = 17.sp)
-            SecondaryButton(if (s.bundleBusy) "Verifying…" else "Verify Aether bundle", {
-                s.bundleBusy = true; s.bundleError = null; s.bundle = null
-                scope.launch {
-                    try { s.bundle = withContext(Dispatchers.IO) { JSONObject(Mobilebridge.inspectAndroidBundle(nativeLibraryDir)) } }
-                    catch (e: Exception) { s.bundleError = e.message ?: "Verification failed" }
-                    finally { s.bundleBusy = false }
-                }
-            }, Modifier.fillMaxWidth(), busy = s.bundleBusy, icon = KIcons.Shield)
-            s.bundleError?.let { Note(it, Tone.Danger) }
-            s.bundle?.let { b ->
-                Note("Aether, Psiphon and Lyrebird match the pinned manifest.", Tone.Good)
-                KeyValue("Aether release", b.optString("version"), mono = true)
-                KeyValue("ABI", b.optString("abi"), mono = true)
-                for ((label, key) in listOf("Aether" to "aether", "Psiphon" to "psiphon", "Lyrebird" to "lyrebird")) {
-                    KeyValue(label, b.optString(key).substringAfterLast('/'), K.muted, mono = true)
-                }
-            }
-            Note("Xray and ByeDPI have separate runtime SHA-256 checks; the HEV AAR is pinned and verified during APK packaging.")
         }
 
         Panel {
@@ -274,6 +241,13 @@ internal fun SettingsScreen(
             vpnError?.let { Note(it, Tone.Danger) }
             Note("Choose System-wide VPN on Connect before starting a connection. Start and stop the entire connection there.")
         }
+
+        }
+        if (category == 1) {
+        AetherTlsPanel(s.tls, scope, preferences, privateDir, targetsEditable && !manualTesting, canStart)
+
+        RouteTargetsPanel(routeTargets, scope, privateDir, targetsEditable, canStart,
+            s.caReport?.optString("fingerprint").orEmpty(), onTargetsChanged)
 
         Panel {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -406,12 +380,69 @@ internal fun SettingsScreen(
                 "Remove the user CA manually from Android's trusted credentials too.")
         }
 
-        AetherTlsPanel(s.tls, scope, preferences, privateDir, targetsEditable && !manualTesting, canStart)
-
+        }
+        if (category == 2) {
         AetherIdentityBackupPanel(s.identity, scope, privateDir, nativeLibraryDir, targetsEditable && !manualTesting, canStart)
 
-        RouteTargetsPanel(routeTargets, scope, privateDir, targetsEditable, canStart,
-            s.caReport?.optString("fingerprint").orEmpty(), onTargetsChanged)
+        Panel {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(KIcons.Chip, K.cyan)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Aether core bundle", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Aether · Psiphon · Lyrebird", color = K.muted, fontSize = 12.sp)
+                }
+            }
+            Text("Verifies the three Aether-bundle executables against pinned SHA-256 values. Nothing is downloaded or started.",
+                color = K.muted, fontSize = 12.sp, lineHeight = 17.sp)
+            SecondaryButton(if (s.bundleBusy) "Verifying…" else "Verify Aether bundle", {
+                s.bundleBusy = true; s.bundleError = null; s.bundle = null
+                scope.launch {
+                    try { s.bundle = withContext(Dispatchers.IO) { JSONObject(Mobilebridge.inspectAndroidBundle(nativeLibraryDir)) } }
+                    catch (e: Exception) { s.bundleError = e.message ?: "Verification failed" }
+                    finally { s.bundleBusy = false }
+                }
+            }, Modifier.fillMaxWidth(), busy = s.bundleBusy, icon = KIcons.Shield)
+            s.bundleError?.let { Note(it, Tone.Danger) }
+            s.bundle?.let { b ->
+                Note("Aether, Psiphon and Lyrebird match the pinned manifest.", Tone.Good)
+                KeyValue("Aether release", b.optString("version"), mono = true)
+                KeyValue("ABI", b.optString("abi"), mono = true)
+                for ((label, key) in listOf("Aether" to "aether", "Psiphon" to "psiphon", "Lyrebird" to "lyrebird")) {
+                    KeyValue(label, b.optString(key).substringAfterLast('/'), K.muted, mono = true)
+                }
+            }
+            Note("Xray and ByeDPI have separate runtime SHA-256 checks; the HEV AAR is pinned and verified during APK packaging.")
+        }
+
+        }
+        if (category == 3) {
+        Panel {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AppMark(48.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("KTest Connection", color = K.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Version ${BuildConfig.VERSION_NAME}", color = K.muted, fontSize = 12.sp)
+                }
+            }
+            Note("Updates are checked only when you ask. No background downloads or silent installs.")
+            SecondaryButton(if (s.checkingUpdates) "Checking…" else "Check for updates", {
+                s.checkingUpdates = true
+                scope.launch {
+                    s.update = try { withContext(Dispatchers.IO) { UpdateChecker.check() } }
+                    catch (_: Exception) { UpdateInfo("Cannot reach GitHub releases right now.") }
+                    s.checkingUpdates = false
+                }
+            }, Modifier.fillMaxWidth(), busy = s.checkingUpdates, icon = KIcons.Download)
+            s.update?.let { u ->
+                Note(u.message, if (u.downloadUrl != null) Tone.Good else Tone.Info)
+                u.downloadUrl?.let { url ->
+                    SecondaryButton("Open official download", { openUrl(url) }, Modifier.fillMaxWidth(),
+                        icon = KIcons.OpenInNew, tint = K.mint)
+                }
+            }
+        }
 
         Panel {
             SectionLabel("Privacy")
@@ -448,6 +479,79 @@ internal fun SettingsScreen(
         Text("KTest Connection ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE}",
             color = K.faint, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun ActiveSettingsPanel(
+    saved: ConnectionOptions, savedValues: Map<String, *>,
+    active: ActiveConnectionSettings?, status: JSONObject,
+    serviceState: String, vpnState: String, onRefreshCore: () -> Unit
+) {
+    Panel {
+        SectionLabel("Session and saved settings")
+        val savedMode = savedValues["mode"] as? String ?: "balanced"
+        val savedMethod = savedValues["method_$savedMode"] as? String ?: if (savedMode == "serverless") "B" else "auto"
+        val savedCoverage = savedValues["coverage"] as? String ?: "vpn"
+        val savedFamily = savedValues["destination_family"] as? String ?: "both"
+        KeyValue("Saved mode", savedMode)
+        KeyValue("Saved method", savedMethod)
+        KeyValue("Saved coverage", if (savedCoverage == "proxy") "Local proxy" else "System-wide VPN")
+        KeyValue("Saved destination family", savedFamily)
+        Hairline()
+        if (active == null) {
+            Note(if (serviceState in setOf("connecting", "recovering", "verifying", "activating_vpn", "disconnecting"))
+                "Connection is changing. Active settings are not confirmed yet."
+            else "No confirmed active session. Saved settings apply to the next connection.")
+        } else {
+            val initial = JSONObject(active.coreReport)
+            val currentMatches = status.optBoolean("running") &&
+                status.optLong("generation", -1) == initial.optLong("generation", -2)
+            val current = if (currentMatches) status else initial
+            if (!currentMatches) Note("Showing the core report at session activation; awaiting a matching current report.", Tone.Warn)
+            SectionLabel(if (currentMatches) "Last observed active core" else "At session activation")
+            KeyValue("Mode", current.optString("mode", active.mode))
+            KeyValue("Requested method", active.requestedMethod)
+            KeyValue("Core-selected method", current.optString("method").ifBlank { "Not reported" })
+            KeyValue("Effective TLS", current.optString("tls_summary").ifBlank { "Not reported" })
+            KeyValue("Destination family", current.optString("destination_family", active.family))
+            KeyValue("Coverage", if (active.vpn && vpnState == "tun_running_unverified") "VPN adapter running" else if (active.vpn) "VPN not confirmed" else "Local proxy")
+            KeyValue("Active SOCKS5", current.optString("socks").ifBlank { "Not reported" }, mono = true)
+            KeyValue("Active HTTP", current.optString("http").ifBlank { "Not reported" }, mono = true)
+            KeyValue("Core fronting", if (current.optBoolean("fronting")) "Enabled in core" else "Off")
+            current.optString("front_disabled").takeIf { it.isNotBlank() }?.let { Note(it, Tone.Warn) }
+            SecondaryButton("Refresh core report", onRefreshCore, Modifier.fillMaxWidth())
+            Hairline()
+            Note("Session input values below are not proof that every transport uses them. Auto selection can choose a different effective method.")
+        }
+        val session = active?.options
+        fun display(value: String) = value.ifBlank { "Auto / default" }
+        fun yesNo(value: Boolean) = if (value) "On" else "Off"
+        val rows = listOf(
+            Triple("DNS", display(saved.dns), session?.dns?.let(::display)),
+            Triple("Fingerprint", saved.fingerprint, session?.fingerprint),
+            Triple("MASQUE SNI", saved.sni, session?.sni),
+            Triple("Fragmentation", saved.fragmentation, session?.fragmentation),
+            Triple("Psiphon region", display(saved.psiphonRegion), session?.psiphonRegion?.let(::display)),
+            Triple("Native via Aether", yesNo(saved.nativeViaAether), session?.nativeViaAether?.let(::yesNo)),
+            Triple("Aether via Fast", yesNo(saved.aetherViaFast), session?.aetherViaFast?.let(::yesNo)),
+            Triple("Native via Fast", yesNo(saved.nativeViaFast), session?.nativeViaFast?.let(::yesNo)),
+            Triple("SOCKS5 port", saved.socksPort.toString(), session?.socksPort?.toString()),
+            Triple("HTTP port", saved.httpPort.toString(), session?.httpPort?.toString()),
+            Triple("Fronting opt-in", yesNo(saved.fronting), session?.fronting?.let(::yesNo))
+        )
+        if (active != null && (saved != session || savedMode != active.mode ||
+            savedMethod != active.requestedMethod || savedFamily != active.family ||
+            (savedCoverage != "proxy") != active.vpn)) {
+            Note("Saved preferences differ from the session inputs. They will be used on the next manual connection.", Tone.Warn)
+        }
+        rows.forEach { (label, stored, input) ->
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                KeyValue("$label · saved", stored)
+                if (input != null) KeyValue("Session input", input, if (input == stored) K.muted else K.amber)
+            }
+        }
     }
 }
 

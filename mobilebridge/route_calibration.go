@@ -94,6 +94,9 @@ func StartRouteTest(mode, upstream, nativeDir, privateDir string, fronting bool)
 	if routeWorkActive() {
 		return errors.New("disconnect before testing routes")
 	}
+	if cdnScanRunning() {
+		return errors.New("stop the CDN scan before testing routes")
+	}
 	dir, err := realRouteDirectory(privateDir)
 	if err != nil {
 		return err

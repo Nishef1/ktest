@@ -129,10 +129,7 @@ func CompareAetherNative(nativeDir, privateDir string) (string, error) {
 		proxyStartMu.Unlock()
 		return "", errors.New("disconnect before comparing Aether")
 	}
-	scanMu.Lock()
-	scanning := scanState.Running
-	scanMu.Unlock()
-	if scanning {
+	if cdnScanRunning() {
 		proxyStartMu.Unlock()
 		return "", errors.New("stop the CDN scan before comparing")
 	}

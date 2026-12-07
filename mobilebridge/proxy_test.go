@@ -1,9 +1,11 @@
 package mobilebridge
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -135,5 +137,34 @@ func TestServerlessDNSUsesOnlyPinnedLoopbackSOCKS(t *testing.T) {
 	bad := &localCoreSet{upstreams: []smartproxy.Upstream{{Addr: "8.8.8.8:10808"}}}
 	if _, _, err := mobileDNSRoute("serverless", "", bad, ""); err == nil {
 		t.Fatal("Serverless DNS allowed a remote SOCKS endpoint")
+	}
+}
+
+
+// A running CDN scan owns the offline measurement slot for every mode,
+// including native modes which do not have a localStateDir.
+func TestCDNScanBlocksAllConnectionModesAndManualRouteTest(t *testing.T) {
+	StopProxy()
+	defer StopProxy()
+	scanMu.Lock()
+	old := scanState
+	scanState.Running = true
+	scanMu.Unlock()
+	defer func() {
+		scanMu.Lock()
+		scanState = old
+		scanMu.Unlock()
+	}()
+	for _, mode := range []string{"balanced", "fast", "aether", "psiphon", "tor"} {
+		_, err := startProxyConfigured(context.Background(), mode, "", nil, "", "", "", false)
+		if err == nil || !strings.Contains(err.Error(), "CDN scan") {
+			t.Fatalf("%s must be blocked by scan, got %v", mode, err)
+		}
+	}
+	if err := StartRouteTest("balanced", "", "", t.TempDir(), false); err == nil || !strings.Contains(err.Error(), "CDN scan") {
+		t.Fatalf("route test must be blocked by scan, got %v", err)
+	}
+	if ProxyRunning() {
+		t.Fatal("blocked operation published a proxy")
 	}
 }

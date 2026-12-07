@@ -11,7 +11,17 @@ internal data class ProxyServiceSnapshot(
     val verifiedExitCountry: String = "",
     val verifiedExitReport: String = "",
     val exitCheckError: String = "",
-    val exitCheckInProgress: Boolean = false
+    val exitCheckInProgress: Boolean = false,
+    val activeSettings: ActiveConnectionSettings? = null
+)
+
+internal data class ActiveConnectionSettings(
+    val options: ConnectionOptions,
+    val mode: String,
+    val requestedMethod: String,
+    val vpn: Boolean,
+    val family: String,
+    val coreReport: String
 )
 
 internal data class VpnServiceSnapshot(
