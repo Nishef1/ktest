@@ -14,6 +14,7 @@ import (
 
 type routeCheck struct {
 	Verified  int                 `json:"verified"`
+	Reachable int                 `json:"reachable"`
 	Attempted int                 `json:"attempted"`
 	Targets   []quickcheck.Result `json:"targets"`
 	Note      string              `json:"note"`
@@ -69,6 +70,9 @@ func CheckRoute() (string, error) {
 		}
 		if result.Success {
 			check.Verified++
+		}
+		if result.Reachable {
+			check.Reachable++
 		}
 	}
 	b, err := json.Marshal(check)

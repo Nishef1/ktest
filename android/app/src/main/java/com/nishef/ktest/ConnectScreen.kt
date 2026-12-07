@@ -127,7 +127,8 @@ internal fun ConnectScreen(
             if (locked) Text("Disconnect to change the destination family.", color = K.faint, fontSize = 11.sp)
         }
         if (activeMode.id == "serverless") {
-            Note("Serverless bypasses filtering using the ISP's public IP. VPN coverage routes device apps through the local Xray core; it does not create a foreign exit.", Tone.Warn)
+            Note("Serverless uses the ISP's public IP. VPN coverage routes device apps through the local Xray core; it does not create a foreign exit.", Tone.Warn)
+            if (destinationFamily != "both") Note("Single-family mode disables FakeDNS and CDN destination rewrites to enforce numeric destinations. Both preserves the native profile.", Tone.Warn)
         }
         ModeCard(activeMode, !locked, onMode)
         if (activeMode.id in nativeModes) {
@@ -159,6 +160,7 @@ private fun Hero(
             when (state) {
                 LinkState.Active -> when {
                     !coverageHealthy -> "VPN inactive"
+                    mode.id == "serverless" -> "Serverless ready"
                     !exitConfirmed -> "Route ready · IP unverified"
                     else -> "Connected"
                 }
@@ -178,10 +180,11 @@ private fun Hero(
                 // needs no sentence under the timer.
                 val vpnMissing = coverage != "proxy" && !vpnActive
                 if (!exitConfirmed || vpnMissing) {
-                    Text(if (!exitConfirmed)
-                        "The local packet/proxy path is ready, but public HTTPS exit verification has not succeeded. Internet access is not confirmed."
-                    else
-                        "Apps configured for the local proxy can use it, but device-wide VPN is not active. Check Settings for the packet-adapter error.",
+                    Text(when {
+                        vpnMissing -> "Apps configured for the local proxy can use it, but device-wide VPN is not active. Check Settings for the packet-adapter error."
+                        mode.id == "serverless" -> "Native profile running. Check HTTPS endpoints to measure site access; public IP is a separate optional check."
+                        else -> "The local packet/proxy path is ready, but public HTTPS exit verification has not succeeded. Internet access is not confirmed."
+                    },
                         color = K.amber, fontSize = 12.sp, textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 22.dp))
                 }
@@ -215,7 +218,7 @@ private fun Hero(
             // At most three steps: start, verify, activate VPN.
             val steps = buildList {
                 add(if (native) "starting_core" to "Start core" else "preparing" to "Prepare")
-                add("verifying" to "Verify")
+                if (mode.id != "serverless") add("verifying" to "Verify")
                 if (coverage != "proxy") add("activating_vpn" to "Activate VPN")
             }
             if (steps.size > 1) {
@@ -842,7 +845,9 @@ private fun EndpointsPanel(
             if (address.isNotBlank()) EndpointRow(label, address, onCopy)
         }
         if (status.optString("xray_error").isNotBlank()) {
-            Note("Xray unavailable; other routes remain active.", Tone.Warn)
+            Note(if (status.optString("mode") == "serverless")
+                "Serverless Xray failure: ${status.optString("xray_error")}"
+                else "Xray unavailable; other routes may remain active: ${status.optString("xray_error")}", Tone.Warn)
         }
         if (status.optBoolean("fronting")) {
             val accepted = status.optInt("front_accepted")
@@ -854,6 +859,10 @@ private fun EndpointsPanel(
                 if (disabled.isNotBlank() || refused > 0) Tone.Warn else Tone.Info
             )
  
+        }
+        if (status.optString("mode") == "serverless") {
+            KeyValue("DNS policy", status.optString("dns_policy").ifBlank { "Pinned Xray DNS" })
+            Note("Go DNS counters do not cover the native profile's internal DNS queries.")
         }
         if (status.optString("dns_error").isNotBlank()) {
             Note("Last DNS transport failure (${status.optInt("dns_failures")}): ${status.optString("dns_error")}", Tone.Warn)
@@ -879,9 +888,10 @@ private fun EndpointsPanel(
             val ok = routeReport.optInt("verified")
             val attempted = routeReport.optInt("attempted")
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("$ok of $attempted targets reachable", color = if (ok > 0) K.mint else K.amber,
+                Text("$ok of $attempted target checks passed", color = if (ok > 0) K.mint else K.amber,
                     fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             }
+            KeyValue("HTTPS responses", routeReport.optInt("reachable").toString())
             val targets = routeReport.optJSONArray("targets")
             if (targets != null) for (i in 0 until targets.length()) {
                 val t = targets.optJSONObject(i) ?: continue

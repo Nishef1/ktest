@@ -204,3 +204,25 @@ func TestManualLocalXrayFragmentRange(t *testing.T) {
 		t.Fatalf("manual fragmentation missing: %s", raw)
 	}
 }
+
+func TestNativeProfileTunKeepsOriginalDestination(t *testing.T) {
+	for _, family := range []string{"both", "ipv4", "ipv6"} {
+		raw, err := TunConfigForNativeProfile(10808, 1280, family)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var profile struct {
+			Inbounds []struct {
+				Sniffing struct {
+					Enabled bool `json:"enabled"`
+				} `json:"sniffing"`
+			} `json:"inbounds"`
+		}
+		if err := json.Unmarshal(raw, &profile); err != nil {
+			t.Fatal(err)
+		}
+		if len(profile.Inbounds) != 1 || profile.Inbounds[0].Sniffing.Enabled {
+			t.Fatalf("native profile TUN must not replace original destinations: %s", raw)
+		}
+	}
+}

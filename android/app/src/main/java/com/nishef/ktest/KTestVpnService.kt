@@ -138,40 +138,40 @@ class KTestVpnService : VpnService() {
                         // Excluding only this UID prevents accidental recursion
                         // through its TUN; it does NOT bypass unrelated apps.
                         val plan = JSONObject(Mobilebridge.vpnTunPlan())
-                        val builder = Builder()
-                            .setSession("KTest")
-                            .setMtu(plan.getInt("mtu"))
-                            // Inherit meteredness from the real network so apps do not
-                            // treat every Wi-Fi connection as data-limited behind the VPN.
-                            .setMetered(false)
-                            .addDisallowedApplication(packageName)
                         val family = ProxyService.destinationFamily
                         require(family in setOf("ipv4", "both", "ipv6")) { "Invalid destination family" }
-                        if (family != "ipv6") {
-                            builder.addAddress(plan.getString("ipv4_address"), plan.getInt("ipv4_prefix"))
-                                .addRoute(plan.getString("ipv4_route"), 0)
-                                .addDnsServer(plan.getString("ipv4_dns"))
+                        val serverless = intent.getStringExtra(ProxyService.EXTRA_MODE) == "serverless"
+                        fun builderFor(ipv6: Boolean): Builder {
+                            val builder = Builder()
+                                .setSession("KTest")
+                                .setMtu(plan.getInt("mtu"))
+                                .setMetered(false)
+                                .addDisallowedApplication(packageName)
+                            if (family != "ipv6") {
+                                builder.addAddress(plan.getString("ipv4_address"), plan.getInt("ipv4_prefix"))
+                                    .addRoute(plan.getString("ipv4_route"), 0)
+                                    .addDnsServer(plan.getString("ipv4_dns"))
+                            }
+                            if (ipv6) {
+                                builder.addAddress(plan.getString("ipv6_address"), plan.getInt("ipv6_prefix"))
+                                    .addRoute(plan.getString("ipv6_route"), 0)
+                                    .addDnsServer(plan.getString("ipv6_dns"))
+                            }
+                            return builder
                         }
-                        // IPv6 capability belongs to the selected Go SOCKS path,
-                        // not the Wi-Fi/cellular underlay: IPv4-only underlays
-                        // can carry IPv6 through WARP, while native IPv6 does
-                        // not prove the proxy can reach IPv6 destinations.
-                        // Only route IPv6 after this session's pre-VPN HTTPS
-                        // trace through KTest verified an IPv6 public exit.
-                        // Without proof, omit the v6 route (fail closed).
-                        // Single-family mode deliberately does not allowFamily()
-                        // for the omitted family: Android blocks it by default.
-                        // Keep the requested v6 path even if the initial trace
-                        // is unavailable; the core will fail closed, not fall
-                        // back to the underlay or IPv4.
-                        val enableIPv6 = family == "ipv6" || (family == "both" && verifiedProxyIPv6())
-                        if (enableIPv6) {
-                            builder.addAddress(plan.getString("ipv6_address"), plan.getInt("ipv6_prefix"))
-                                .addRoute(plan.getString("ipv6_route"), 0)
-                                .addDnsServer(plan.getString("ipv6_dns"))
+                        var enableIPv6 = shouldInstallIpv6(family, serverless, verifiedProxyIPv6())
+                        val tunDevice = try {
+                            builderFor(enableIPv6).establish()
+                                ?: error("Android did not establish the TUN interface")
+                        } catch (e: Exception) {
+                            // Both can retry once if Android refuses IPv6.
+                            // Explicit IPv6-only never silently downgrades.
+                            if (!serverless || family != "both" || !enableIPv6 ||
+                                e is SecurityException || e is CancellationException) throw e
+                            enableIPv6 = false
+                            builderFor(false).establish()
+                                ?: error("Android did not establish the IPv4 fallback TUN")
                         }
-                        val tunDevice = builder.establish()
-                            ?: error("Android did not establish the TUN interface")
                         // Attaching the packet adapter is time-critical: Android
                         // has already switched routes after Builder.establish().
                         tun = tunDevice

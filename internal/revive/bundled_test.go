@@ -85,3 +85,55 @@ func TestManualServerlessConfigWithXray(t *testing.T) {
 		})
 	}
 }
+
+func TestPinnedServerlessFamiliesAndNativeParser(t *testing.T) {
+	bin := os.Getenv("KTEST_XRAY_BIN")
+	dir := t.TempDir()
+	for _, variant := range []string{"A", "B", "OOB"} {
+		for _, family := range []string{"both", "ipv4", "ipv6"} {
+			for _, manual := range []bool{false, true} {
+				raw, err := SelectPinnedProfileForFamily(variant, DefaultPort, family)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if manual {
+					raw, err = WithManualDNS(raw, "9.9.9.9:53")
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				var cfg struct {
+					DNS struct {
+						QueryStrategy string `json:"queryStrategy"`
+						Servers       []struct {
+							Address string `json:"address"`
+						} `json:"servers"`
+					} `json:"dns"`
+				}
+				if err := json.Unmarshal(raw, &cfg); err != nil {
+					t.Fatal(err)
+				}
+				want := map[string]string{"both": "UseSystem", "ipv4": "UseIPv4", "ipv6": "UseIPv6"}[family]
+				fake := false
+				for _, server := range cfg.DNS.Servers {
+					fake = fake || server.Address == "fakedns"
+				}
+				if cfg.DNS.QueryStrategy != want || fake != (family == "both") {
+					t.Fatalf("%s/%s: DNS family policy or FakeDNS mismatch", variant, family)
+				}
+				if bin == "" {
+					continue
+				}
+				path := filepath.Join(dir, "serverless.json")
+				if err := os.WriteFile(path, raw, 0600); err != nil {
+					t.Fatal(err)
+				}
+				cmd := exec.Command(bin, "run", "-test", "-c", path)
+				cmd.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+filepath.Dir(bin))
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("%s/%s manual=%v: native parser: %v: %s", variant, family, manual, err, out)
+				}
+			}
+		}
+	}
+}

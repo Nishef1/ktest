@@ -81,6 +81,10 @@ func constrainProfileFamily(payload []byte, family string) ([]byte, error) {
 	// Numeric destination enforcement cannot operate on fake DNS addresses.
 	// Keep the original real DNS chain but remove its fake-IP server.
 	if dns, ok := config["dns"].(map[string]any); ok {
+		dns["queryStrategy"] = "UseIPv4"
+		if family == "ipv6" {
+			dns["queryStrategy"] = "UseIPv6"
+		}
 		if servers, ok := dns["servers"].([]any); ok {
 			filtered := make([]any, 0, len(servers))
 			for _, item := range servers {

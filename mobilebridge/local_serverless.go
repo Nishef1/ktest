@@ -80,7 +80,7 @@ func launchAndroidServerless(ctx context.Context, nativeDir, privateDir, variant
 	}
 	assets := filepath.Join(privateDir, "xray-serverless-assets")
 	if err := xraycfg.VerifyAndroidServerlessAssets(assets); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Serverless geo assets: %w", err)
 	}
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -95,7 +95,7 @@ func launchAndroidServerless(ctx context.Context, nativeDir, privateDir, variant
 	}
 	payload, err := revive.SelectPinnedProfileForFamily(variant, port, selectedFamily)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Serverless profile: %w", err)
 	}
 	if custom := currentDNSOverride(); custom != "" {
 		payload, err = revive.WithManualDNS(payload, custom)

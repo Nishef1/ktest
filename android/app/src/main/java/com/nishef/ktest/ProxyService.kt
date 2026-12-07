@@ -185,6 +185,7 @@ class ProxyService : Service() {
     // Do not tear down a dual-stack VPN on one transient trace failure;
     // its already-installed v6 route remains managed and can recover.
     private fun recoverNewIPv6Route(): Boolean {
+        if (activeRequest?.getStringExtra(EXTRA_MODE) == "serverless") return false
         if (destinationFamily != "both" || activeRequest?.getBooleanExtra(EXTRA_VPN, false) != true ||
             KTestVpnService.state != "tun_running_unverified" || KTestVpnService.ipv6RouteInstalled) return false
         val proven = runCatching {
@@ -492,8 +493,12 @@ class ProxyService : Service() {
                             // Warm the upstream before installing a system VPN route.
                             // Do not report Connected until a real HTTPS request
                             // through the local SOCKS proxy has returned an IP.
-                            connectionState = "verifying"
-                            verifyPublicExit(generation)
+                            if (mode != "serverless") {
+                                connectionState = "verifying"
+                                verifyPublicExit(generation)
+                            }
+                            // Serverless uses a local profile. Public-IP checks
+                            // are optional and never delay the TUN.
                             if (!wanted || generation != sessionGeneration || networkInvalidated) {
                                 throw CancellationException("Connection changed during exit verification")
                             }
@@ -513,7 +518,7 @@ class ProxyService : Service() {
                                     }
                                     val token = KTestVpnService.markStarting()
                                     try {
-                                        startVpn(token)
+                                        startVpn(token, mode)
                                     } catch (e: Exception) {
                                         KTestVpnService.cancelPendingStart(e.message ?: "Android VPN start failed")
                                         throw e
@@ -898,7 +903,7 @@ class ProxyService : Service() {
         super.onDestroy()
     }
 
-    private fun startVpn(token: Long) {
+    private fun startVpn(token: Long, mode: String) {
         // Errors must propagate to the active connection, not leave the UI
         // showing a functioning device VPN when only local SOCKS is live.
         val underlyingHandle = getSystemService(ConnectivityManager::class.java).activeNetwork?.networkHandle ?: -1L
@@ -906,6 +911,7 @@ class ProxyService : Service() {
             action = KTestVpnService.ACTION_START
             putExtra(KTestVpnService.EXTRA_UNDERLYING_NETWORK_HANDLE, underlyingHandle)
             putExtra(KTestVpnService.EXTRA_START_TOKEN, token)
+            putExtra(EXTRA_MODE, mode)
         })
     }
 
@@ -951,6 +957,7 @@ class ProxyService : Service() {
             .setContentText(when (label) {
                 "Connected" -> "Public HTTPS exit verified"
                 "Unverified" -> "Local route active; public Internet not confirmed"
+                "Serverless ready" -> "ISP route active; check HTTPS endpoints separately"
                 "VPN inactive" -> "Requested device VPN is not active"
                 "Disconnecting" -> "Releasing network resources"
                 "Recovering" -> "Restoring the connection"
