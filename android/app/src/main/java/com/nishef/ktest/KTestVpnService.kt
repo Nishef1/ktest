@@ -246,7 +246,11 @@ class KTestVpnService : VpnService() {
     }
 
     override fun onRevoke() {
-        requestTunnelStop("revoked", "Android revoked the VPN permission")
+        // Android may call onRevoke off the main thread. Serialize it with
+        // ACTION_START/STOP and the terminal publication on Main.
+        scope.launch(Dispatchers.Main.immediate) {
+            requestTunnelStop("revoked", "Android revoked the VPN permission")
+        }
     }
 
     override fun onDestroy() {
@@ -276,8 +280,16 @@ class KTestVpnService : VpnService() {
         val starting = pending
         starting?.cancel()
         pending = null
-        stopTargetState = finalState
-        stopTargetError = error
+        // A concurrent normal stop must not erase a permission revocation.
+        if (!stopping || finalState == "revoked") {
+            stopTargetState = finalState
+            stopTargetError = error
+        }
+        if (finalState == "revoked") {
+            mutableSnapshot.update {
+                it.copy(state = "stopping", lastError = error, capabilityReport = "", permissionRevoked = true)
+            }
+        }
         if (stopping) return
         stopping = true
         state = "stopping"
@@ -287,8 +299,10 @@ class KTestVpnService : VpnService() {
             starting?.join()
             closeTunnel()
             withContext(Dispatchers.Main) {
-                stopTargetError?.let { lastError = it }
-                state = stopTargetState
+                mutableSnapshot.update {
+                    it.copy(state = stopTargetState, lastError = stopTargetError,
+                        capabilityReport = "", permissionRevoked = stopTargetState == "revoked")
+                }
                 releaseForegroundNotification()
                 stopping = false
                 stopSelf()

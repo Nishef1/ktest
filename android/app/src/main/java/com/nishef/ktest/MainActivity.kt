@@ -170,8 +170,11 @@ private fun KTestApp(appState: KTestActivityState) {
     // A listening Go SOCKS port is not a verified exit. The owning service
     // distinguishes connected and limited after a real HTTPS IP preflight.
     val running = serviceConnectionState in setOf("connected", "limited")
-    val activeMode = modes.firstOrNull { it.id == modeId } ?: modes.first()
-    val effectiveCoverage = coverage
+    // Active service inputs take precedence over editable persisted settings.
+    val activeMode = modes.firstOrNull { it.id == (proxySnapshot.activeSettings?.mode ?: modeId) } ?: modes.first()
+    val effectiveCoverage = proxySnapshot.activeSettings?.let {
+        if (!it.vpn) "proxy" else if (coverage == "both") "both" else "vpn"
+    } ?: coverage
     val manualTesting = routePlan.manualBusy
     val scanBusy = tools.cdnStarting || tools.cdnStatus.optBoolean("running")
     val offline = !settings.connectionTaskBusy && !tools.networkTaskBusy && !scanBusy && !routeTargets.busy && !running && !connecting && !disconnecting && !connectAfterConsent && !routePlan.busy &&
@@ -524,7 +527,7 @@ private fun KTestApp(appState: KTestActivityState) {
                                 }
                             },
                             coverage = effectiveCoverage, vpnActive = vpnState == "tun_running_unverified",
-                            destinationFamily = destinationFamily,
+                            destinationFamily = proxySnapshot.activeSettings?.family ?: destinationFamily,
                             onDestinationFamily = { value ->
                                 if (offline) {
                                     destinationFamily = value

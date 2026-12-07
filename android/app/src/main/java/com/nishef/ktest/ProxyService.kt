@@ -318,7 +318,13 @@ class ProxyService : Service() {
      * Recover a session that was already active but lost its core or packet adapter.
      * Reuse the serialized reconnect path at most twice per user-started session.
      */
+    private fun vpnConsentLost(request: Intent?): Boolean =
+        request?.getBooleanExtra(EXTRA_VPN, false) == true &&
+            (KTestVpnService.snapshot.value.permissionRevoked ||
+                android.net.VpnService.prepare(this) != null)
+
     private fun requestAutomaticRecovery(): Boolean {
+        if (vpnConsentLost(activeRequest)) return false
         if (!wanted || stopping || networkInvalidated || reconnectJob?.isActive == true || pendingReconnect != null) {
             return false
         }
@@ -365,6 +371,13 @@ class ProxyService : Service() {
             ACTION_CONNECT -> {
                 if (wanted || stopping) return START_NOT_STICKY
                 val automaticRecovery = intent.getBooleanExtra(EXTRA_AUTOMATIC_RECOVERY, false)
+                if (automaticRecovery && vpnConsentLost(intent)) {
+                    mutableSnapshot.update { it.copy(connectionState = "failed", activeSettings = null,
+                        lastError = "Android VPN permission was revoked. Reconnect manually to grant permission.") }
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelfResult(startId)
+                    return START_NOT_STICKY
+                }
                 if (!automaticRecovery) automaticRecoveryAttempts = 0
                 val options = if (automaticRecovery) activeOptions ?: ConnectionOptions.read(this)
                     else ConnectionOptions.read(this)
@@ -447,7 +460,9 @@ class ProxyService : Service() {
                             // through the local SOCKS proxy has returned an IP.
                             connectionState = "verifying"
                             verifyPublicExit(generation)
-                            if (!wanted) error("Connection canceled during exit verification")
+                            if (!wanted || generation != sessionGeneration || networkInvalidated) {
+                                throw CancellationException("Connection changed during exit verification")
+                            }
                             // A live local proxy does not prove a device-wide VPN. Wait
                             // until VpnService actually establishes HEV and attaches its
                             // TUN fd; fail instead of claiming whole-device coverage.
@@ -455,8 +470,16 @@ class ProxyService : Service() {
                                 connectionState = "activating_vpn"
                                 // Clear a previous session's failed/revoked state first, or the
                                 // event-driven wait below can observe it before the new start runs.
-                                KTestVpnService.markStarting()
-                                withContext(Dispatchers.Main) { startVpn() }
+                                withContext(Dispatchers.Main) {
+                                    if (!wanted || generation != sessionGeneration || networkInvalidated) {
+                                        throw CancellationException("Connection changed before VPN activation")
+                                    }
+                                    check(android.net.VpnService.prepare(this@ProxyService) == null) {
+                                        "Android VPN permission was revoked. Reconnect manually."
+                                    }
+                                    KTestVpnService.markStarting()
+                                    startVpn()
+                                }
                                 withTimeout(20_000L) {
                                     val result = KTestVpnService.snapshot.first {
                                         it.state in setOf("tun_running_unverified", "failed", "revoked")
@@ -499,6 +522,19 @@ class ProxyService : Service() {
                                 break
                             }
                             val vpnStatus = KTestVpnService.snapshot.value
+                            if (vpn && vpnStatus.permissionRevoked) {
+                                // Permission loss is not a transport failure. Cancel
+                                // a pending network handover rather than retrying it.
+                                withContext(Dispatchers.Main) {
+                                    if (wanted && generation == sessionGeneration) {
+                                        reconnectJob?.cancel()
+                                        pendingReconnect = null
+                                        lastError = vpnStatus.lastError ?: "Android VPN permission was revoked"
+                                        startService(Intent(this@ProxyService, ProxyService::class.java).apply { action = ACTION_STOP })
+                                    }
+                                }
+                                break
+                            }
                             if (vpn && vpnStatus.state != "tun_running_unverified") {
                                 val reason = vpnStatus.lastError
                                     ?: "Android VPN stopped after startup (${vpnStatus.state})"
@@ -639,7 +675,14 @@ class ProxyService : Service() {
                             return@withContext
                         }
                         stopping = false
-                        if (vpnStopped) {
+                        if (vpnStopped && vpnConsentLost(request)) {
+                            mutableSnapshot.update { it.copy(connectionState = "failed", activeSettings = null,
+                                lastError = "Android VPN permission was revoked. Reconnect manually to grant permission.") }
+                            activeRequest = null
+                            activeOptions = null
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            stopSelfResult(startId)
+                        } else if (vpnStopped) {
                             // Keep the foreground service alive until ACTION_CONNECT
                             // refreshes its notification, avoiding background-start
                             // restrictions during an automatic handover.
@@ -750,7 +793,6 @@ class ProxyService : Service() {
         verifiedExitIP = ""
         verifiedExitCountry = ""
         verifiedExitReport = ""
-        exitCheckInProgress = false
         exitCheckError = ""
         stopVpn()
         startup?.cancel()
