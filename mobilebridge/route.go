@@ -27,7 +27,8 @@ func CheckRoute() (string, error) {
 		proxyMu.Unlock()
 		return "", errors.New("local proxy is not running")
 	}
-	addr := activeProxy.socks.Addr().String()
+	session := activeProxy
+	addr := session.socks.Addr().String()
 	var probeTLS *tls.Config
 	fronting := activeProxy.fronter != nil
 	if fronting {
@@ -42,9 +43,19 @@ func CheckRoute() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 31*time.Second)
+	parent := session.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, 31*time.Second)
 	defer cancel()
 	results := quickcheck.RunWithTLS(ctx, port, 30*time.Second, probeTLS)
+	proxyMu.Lock()
+	sameSession := activeProxy == session
+	proxyMu.Unlock()
+	if !sameSession {
+		return "", errors.New("connection changed during route check")
+	}
 	check := routeCheck{
 		Targets: results,
 		Note:    "Only listed HTTPS targets were checked through the SOCKS5 listener. This does not verify a VPN, exit country, or traffic from other apps.",

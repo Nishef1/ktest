@@ -143,13 +143,13 @@ func currentReportLocked() proxyReport {
 		Running:           true,
 		Mode:              activeProxy.mode,
 		DestinationFamily: activeProxy.family,
-		Phase:        "listening",
-		Socks:        activeProxy.socks.Addr().String(),
-		HTTP:         activeProxy.httpAddress,
-		Coverage:     "proxy",
-		Upstream:     activeProxy.upstream,
-		ExitLocation: activeProxy.exitLocation,
-		Detail:       "Local proxy listeners are active. Configure a proxy-capable app; VPN is not enabled.",
+		Phase:             "listening",
+		Socks:             activeProxy.socks.Addr().String(),
+		HTTP:              activeProxy.httpAddress,
+		Coverage:          "proxy",
+		Upstream:          activeProxy.upstream,
+		ExitLocation:      activeProxy.exitLocation,
+		Detail:            "Local proxy listeners are active. Configure a proxy-capable app; VPN is not enabled.",
 	}
 	if activeProxy.mode == "serverless" {
 		report.Detail = "Serverless uses the original ISP IP; Android may route device apps through its local packet VPN. No foreign exit is active."

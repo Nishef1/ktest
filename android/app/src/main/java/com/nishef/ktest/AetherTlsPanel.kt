@@ -63,7 +63,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
     fun save(fp: String, name: String, frag: String): Boolean {
         if (!canStart() || busy) return false
         return try {
-            Mobilebridge.setAetherTLS(fp, name, frag)
+            Mobilebridge.validateAetherTLS(fp, name, frag)
             preferences.edit().putString("aether_fingerprint", fp).putString("masque_sni", name)
                 .putString("aether_fragment", frag).apply()
             state.savedFingerprint = fp
@@ -172,7 +172,11 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             if (showDetails) showDetails = false else {
                 scope.launch {
                     try {
-                        details = withContext(Dispatchers.IO) { Mobilebridge.aetherTLSResults(privateDir) }
+                        details = withContext(Dispatchers.IO) {
+                            if (canMeasure) ProxyService.prepareUnderlyingNetwork(context)
+                            Mobilebridge.aetherTLSResultsForOptions(privateDir, state.savedFingerprint,
+                                state.savedSni, state.savedFragment)
+                        }
                         showDetails = true
                     } catch (e: CancellationException) {
                         throw e

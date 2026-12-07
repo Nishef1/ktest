@@ -144,7 +144,10 @@ private fun KTestApp(appState: KTestActivityState) {
     var checkingRoute by appState::checkingRoute
     var routeReport by appState::routeReport
     var error by appState::error
-    var coverage by rememberSaveable { mutableStateOf(prefs.getString("coverage", "vpn") ?: "vpn") }
+    var coverage by rememberSaveable { mutableStateOf(normalizeCoverage(prefs.getString("coverage", "vpn"))) }
+    LaunchedEffect(Unit) {
+        if (prefs.getString("coverage", "vpn") != coverage) prefs.edit().putString("coverage", coverage).apply()
+    }
     var destinationFamily by rememberSaveable {
         mutableStateOf(prefs.getString("destination_family", "both")
             ?.takeIf { it in setOf("ipv4", "both", "ipv6") } ?: "both")
@@ -234,7 +237,7 @@ private fun KTestApp(appState: KTestActivityState) {
                     action = ProxyService.ACTION_CONNECT
                     putExtra(ProxyService.EXTRA_MODE, activeMode.id)
                     putExtra(ProxyService.EXTRA_TITLE, activeMode.title)
-                    putExtra(ProxyService.EXTRA_UPSTREAM, upstream.trim())
+                    putExtra(ProxyService.EXTRA_UPSTREAM, connectionUpstream(activeMode.id, upstream))
                     putExtra(ProxyService.EXTRA_METHOD, nativeMethod)
                     putExtra(ProxyService.EXTRA_VPN, effectiveCoverage != "proxy")
                     putExtra(ProxyService.EXTRA_COVERAGE, effectiveCoverage)
@@ -444,9 +447,9 @@ private fun KTestApp(appState: KTestActivityState) {
                             activeMode = activeMode, state = linkState, status = status,
                             exitReport = exitReport, exitBusy = exitBusy, exitError = exitError,
                             servicePhase = serviceConnectionState, connectedAt = proxySnapshot.connectedAt,
-                            upstream = upstream,
+                            upstream = proxySnapshot.activeSettings?.requestedUpstream ?: connectionUpstream(activeMode.id, upstream),
                             onUpstream = { if (offline) { upstream = it; prefs.edit().putString("upstream_$modeId", it).apply() } },
-                            nativeMethod = nativeMethod,
+                            nativeMethod = proxySnapshot.activeSettings?.requestedMethod ?: nativeMethod,
                             onNativeMethod = { if (offline) { nativeMethod = it; prefs.edit().putString("method_$modeId", it).apply() } },
                             error = error, onDismissError = { error = null; ProxyService.lastError = null },
                             routePlan = routePlan, connectBlocked = connectBlocked, scanBusy = scanBusy,
@@ -456,15 +459,14 @@ private fun KTestApp(appState: KTestActivityState) {
                                     routePlan.starting = true
                                     routePlan.error = null
                                     val mode = activeMode.id
-                                    val testUpstream = upstream.trim()
+                                    val testUpstream = connectionUpstream(mode, upstream)
                                     scope.launch {
                                         try {
                                             val options = ConnectionOptions.read(appContext)
                                             routePlan.report = withContext(Dispatchers.IO) {
                                                 val fronting = options.checkedFronting(privateDir)
                                                 ProxyService.prepareUnderlyingNetwork(appContext)
-                                                Mobilebridge.setDestinationFamily("both")
-                                                options.applyToBridge()
+                                                options.applyToBridge("both")
                                                 Mobilebridge.startRouteTest(mode, testUpstream,
                                                     appContext.applicationInfo.nativeLibraryDir, privateDir, fronting)
                                                 JSONObject(Mobilebridge.routeTestStatus(privateDir, mode))
@@ -491,7 +493,7 @@ private fun KTestApp(appState: KTestActivityState) {
                                     }
                                 }
                             },
-                            routeReport = routeReport, checkingRoute = checkingRoute,
+                            routeReport = routeReport.takeIf { appState.routeReportSession == proxySnapshot.connectedAt && running }, checkingRoute = checkingRoute,
                             onCheckRoute = {
                                 if (running && !checkingRoute && !routePlan.busy) {
                                     checkingRoute = true

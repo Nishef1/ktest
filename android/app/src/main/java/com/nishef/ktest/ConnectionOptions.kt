@@ -51,22 +51,9 @@ internal data class ConnectionOptions(
 
     /** Used only before starting an offline measurement or connection. Do not
      * silently overwrite saved values or inherit stale native globals on error. */
-    fun applyToBridge() {
-        require(socksPort in 1024..65535 && httpPort in 1024..65535 && socksPort != httpPort) {
-            "Invalid saved local proxy ports. Change them in Settings."
-        }
-        fun setting(label: String, apply: () -> Unit) {
-            try {
-                apply()
-            } catch (e: Exception) {
-                throw IllegalStateException("Invalid saved $label. Check the connection settings: ${e.message.orEmpty()}", e)
-            }
-        }
-        setting("DNS") { Mobilebridge.setDNSOverride(dns) }
-        setting("TLS options") { Mobilebridge.setAetherTLS(fingerprint, sni, fragmentation) }
-        setting("Psiphon country") { Mobilebridge.setPsiphonRegion(psiphonRegion) }
-        Mobilebridge.setNativeViaAether(nativeViaAether)
-        setting("proxy ports") { Mobilebridge.setLocalProxyPorts(socksPort.toLong(), httpPort.toLong()) }
+    fun applyToBridge(family: String) {
+        Mobilebridge.configureConnection(family, dns, fingerprint, sni, fragmentation,
+            psiphonRegion, nativeViaAether, socksPort.toLong(), httpPort.toLong())
     }
 
     fun checkedFronting(privateDir: String): Boolean {

@@ -493,7 +493,7 @@ private fun ActiveSettingsPanel(
         SectionLabel("Session and saved settings")
         val savedMode = savedValues["mode"] as? String ?: "balanced"
         val savedMethod = savedValues["method_$savedMode"] as? String ?: if (savedMode == "serverless") "B" else "auto"
-        val savedCoverage = savedValues["coverage"] as? String ?: "vpn"
+        val savedCoverage = normalizeCoverage(savedValues["coverage"] as? String)
         val savedFamily = savedValues["destination_family"] as? String ?: "both"
         KeyValue("Saved mode", savedMode)
         KeyValue("Saved method", savedMethod)
@@ -518,8 +518,8 @@ private fun ActiveSettingsPanel(
             KeyValue("Destination family", current.optString("destination_family", active.family))
             KeyValue("Session coverage selection", active.requestedCoverage)
             KeyValue("Coverage", if (active.vpn && vpnState == "tun_running_unverified") "VPN adapter running" else if (active.vpn) "VPN not confirmed" else "Local proxy")
-            KeyValue("Active SOCKS5", current.optString("socks").ifBlank { "Not reported" }, mono = true)
-            KeyValue("Active HTTP", current.optString("http").ifBlank { "Not reported" }, mono = true)
+            KeyValue(if (currentMatches) "Active SOCKS5" else "SOCKS5 at activation", current.optString("socks").ifBlank { "Not reported" }, mono = true)
+            KeyValue(if (currentMatches) "Active HTTP" else "HTTP at activation", current.optString("http").ifBlank { "Not reported" }, mono = true)
             KeyValue("Core fronting", if (current.optBoolean("fronting")) "Enabled in core" else "Off")
             current.optString("front_disabled").takeIf { it.isNotBlank() }?.let { Note(it, Tone.Warn) }
             SecondaryButton("Refresh core report", onRefreshCore, Modifier.fillMaxWidth())

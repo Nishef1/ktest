@@ -133,14 +133,14 @@ internal fun ConnectScreen(
         if (activeMode.id in nativeModes) {
             NativeMethodPanel(activeMode.id, nativeMethod, onNativeMethod, !locked)
         }
-        if (activeMode.available && activeMode.id in listOf("balanced", "fast", "aether")) {
+        if (activeMode.available && activeMode.id in listOf("balanced", "aether")) {
             UpstreamPanel(activeMode.id, upstream, onUpstream, !locked)
         }
         if ((activeMode.id == "balanced" || activeMode.id == "fast") && destinationFamily == "both") {
             RoutePlanPanel(routePlan, state == LinkState.Active, state == LinkState.Connecting,
                 canTestRoutes, onTestRoutes, onCancelRouteTest)
         }
-        if (coverage != "vpn") UsagePanel()
+        if (coverage == "proxy") UsagePanel()
     }
 }
 
@@ -379,10 +379,10 @@ private fun CoverageCard(coverage: String, onCoverage: (String) -> Unit, enabled
             }
             if (vpn) Tag("Beta", K.cyan)
         }
-        Segmented(listOf("vpn" to "VPN", "both" to "Both", "proxy" to "Proxy"), coverage, onCoverage, enabled = enabled)
+        Segmented(listOf("vpn" to "VPN", "proxy" to "Proxy"), normalizeCoverage(coverage), onCoverage, enabled = enabled)
         Text(
             when (coverage) {
-                "vpn" -> "Android routes other apps through the selected mode (KTest's own traffic is excluded to prevent loops). VPN permission is requested on first use. Non-DNS UDP uses only an approved relay or tunnel; unsupported flows are blocked, not sent directly."
+                "vpn" -> "Android routes other apps through the selected mode, excluding KTest itself. Local SOCKS5/HTTP listeners remain available. VPN permission is requested on first use. Unsupported UDP flows are blocked, not sent directly."
                 "both" -> "Android routes other apps through the VPN (excluding KTest itself), while SOCKS5/HTTP remain available to apps you explicitly configure."
                 else -> "Only apps you point at the local SOCKS5 or HTTP address use KTest."
             },
@@ -819,7 +819,7 @@ private fun UpstreamPanel(mode: String, upstream: String, onUpstream: (String) -
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     if (mode == "aether") "Leave empty to use the packaged Aether core. Enter an address only to use an existing local SOCKS5 exit instead."
-                    else "Balanced and Fast can send protected traffic through a separately running local SOCKS5 exit.",
+                    else "Balanced can send protected traffic through a separately running local SOCKS5 exit.",
                     color = K.muted, fontSize = 12.sp, lineHeight = 17.sp
                 )
                 KField(upstream, onUpstream, "Local address, e.g. 127.0.0.1:9050", enabled = enabled, mono = true,

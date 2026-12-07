@@ -415,12 +415,11 @@ class ProxyService : Service() {
                     else ConnectionOptions.read(this)
                 activeOptions = options
                 val mode = intent.getStringExtra(EXTRA_MODE) ?: "balanced"
-                val upstream = intent.getStringExtra(EXTRA_UPSTREAM).orEmpty()
+                val upstream = connectionUpstream(mode, intent.getStringExtra(EXTRA_UPSTREAM).orEmpty())
                 val method = intent.getStringExtra(EXTRA_METHOD) ?: "auto"
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: mode.replaceFirstChar { it.uppercase() }
                 val vpn = intent.getBooleanExtra(EXTRA_VPN, false)
-                val requestedCoverage = if (!vpn) "proxy" else
-                    intent.getStringExtra(EXTRA_COVERAGE)?.takeIf { it == "both" } ?: "vpn"
+                val requestedCoverage = if (vpn) "vpn" else "proxy"
                 val family = intent.getStringExtra(EXTRA_DESTINATION_FAMILY) ?: "both"
                 reconnectJob?.cancel()
                 reconnectJob = null
@@ -439,8 +438,8 @@ class ProxyService : Service() {
                             if (wanted) {
                                 // Set network identity before native profile selection and TLS-cache lookup.
                                 prepareUnderlyingNetwork(this@ProxyService)
-                                Mobilebridge.setDestinationFamily(destinationFamily)
-                                options.applyToBridge()
+                                options.applyToBridge(family)
+                                if (!wanted || generation != sessionGeneration) throw CancellationException("Connection canceled before native startup")
                                 if (mode == "serverless") {
                                     // Upstream Serverless has its own DNS/outbound rules.
                                     // VPN consent controls device coverage, not the public exit IP.
@@ -544,7 +543,7 @@ class ProxyService : Service() {
                                     it.copy(connectedAt = SystemClock.elapsedRealtime(),
                                         connectionState = if (it.verifiedExitIP.isNotBlank()) "connected" else "limited",
                                         activeSettings = ActiveConnectionSettings(
-                                            options, mode, method, vpn, family, observed, requestedCoverage))
+                                            options, mode, method, vpn, family, observed, requestedCoverage, upstream))
                                 }
                                 getSystemService(NotificationManager::class.java).notify(
                                     NOTIFICATION_ID,
@@ -746,7 +745,7 @@ class ProxyService : Service() {
                             // restrictions during an automatic handover.
                             request.putExtra(EXTRA_RECOVERY_EPOCH, epoch)
                             try {
-                                startForegroundService(request)
+                                startService(request)
                             } catch (e: Exception) {
                                 stopping = true
                                 mutableSnapshot.update { it.copy(connectionState = "failed", cleanupPending = true,

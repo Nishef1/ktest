@@ -23,7 +23,8 @@ internal data class ActiveConnectionSettings(
     val vpn: Boolean,
     val family: String,
     val coreReport: String,
-    val requestedCoverage: String = if (vpn) "vpn" else "proxy"
+    val requestedCoverage: String = if (vpn) "vpn" else "proxy",
+    val requestedUpstream: String = ""
 )
 
 internal data class VpnServiceSnapshot(
@@ -49,3 +50,11 @@ internal fun canStartNativeSession(proxy: ProxyServiceSnapshot, vpn: VpnServiceS
     !proxy.cleanupPending && !vpn.cleanupPending &&
         proxy.connectionState in setOf("disconnected", "failed") &&
         vpn.state in setOf("disconnected", "failed", "revoked")
+
+
+// VPN mode has always exposed loopback SOCKS/HTTP as well; legacy Both is
+// the same data path. Keep persisted values backwards compatible.
+internal fun normalizeCoverage(value: String?): String = if (value == "proxy") "proxy" else "vpn"
+
+internal fun connectionUpstream(mode: String, value: String): String =
+    if (mode in setOf("balanced", "aether")) value.trim() else ""

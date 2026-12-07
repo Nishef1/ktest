@@ -23,12 +23,24 @@ var (
 	aetherTLSOpts = tlsshape.Options{Fingerprint: tlsshape.Auto, SNI: tlsshape.Auto, Fragment: tlsshape.Auto}
 )
 
-// SetAetherTLS is called by the app before each connection; "" means auto.
-// An invalid value is refused and the previous choice kept.
+// ValidateAetherTLS checks a draft without modifying the active core.
+func ValidateAetherTLS(fingerprint, masqueSNI, fragment string) error {
+	_, err := tlsshape.ParseOptions(fingerprint, masqueSNI, fragment)
+	return err
+}
+
+// SetAetherTLS sets the options for a future offline measurement.
 func SetAetherTLS(fingerprint, masqueSNI, fragment string) error {
 	o, err := tlsshape.ParseOptions(fingerprint, masqueSNI, fragment)
 	if err != nil {
 		return err
+	}
+	if !proxyStartMu.TryLock() {
+		return errors.New("finish startup before changing TLS settings")
+	}
+	defer proxyStartMu.Unlock()
+	if routeWorkActive() || cdnScanRunning() {
+		return errors.New("finish active operations before changing TLS settings")
 	}
 	aetherTLSMu.Lock()
 	aetherTLSOpts = o
@@ -163,7 +175,21 @@ func CalibrateAetherTLS(privateDir string) (string, error) {
 // AetherTLSResults returns only this network's fresh saved results, never
 // launches a core or sends a new probe.
 func AetherTLSResults(privateDir string) string {
-	r, ok := tlsshape.Cached(tlsCalibrationPath(privateDir), tlsNetworkKey(), currentAetherTLS())
+	return aetherTLSResultsForOptions(privateDir, currentAetherTLS())
+}
+
+// AetherTLSResultsForOptions reads saved results for explicit preferences,
+// rather than relying on whichever settings were last applied to the bridge.
+func AetherTLSResultsForOptions(privateDir, fingerprint, sni, fragment string) (string, error) {
+	o, err := tlsshape.ParseOptions(fingerprint, sni, fragment)
+	if err != nil {
+		return "", err
+	}
+	return aetherTLSResultsForOptions(privateDir, o), nil
+}
+
+func aetherTLSResultsForOptions(privateDir string, o tlsshape.Options) string {
+	r, ok := tlsshape.Cached(tlsCalibrationPath(privateDir), tlsNetworkKey(), o)
 	if !ok {
 		return ""
 	}

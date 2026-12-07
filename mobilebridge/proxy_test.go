@@ -140,7 +140,6 @@ func TestServerlessDNSUsesOnlyPinnedLoopbackSOCKS(t *testing.T) {
 	}
 }
 
-
 // A running CDN scan owns the offline measurement slot for every mode,
 // including native modes which do not have a localStateDir.
 func TestCDNScanBlocksAllConnectionModesAndManualRouteTest(t *testing.T) {
@@ -168,7 +167,6 @@ func TestCDNScanBlocksAllConnectionModesAndManualRouteTest(t *testing.T) {
 		t.Fatal("blocked operation published a proxy")
 	}
 }
-
 
 func TestManualTLSCalibrationReservesOfflineOperations(t *testing.T) {
 	StopProxy()
@@ -219,7 +217,6 @@ func TestManualTLSCalibrationRefusesRunningScan(t *testing.T) {
 		t.Fatal("failed calibration acquired reservation")
 	}
 }
-
 
 func TestManualIdentityWorkExcludesOtherOperations(t *testing.T) {
 	StopProxy()

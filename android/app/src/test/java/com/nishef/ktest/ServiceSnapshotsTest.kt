@@ -68,4 +68,10 @@ class ServiceSnapshotsTest {
         assertEquals(0L, proxy.connectedAt)
         assertTrue(canStartNativeSession(proxy, vpn))
     }
+    @Test fun legacyBothAndUnsupportedUpstreamNormalize() {
+        assertEquals("vpn", normalizeCoverage("both"))
+        assertEquals("proxy", normalizeCoverage("proxy"))
+        assertEquals("", connectionUpstream("fast", "127.0.0.1:9050"))
+        assertEquals("127.0.0.1:9050", connectionUpstream("balanced", " 127.0.0.1:9050 "))
+    }
 }
