@@ -13,8 +13,8 @@ import (
 // and still answers SOCKS, yet nothing it dials gets an answer. The VPN then
 // reads "connected" and apps such as Telegram sit at "connecting" forever.
 //
-// The watchdog is traffic-driven so an idle phone is never woken: it acts only
-// when the apps sent data toward the core and nothing came back. It then probes
+// The watchdog samples local counters only; an idle session sends no probe.
+// It acts only when apps sent data toward the core and nothing came back, then probes
 // the core itself and, after repeated failures, ends the session so that the
 // platform's automatic recovery builds a fresh one.
 const (
@@ -54,6 +54,7 @@ func superviseNativeLiveness(ctx context.Context, n *nativeCore, mode string,
 		now := time.Now()
 		lastUp := smartproxy.LastCoreUpstream(n.address)
 		if !lastUp.After(lastHealthyProbeTraffic) {
+			failures, stalledTicks = 0, 0
 			continue // do not repeatedly probe the same unanswered application request
 		}
 		stalled := nativeStalled(lastUp, smartproxy.LastCoreDownstream(n.address),

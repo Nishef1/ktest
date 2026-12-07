@@ -246,7 +246,7 @@ func TestAutomaticExitIdleDoesNotNeedProbe(t *testing.T) {
 		{"answered older request", now.Add(-90 * time.Second), now.Add(-80 * time.Second), false},
 		{"unanswered request", now.Add(-time.Minute), time.Time{}, true},
 	} {
-		if got := automaticExitNeedsProbe(tc.up, tc.down, now); got != tc.want {
+		if got := automaticExitNeedsProbe(tc.up, tc.down, now, time.Time{}); got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}
@@ -276,5 +276,19 @@ func TestAutomaticExitWaitsForDemandOrCancellation(t *testing.T) {
 	a.cancel()
 	if a.waitForDemand() {
 		t.Fatal("canceled exit accepted demand")
+	}
+}
+
+func TestAutomaticExitDoesNotReprobeSatisfiedDemand(t *testing.T) {
+	now := time.Now()
+	up := now.Add(-time.Minute)
+	if !automaticExitNeedsProbe(up, time.Time{}, now, time.Time{}) {
+		t.Fatal("unanswered demand did not request verification")
+	}
+	if automaticExitNeedsProbe(up, time.Time{}, now, up) {
+		t.Fatal("successful verification was repeated without new demand")
+	}
+	if !automaticExitNeedsProbe(up.Add(time.Second), time.Time{}, now, up) {
+		t.Fatal("new unanswered demand did not request verification")
 	}
 }

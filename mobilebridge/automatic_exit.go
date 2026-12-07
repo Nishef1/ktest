@@ -418,6 +418,7 @@ func (a *automaticExit) watch(n *nativeCore) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
 	failures := 0
+	var lastHealthyProbeTraffic time.Time
 	for {
 		select {
 		case <-a.ctx.Done():
@@ -428,8 +429,8 @@ func (a *automaticExit) watch(n *nativeCore) {
 			// No external IP/HTTPS probe for an idle core. Recent successful
 			// traffic is also sufficient evidence; only unanswered demand
 			// needs an extra verification.
-			if !automaticExitNeedsProbe(smartproxy.LastCoreUpstream(n.address),
-				smartproxy.LastCoreDownstream(n.address), time.Now()) {
+			up := smartproxy.LastCoreUpstream(n.address)
+			if !automaticExitNeedsProbe(up, smartproxy.LastCoreDownstream(n.address), time.Now(), lastHealthyProbeTraffic) {
 				failures = 0
 				continue
 			}
@@ -439,6 +440,9 @@ func (a *automaticExit) watch(n *nativeCore) {
 			if err != nil {
 				failures++
 			} else {
+				// A successful check satisfies this demand. Do not send
+				// another public-IP request for the same stale traffic.
+				lastHealthyProbeTraffic = up
 				failures = 0
 			}
 			if failures >= 2 || errors.Is(err, context.Canceled) {
@@ -448,7 +452,8 @@ func (a *automaticExit) watch(n *nativeCore) {
 	}
 }
 
-func automaticExitNeedsProbe(up, down, now time.Time) bool {
-	return !up.IsZero() && now.Sub(up) <= 2*time.Minute &&
+func automaticExitNeedsProbe(up, down, now, lastHealthyProbeTraffic time.Time) bool {
+	return !up.IsZero() && up.After(lastHealthyProbeTraffic) &&
+		now.Sub(up) <= 2*time.Minute &&
 		(down.IsZero() || (down.Before(up) && now.Sub(down) >= time.Minute))
 }

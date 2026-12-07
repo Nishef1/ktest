@@ -35,6 +35,7 @@ type countedReader struct {
 	r     io.Reader
 	n     *atomic.Int64
 	first *atomic.Int64 // UnixNano of the first byte, when tracked
+	firstReady chan struct{} // closed once when the first byte is observed
 	last  *atomic.Int64 // UnixNano of the latest byte, when tracked
 	also  *atomic.Int64 // UnixNano of the latest byte from a loopback core, when tracked
 }
@@ -44,8 +45,8 @@ func (c countedReader) Read(b []byte) (int, error) {
 	if n > 0 {
 		c.n.Add(int64(n))
 		now := time.Now().UnixNano()
-		if c.first != nil {
-			c.first.CompareAndSwap(0, now)
+		if c.first != nil && c.first.CompareAndSwap(0, now) && c.firstReady != nil {
+			close(c.firstReady)
 		}
 		if c.last != nil {
 			c.last.Store(now)
@@ -129,39 +130,60 @@ func pipeWatch(a, b net.Conn, w *stallWatch) relayResult {
 	var downAtStall atomic.Int64
 	stop := make(chan struct{})
 	var watcher sync.WaitGroup
+	var firstReady chan struct{}
 	if w != nil && w.after > 0 && w.onStall != nil {
+		firstReady = make(chan struct{})
 		watcher.Go(func() {
-			tick := time.NewTicker(max(w.after/8, 10*time.Millisecond))
-			defer tick.Stop()
-			for {
+			// At most two deadlines per young flow. Once the server has
+			// spoken, wait for actual client data instead of polling an
+			// idle TLS connection indefinitely.
+			timer := time.NewTimer(w.after)
+			defer timer.Stop()
+			select {
+			case <-stop:
+				return
+			case <-timer.C:
+			}
+			fu := firstUp.Load()
+			if fu == 0 && down.Load() > 0 {
 				select {
 				case <-stop:
 					return
-				case now := <-tick.C:
-					fu := firstUp.Load()
-					var since time.Time
-					switch {
-					case fu == 0 && down.Load() == 0:
-						since = began
-					case fu != 0 && lastDown.Load() < fu:
-						since = time.Unix(0, fu)
-					case fu != 0:
-						return // the client's first flight was answered
-					default:
-						continue // server flight arrived; the client has not spoken yet
-					}
-					if now.Sub(since) >= w.after {
-						downAtStall.Store(down.Load())
-						stalled.Store(true)
-						w.onStall()
-						return
-					}
+				case <-firstReady:
+					fu = firstUp.Load()
 				}
 			}
+			if fu != 0 {
+				if lastDown.Load() >= fu {
+					return
+				}
+				if remaining := time.Until(time.Unix(0, fu).Add(w.after)); remaining > 0 {
+					timer.Reset(remaining)
+					select {
+					case <-stop:
+						return
+					case <-timer.C:
+					}
+				}
+				if lastDown.Load() >= fu {
+					return
+				}
+			} else if down.Load() > 0 {
+				// A server byte racing the deadline is evidence against a stall.
+				return
+			}
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			downAtStall.Store(down.Load())
+			stalled.Store(true)
+			w.onStall()
 		})
 	}
 	go cp(a, countedReader{r: b, n: &down, last: &lastDown, also: coreActivityFor(b)}, true)
-	go cp(b, countedReader{r: a, n: &up, first: &firstUp, also: coreSentFor(b)}, false)
+	go cp(b, countedReader{r: a, n: &up, first: &firstUp, firstReady: firstReady, also: coreSentFor(b)}, false)
 	first := <-done
 	close(stop)
 	// A failed copy is not a graceful TCP half-close. Release the opposite
