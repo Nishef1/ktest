@@ -248,8 +248,9 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	}
 	hintKey := nativeTLSHistoryKey(o)
 	attempts := nativeAutoAttemptProfiles(profiles)
-	attempts = preferNativeTLSHistory(attempts, o.privateDir, hintKey)
+	// A fully matched route outranks a shared outer hint from another mode.
 	attempts = preferSharedOuterProfiles(attempts, o.privateDir, memoryKey)
+	attempts = preferNativeTLSHistory(attempts, o.privateDir, hintKey)
 	var lastErr error
 	o.identityChecks = make(map[string]error)
 	for i := 0; i < len(attempts); i++ {

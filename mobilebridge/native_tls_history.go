@@ -104,8 +104,8 @@ func saveNativeTLSHistory(dir, key string, profile aether.Profile) error {
 // Read the bounded map and migrate the earlier single-entry format safely.
 func readNativeTLSHistory(dir string) map[string]nativeHint {
 	hints := map[string]nativeHint{}
-	raw, err := os.ReadFile(nativeTLSHistoryPath(dir))
-	if err != nil || len(raw) > 32<<10 {
+	raw, err := readBoundedCache(nativeTLSHistoryPath(dir), 32<<10)
+	if err != nil {
 		return hints
 	}
 	if json.Unmarshal(raw, &hints) == nil && hints != nil {

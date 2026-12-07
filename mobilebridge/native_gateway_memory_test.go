@@ -57,3 +57,16 @@ func TestGatewayMemoryRejectsWrongFamilyLegacyRing(t *testing.T) {
 		t.Fatalf("IPv6-only cached peer reused for IPv4: %+v, %v", got, err)
 	}
 }
+
+func TestBoundedNativeCacheRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cache")
+	if err := os.WriteFile(path, []byte("1234"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := readBoundedCache(path, 4); err != nil || string(raw) != "1234" {
+		t.Fatalf("valid cache rejected: %q, %v", raw, err)
+	}
+	if raw, err := readBoundedCache(path, 3); err == nil || raw != nil {
+		t.Fatalf("oversized cache accepted: %q, %v", raw, err)
+	}
+}

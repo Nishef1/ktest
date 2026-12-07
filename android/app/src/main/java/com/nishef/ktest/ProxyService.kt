@@ -231,7 +231,7 @@ class ProxyService : Service() {
                 if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
                     (activeRequest?.getBooleanExtra(EXTRA_VPN, false) == true ||
                         KTestVpnService.state in setOf("starting", "preparing", "tun_running_unverified", "stopping"))) return
-                if (network.networkHandle != expectedHandle &&
+                if ((network.networkHandle != expectedHandle || networkInvalidated) &&
                     capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
                     invalidateBalancedNetwork(network, this)
                 }
@@ -273,6 +273,22 @@ class ProxyService : Service() {
             val deadline = SystemClock.elapsedRealtime() + 20_000L
             while (wanted && isActive && networkWatch === watcher && sessionGeneration == generation &&
                 SystemClock.elapsedRealtime() < deadline) {
+                // onLost can arrive without a replacement callback. Re-read the
+                // actual default only during recovery, never start an active scan.
+                if (pendingUnderlyingNetwork == null) {
+                    val current = manager.activeNetwork
+                    val caps = current?.let { manager.getNetworkCapabilities(it) }
+                    val ownVpn = activeRequest?.getBooleanExtra(EXTRA_VPN, false) == true
+                    if (current != null && caps != null &&
+                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        !(ownVpn && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))) {
+                        synchronized(this@ProxyService) {
+                            if (networkWatch === watcher && sessionGeneration == generation && pendingUnderlyingNetwork == null) {
+                                pendingUnderlyingNetwork = current
+                            }
+                        }
+                    }
+                }
                 val network = pendingUnderlyingNetwork
                 if (network != null) {
                     val caps = manager.getNetworkCapabilities(network)

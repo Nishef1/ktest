@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -53,8 +54,8 @@ func gatewayMemoryFor(o nativeOptions, p aether.Profile) *nativeGatewayMemory {
 	if aether.CheckIdentity(path, identity) != nil {
 		return nil
 	}
-	raw, err := os.ReadFile(path)
-	if err != nil || len(raw) > 64<<10 {
+	raw, err := readBoundedCache(path, 64<<10)
+	if err != nil {
 		return nil
 	}
 	digest := sha256.Sum256(raw)
@@ -108,9 +109,9 @@ func (m *nativeGatewayMemory) sanitize(r gatewayRing) (gatewayRing, bool) {
 }
 
 func (m *nativeGatewayMemory) readVerified() (gatewayRing, bool) {
-	raw, err := os.ReadFile(m.saved)
+	raw, err := readBoundedCache(m.saved, 16<<10)
 	var v verifiedGatewayRing
-	if err != nil || len(raw) > 16<<10 || json.Unmarshal(raw, &v) != nil ||
+	if err != nil || json.Unmarshal(raw, &v) != nil ||
 		v.Key != m.key || time.Since(v.Checked) > 24*time.Hour || time.Until(v.Checked) > time.Minute {
 		return gatewayRing{}, false
 	}
@@ -129,9 +130,9 @@ func (m *nativeGatewayMemory) restore() {
 		}
 		return
 	}
-	raw, err := os.ReadFile(m.live)
+	raw, err := readBoundedCache(m.live, 16<<10)
 	var r gatewayRing
-	if err != nil || len(raw) > 16<<10 || toml.Unmarshal(raw, &r) != nil ||
+	if err != nil || toml.Unmarshal(raw, &r) != nil ||
 		(r.Carrier != "" && r.Carrier != m.carrier) {
 		return
 	}
@@ -142,9 +143,9 @@ func (m *nativeGatewayMemory) restore() {
 }
 
 func (m *nativeGatewayMemory) saveVerified() {
-	raw, err := os.ReadFile(m.live)
+	raw, err := readBoundedCache(m.live, 16<<10)
 	var r gatewayRing
-	if err != nil || len(raw) > 16<<10 || toml.Unmarshal(raw, &r) != nil {
+	if err != nil || toml.Unmarshal(raw, &r) != nil {
 		return
 	}
 	clean, ok := m.sanitize(r)
@@ -157,8 +158,32 @@ func (m *nativeGatewayMemory) saveVerified() {
 	}
 }
 
+// Check the size before allocating; also cap the read if a file changes concurrently.
+func readBoundedCache(path string, limit int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, os.ErrInvalid
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) > limit {
+		return nil, os.ErrInvalid
+	}
+	return raw, nil
+}
+
 func writeGatewayFile(path string, data []byte) error {
-	if old, err := os.ReadFile(path); err == nil && string(old) == string(data) {
+	if old, err := readBoundedCache(path, int64(len(data))); err == nil && string(old) == string(data) {
 		return nil
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".gateway-")

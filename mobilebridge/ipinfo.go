@@ -48,17 +48,21 @@ func PublicIPForFamily(viaConnection bool, family string) (string, error) {
 		return "", errors.New("IP check family must be ipv4, ipv6 or both")
 	}
 	socks := ""
+	parent := context.Background()
 	if viaConnection {
 		proxyMu.Lock()
 		if activeProxy != nil {
 			socks = activeProxy.socks.Addr().String()
+			if activeProxy.ctx != nil {
+				parent = activeProxy.ctx
+			}
 		}
 		proxyMu.Unlock()
 		if socks == "" {
 			return "", errors.New("not connected")
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 12*time.Second)
 	defer cancel()
 	via := "direct"
 	if viaConnection {
@@ -83,6 +87,9 @@ func PublicIPForFamily(viaConnection bool, family string) (string, error) {
 	for range families {
 		r := <-results
 		assignTraceResult(&report, r.family, r.ip, r.country, r.err)
+	}
+	if err := parent.Err(); err != nil {
+		return "", err
 	}
 	if report.IP == "" {
 		return "", fmt.Errorf("%s public IP check failed: IPv4: %s; IPv6: %s",
