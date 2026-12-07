@@ -30,6 +30,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.TimeoutCancellationException
 import mobilebridge.Mobilebridge
 import org.json.JSONObject
@@ -150,19 +151,19 @@ class ProxyService : Service() {
             val report = result.getOrNull()
             val ip = report?.optString("ip").orEmpty()
             if (ip.isNotBlank()) {
-                verifiedExitIP = ip
-                verifiedExitCountry = report?.optString("country").orEmpty()
-                verifiedExitReport = report.toString()
-                exitCheckError = ""
+                mutableSnapshot.update {
+                    it.copy(verifiedExitIP = ip, verifiedExitCountry = report?.optString("country").orEmpty(),
+                        verifiedExitReport = report.toString(), exitCheckError = "")
+                }
                 true
             } else {
                 // A successful check from minutes ago is not current reachability.
                 // Keep the local listener up, but downgrade the displayed proof.
-                verifiedExitIP = ""
-                verifiedExitCountry = ""
-                verifiedExitReport = ""
-                exitCheckError = result.exceptionOrNull()?.message
-                    ?: "Public IP check did not return a verifiable exit"
+                mutableSnapshot.update {
+                    it.copy(verifiedExitIP = "", verifiedExitCountry = "", verifiedExitReport = "",
+                        exitCheckError = result.exceptionOrNull()?.message
+                            ?: "Public IP check did not return a verifiable exit")
+                }
                 false
             }
         } finally {
@@ -364,13 +365,12 @@ class ProxyService : Service() {
                 val options = if (automaticRecovery) activeOptions ?: ConnectionOptions.read(this)
                     else ConnectionOptions.read(this)
                 activeOptions = options
-                connectionState = "connecting"
                 val mode = intent.getStringExtra(EXTRA_MODE) ?: "balanced"
                 val upstream = intent.getStringExtra(EXTRA_UPSTREAM).orEmpty()
                 val method = intent.getStringExtra(EXTRA_METHOD) ?: "auto"
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: mode.replaceFirstChar { it.uppercase() }
                 val vpn = intent.getBooleanExtra(EXTRA_VPN, false)
-                destinationFamily = intent.getStringExtra(EXTRA_DESTINATION_FAMILY) ?: "both"
+                val family = intent.getStringExtra(EXTRA_DESTINATION_FAMILY) ?: "both"
                 reconnectJob?.cancel()
                 reconnectJob = null
                 pendingReconnect = null
@@ -378,14 +378,8 @@ class ProxyService : Service() {
                 networkInvalidated = false
                 activeRequest = Intent(intent)
                 wanted = true
-                lastError = null
-                connectedAt = 0
                 val generation = ++sessionGeneration
-                verifiedExitIP = ""
-                verifiedExitCountry = ""
-                verifiedExitReport = ""
-                exitCheckError = ""
-                exitCheckInProgress = false
+                mutableSnapshot.value = ProxyServiceSnapshot(destinationFamily = family, connectionState = "connecting")
                 startForeground(NOTIFICATION_ID, notification(title))
                 startup = worker.launch {
                     try {
@@ -469,8 +463,11 @@ class ProxyService : Service() {
                                 }
                             }
                             if (!wanted) error("Connection stopped during VPN startup")
-                            connectedAt = SystemClock.elapsedRealtime()
-                            connectionState = if (verifiedExitIP.isNotBlank()) "connected" else "limited"
+                            val startedAt = SystemClock.elapsedRealtime()
+                            mutableSnapshot.update {
+                                it.copy(connectedAt = startedAt,
+                                    connectionState = if (it.verifiedExitIP.isNotBlank()) "connected" else "limited")
+                            }
                             getSystemService(NotificationManager::class.java).notify(
                                 NOTIFICATION_ID,
                                 notification(title, verifiedExitIP.isNotBlank(), limited = verifiedExitIP.isBlank())
@@ -490,9 +487,10 @@ class ProxyService : Service() {
                                 wanted = false
                                 break
                             }
-                            if (vpn && KTestVpnService.state != "tun_running_unverified") {
-                                val reason = KTestVpnService.lastError
-                                    ?: "Android VPN stopped after startup (${KTestVpnService.state})"
+                            val vpnStatus = KTestVpnService.snapshot.value
+                            if (vpn && vpnStatus.state != "tun_running_unverified") {
+                                val reason = vpnStatus.lastError
+                                    ?: "Android VPN stopped after startup (${vpnStatus.state})"
                                 if (networkInvalidated || reconnectJob?.isActive == true || pendingReconnect != null) break
                                 if (requestAutomaticRecovery()) break
                                 lastError = reason
@@ -500,9 +498,14 @@ class ProxyService : Service() {
                                 wanted = false
                                 break
                             }
-                            // No periodic HTTPS IP checks while connected. The native
-                            // watchdog is demand-driven; manual refresh stays available.
-                            delay(5_000)
+                            // Keep the native watchdog, but wake immediately on a VPN
+                            // lifecycle event instead of waiting for its next health tick.
+                            // Neither branch performs periodic HTTPS/IP verification.
+                            if (vpn) {
+                                withTimeoutOrNull(5_000L) {
+                                    KTestVpnService.snapshot.first { it.state != "tun_running_unverified" }
+                                }
+                            } else delay(5_000L)
                         }
                     } catch (e: TimeoutCancellationException) {
                         // withTimeout reports expiry as a cancellation; it is a real failure.
