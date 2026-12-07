@@ -36,22 +36,31 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 		return
 	}
 	ctx, cancel := context.WithCancel(parent)
-	defer cancel()
 	stop := context.AfterFunc(ctx, func() { _ = socket.Close(); _ = control.Close() })
-	defer stop()
-	go func() { _, _ = io.Copy(io.Discard, control); cancel() }()
 	var exit *udpExit
+	var jobs sync.WaitGroup
+	// Close both directions before joining workers, even if cancellation's
+	// AfterFunc has not been scheduled yet.
 	defer func() {
+		cancel()
+		stop()
+		_ = socket.Close()
+		_ = control.Close()
 		if exit != nil {
 			exit.close()
 		}
+		jobs.Wait()
+	}()
+	jobs.Add(1)
+	go func() {
+		defer jobs.Done()
+		_, _ = io.Copy(io.Discard, control)
+		cancel()
 	}()
 	clientPort, _ := strconv.Atoi(port)
 	var client *net.UDPAddr
 	// DNS is concurrent, but its outstanding work and lifetime are bounded.
 	slots := make(chan struct{}, 8)
-	var jobs sync.WaitGroup
-	defer func() { cancel(); jobs.Wait() }()
 	buffer := make([]byte, 65535)
 	for {
 		_ = socket.SetReadDeadline(time.Now().Add(2 * time.Minute))
@@ -126,7 +135,9 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 			// One association event, never one event per user packet.
 			p.emit(ctx, Event{UDP: true, Host: destination, Port: dstPort, Site: siteKey(destination), OK: true, Path: exit.route.Name})
 			current, target := exit, client
+			jobs.Add(1)
 			go func() {
+				defer jobs.Done()
 				buf := make([]byte, 65535)
 				for {
 					n, err := current.socket.Read(buf)
@@ -153,12 +164,16 @@ type udpExit struct {
 	socket  *net.UDPConn
 	route   *upstreamState
 	stop    func() bool
+	done    chan struct{}
 }
 
 func (e *udpExit) close() {
 	e.stop()
 	_ = e.socket.Close()
 	_ = e.control.Close()
+	if e.done != nil {
+		<-e.done
+	}
 }
 
 // udpCarrierAllowed: Aether requires every managed destination to use a
@@ -339,9 +354,13 @@ func dialUDPExit(ctx context.Context, route *upstreamState, timeout time.Duratio
 		return nil, err
 	}
 	_ = control.SetDeadline(time.Time{})
-	e := &udpExit{control: control, socket: socket, route: route}
+	e := &udpExit{control: control, socket: socket, route: route, done: make(chan struct{})}
 	e.stop = context.AfterFunc(ctx, func() { _ = socket.Close(); _ = control.Close() })
-	go func() { _, _ = io.Copy(io.Discard, control); _ = socket.Close() }()
+	go func() {
+		defer close(e.done)
+		_, _ = io.Copy(io.Discard, control)
+		_ = socket.Close()
+	}()
 	good = true
 	return e, nil
 }
