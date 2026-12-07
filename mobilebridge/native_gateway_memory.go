@@ -70,7 +70,7 @@ func gatewayMemoryFor(o nativeOptions, p aether.Profile) *nativeGatewayMemory {
 	}
 	return &nativeGatewayMemory{
 		key: key, live: filepath.Join(o.stateDir, identity+"-lastconn.toml"),
-		saved: filepath.Join(o.stateDir, "verified-gateway-"+transport+"-"+family+"-"+route+".json"),
+		saved:   filepath.Join(o.stateDir, "verified-gateway-"+transport+"-"+family+"-"+route+".json"),
 		carrier: transport, ipv6: p.Has("-6"),
 	}
 }
