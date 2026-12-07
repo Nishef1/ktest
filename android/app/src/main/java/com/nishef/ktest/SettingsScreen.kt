@@ -34,6 +34,13 @@ import org.json.JSONObject
 internal class SettingsState(preferences: android.content.SharedPreferences) {
     val tls = AetherTlsState(preferences)
     val identity = AetherIdentityState()
+    private val initial = ConnectionOptions.from(preferences.all)
+    var savedSocksPort by mutableStateOf(initial.socksPort.toString())
+    var savedHttpPort by mutableStateOf(initial.httpPort.toString())
+    var socksPort by mutableStateOf(savedSocksPort)
+    var httpPort by mutableStateOf(savedHttpPort)
+    var portError by mutableStateOf<String?>(null)
+    var portSaved by mutableStateOf(false)
     val connectionTaskBusy: Boolean get() = tls.busy || identity.busy || caBusy
     var checkingUpdates by mutableStateOf(false)
     var update by mutableStateOf<UpdateInfo?>(null)
@@ -87,7 +94,7 @@ internal fun SettingsScreen(
     val exportCert = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/x-x509-ca-cert")
     ) { uri ->
-        if (uri != null) {
+        if (uri != null && !s.caBusy) {
             s.caBusy = true
             s.caError = null
             s.caMessage = null
@@ -126,12 +133,12 @@ internal fun SettingsScreen(
     }
 
     var showPorts by remember { mutableStateOf(false) }
-    var savedSocksPort by remember { mutableStateOf(preferences.getInt("listener_socks_port", 10808).toString()) }
-    var savedHttpPort by remember { mutableStateOf(preferences.getInt("listener_http_port", 10809).toString()) }
-    var socksPort by remember { mutableStateOf(savedSocksPort) }
-    var httpPort by remember { mutableStateOf(savedHttpPort) }
-    var portError by remember { mutableStateOf<String?>(null) }
-    var portSaved by remember { mutableStateOf(false) }
+    var savedSocksPort by s::savedSocksPort
+    var savedHttpPort by s::savedHttpPort
+    var socksPort by s::socksPort
+    var httpPort by s::httpPort
+    var portError by s::portError
+    var portSaved by s::portSaved
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ScreenTitle("Settings", "Connection preferences")
@@ -312,6 +319,7 @@ internal fun SettingsScreen(
             }
             if (caState == "missing") {
                 SecondaryButton(if (s.caBusy) "Generating…" else "Generate local CA", {
+                    if (!targetsEditable || s.caBusy) return@SecondaryButton
                     s.caBusy = true
                     s.caError = null
                     s.caMessage = null
@@ -329,7 +337,7 @@ internal fun SettingsScreen(
                             s.caBusy = false
                         }
                     }
-                }, Modifier.fillMaxWidth(), busy = s.caBusy, icon = KIcons.Key)
+                }, Modifier.fillMaxWidth(), enabled = targetsEditable, busy = s.caBusy, icon = KIcons.Key)
             }
             if (caState == "ready") {
                 SecondaryButton("Save public certificate (.crt)", {

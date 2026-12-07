@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -63,6 +64,8 @@ internal class ToolsState {
     var cdnFamily by mutableStateOf("ipv4")
     var cdnBudget by mutableFloatStateOf(120f)
     var cdnStarting by mutableStateOf(false)
+    var rangesBusy by mutableStateOf(false)
+    val networkTaskBusy: Boolean get() = diagBusy || dnsBusy || frontBusy || echBusy || rangesBusy
     var cdnError by mutableStateOf<String?>(null)
     var cdnStatus by mutableStateOf(JSONObject())
     var cdnStatusLoaded by mutableStateOf(false)
@@ -104,30 +107,33 @@ private fun CoroutineScope.runTool(
     setBusy(true); setError(null)
     launch {
         try { done(withContext(Dispatchers.IO) { JSONObject(work()) }) }
+        catch (e: CancellationException) { throw e }
         catch (e: Exception) { setError(e.message ?: fallback) }
         finally { setBusy(false) }
     }
 }
 
 @Composable
-internal fun ToolsScreen(s: ToolsState, scope: CoroutineScope, onCopy: (String) -> Unit, scanAllowed: Boolean) {
+internal fun ToolsScreen(s: ToolsState, scope: CoroutineScope, onCopy: (String) -> Unit,
+                         offlineAllowed: Boolean, scanAllowed: Boolean, canStart: () -> Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ScreenTitle("Tools", "On-device diagnostics for your current network.")
         Spacer(Modifier.height(4.dp))
+        if (!offlineAllowed) Note("Finish the current operation or disconnect before starting another network diagnostic.", Tone.Warn)
         ToolCard(s, "diagnose", KIcons.Globe, "Network diagnosis", "DNS, TCP and TLS checked separately") {
-            DiagnoseTool(s, scope)
+            DiagnoseTool(s, scope, offlineAllowed, canStart)
         }
         ToolCard(s, "dns", KIcons.Globe, "DNS resolver test", "Compare DNS servers and verify HTTPS") {
-            DNSResolverTool(s, scope)
+            DNSResolverTool(s, scope, offlineAllowed, canStart)
         }
         ToolCard(s, "cdn", KIcons.Search, "CDN scan", "Find responsive provider edges") {
-            CDNScanTool(s, scope, onCopy, scanAllowed)
+            CDNScanTool(s, scope, onCopy, scanAllowed, canStart)
         }
         ToolCard(s, "front", KIcons.Route, "Fronting test", "Target presets or controlled-origin comparison") {
-            FrontingTool(s, scope)
+            FrontingTool(s, scope, offlineAllowed, canStart)
         }
         ToolCard(s, "ech", KIcons.Lock, "ECH bootstrap", "Fetch a fresh Cloudflare ECH configuration") {
-            EchTool(s, scope)
+            EchTool(s, scope, offlineAllowed, canStart)
         }
         Spacer(Modifier.height(4.dp))
         Note("Results describe your network right now. DoH, DoT, resolver IPs and TLS/SNI can each be blocked independently; one failure does not prove the Internet or a destination is down.")
@@ -165,7 +171,7 @@ private fun ToolCard(
 }
 
 @Composable
-private fun DiagnoseTool(s: ToolsState, scope: CoroutineScope) {
+private fun DiagnoseTool(s: ToolsState, scope: CoroutineScope, allowed: Boolean, canStart: () -> Boolean) {
     Segmented(listOf("tcp" to "Automatic", "tcp4" to "IPv4", "tcp6" to "IPv6"), s.diagNetwork,
         { s.diagNetwork = it }, enabled = !s.diagBusy)
     KField(s.diagTarget, { s.diagTarget = it }, "Destination URL", enabled = !s.diagBusy, keyboardType = KeyboardType.Uri)
@@ -178,10 +184,13 @@ private fun DiagnoseTool(s: ToolsState, scope: CoroutineScope) {
         }, Modifier.weight(1f), busy = s.diagBusy)
     }
     PrimaryButton(if (s.diagBusy) "Testing…" else "Run diagnosis", {
+        if (!canStart()) return@PrimaryButton
+        val target = s.diagTarget.trim()
+        val network = s.diagNetwork
         scope.runTool({ s.diagBusy = it }, { s.diagError = it }, "Diagnostic failed",
-            { Mobilebridge.diagnoseNetwork(s.diagTarget.trim(), s.diagNetwork) }) { s.diagReport = it }
+            { Mobilebridge.diagnoseNetwork(target, network) }) { s.diagReport = it }
         s.diagReport = null
-    }, enabled = s.diagTarget.isNotBlank(), busy = s.diagBusy)
+    }, enabled = allowed && s.diagTarget.isNotBlank(), busy = s.diagBusy)
     s.diagError?.let { Note(it, Tone.Danger) }
     s.diagReport?.let { r ->
         val stages = listOf(
@@ -223,7 +232,7 @@ private fun DiagnoseTool(s: ToolsState, scope: CoroutineScope) {
 }
 
 @Composable
-private fun DNSResolverTool(s: ToolsState, scope: CoroutineScope) {
+private fun DNSResolverTool(s: ToolsState, scope: CoroutineScope, allowed: Boolean, canStart: () -> Boolean) {
     val context = LocalContext.current
     val preferences = remember(context) {
         context.getSharedPreferences("ktest_android", android.content.Context.MODE_PRIVATE)
@@ -246,17 +255,19 @@ private fun DNSResolverTool(s: ToolsState, scope: CoroutineScope) {
         PrimaryButton(
             if (s.dnsBusy) "Testing…" else "Test DNS servers",
             {
+                if (!canStart()) return@PrimaryButton
+                val input = s.dnsInput.trim()
                 s.dnsReport = null
                 s.dnsMessage = null
                 scope.runTool(
                     { s.dnsBusy = it },
                     { s.dnsError = it },
                     "DNS scan failed",
-                    { Mobilebridge.scanDNS(s.dnsInput.trim()) }
+                    { Mobilebridge.scanDNS(input) }
                 ) { s.dnsReport = it }
             },
             Modifier.weight(1f),
-            enabled = s.dnsInput.isNotBlank(),
+            enabled = allowed && s.dnsInput.isNotBlank(),
             busy = s.dnsBusy
         )
         SecondaryButton(
@@ -343,7 +354,7 @@ private fun DNSResolverTool(s: ToolsState, scope: CoroutineScope) {
 }
 
 @Composable
-private fun CDNScanTool(s: ToolsState, scope: CoroutineScope, onCopy: (String) -> Unit, scanAllowed: Boolean) {
+private fun CDNScanTool(s: ToolsState, scope: CoroutineScope, onCopy: (String) -> Unit, scanAllowed: Boolean, canStart: () -> Boolean) {
     val context = LocalContext.current
     val pollError = s.cdnStatusError
     val exportCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
@@ -404,7 +415,7 @@ private fun CDNScanTool(s: ToolsState, scope: CoroutineScope, onCopy: (String) -
     // Complete provider inventories (official lists or RIPEstat ASN data),
     // refreshed automatically while connected; this updates them now.
     var rangesInfo by remember { mutableStateOf<JSONObject?>(null) }
-    var rangesBusy by remember { mutableStateOf(false) }
+    var rangesBusy by s::rangesBusy
     LaunchedEffect(Unit) {
         rangesInfo = withContext(Dispatchers.IO) { runCatching { JSONObject(Mobilebridge.cdnRanges(context.filesDir.canonicalPath)) }.getOrNull() }
     }
@@ -413,6 +424,7 @@ private fun CDNScanTool(s: ToolsState, scope: CoroutineScope, onCopy: (String) -
     }
     if (inventory != null) Note("${inventory.optLong("addresses")} provider addresses in ${inventory.optInt("prefixes")} prefixes · updated ${inventory.optString("updated")}")
     SecondaryButton(if (rangesBusy) "Updating IP ranges…" else "Update IP ranges", {
+        if (!canStart()) return@SecondaryButton
         rangesBusy = true
         scope.launch {
             rangesInfo = withContext(Dispatchers.IO) {
@@ -438,6 +450,7 @@ private fun CDNScanTool(s: ToolsState, scope: CoroutineScope, onCopy: (String) -
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         PrimaryButton(if (busy) "Scanning…" else "Start scan", {
+            if (!canStart()) return@PrimaryButton
             s.cdnStarting = true; s.cdnError = null
             s.cdnExportMessage = null
             val provider = s.cdnProvider
@@ -638,7 +651,7 @@ private fun ToolDetail(label: String, value: String, mono: Boolean = false) {
 }
 
 @Composable
-private fun FrontingTool(s: ToolsState, scope: CoroutineScope) {
+private fun FrontingTool(s: ToolsState, scope: CoroutineScope, allowed: Boolean, canStart: () -> Boolean) {
     val privateDir = LocalContext.current.filesDir.canonicalPath
     val busy = s.frontBusy
     val automatic = s.frontMode == "auto"
@@ -685,6 +698,7 @@ private fun FrontingTool(s: ToolsState, scope: CoroutineScope) {
     }
     PrimaryButton(if (busy) "Testing edges…" else "Compare edges", {
         s.frontReport = null
+        if (!canStart()) return@PrimaryButton
         s.frontRunMode = s.frontMode
         s.frontRunPreset = preset
         s.frontRunUrl = s.frontUrl.trim()
@@ -700,7 +714,7 @@ private fun FrontingTool(s: ToolsState, scope: CoroutineScope) {
             if (automatic) Mobilebridge.testTargetFronting(privateDir, url, edges, rounds)
             else Mobilebridge.testFronts(url, sni, host, edges, rounds, proof)
         }) { s.frontReport = it }
-    }, enabled = s.frontEdges.isNotBlank() && s.frontUrl.isNotBlank() &&
+    }, enabled = allowed && s.frontEdges.isNotBlank() && s.frontUrl.isNotBlank() &&
         (!automatic || preset?.optBoolean("supported") == true), busy = busy)
     s.frontError?.let { Note(it, Tone.Danger) }
     s.frontReport?.let { r ->
@@ -771,13 +785,14 @@ private fun FrontingTool(s: ToolsState, scope: CoroutineScope) {
 }
 
 @Composable
-private fun EchTool(s: ToolsState, scope: CoroutineScope) {
+private fun EchTool(s: ToolsState, scope: CoroutineScope, allowed: Boolean, canStart: () -> Boolean) {
     Text("Checks whether Cloudflare returns a fresh, DNS-independent ECH retry configuration. No tunnel is opened.",
         color = K.muted, fontSize = 13.sp, lineHeight = 18.sp)
     SecondaryButton(if (s.echBusy) "Checking ECH…" else "Test ECH configuration", {
+        if (!canStart()) return@SecondaryButton
         s.echReport = null
         scope.runTool({ s.echBusy = it }, { s.echError = it }, "ECH probe failed", { Mobilebridge.probeEch() }) { s.echReport = it }
-    }, Modifier.fillMaxWidth(), busy = s.echBusy, icon = KIcons.Key)
+    }, Modifier.fillMaxWidth(), enabled = allowed, busy = s.echBusy, icon = KIcons.Key)
     s.echError?.let { Note(it, Tone.Danger) }
     s.echReport?.let { r ->
         KeyValue("Edge", r.optString("edge"), K.mint, mono = true)

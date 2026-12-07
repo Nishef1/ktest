@@ -50,6 +50,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -74,8 +77,16 @@ class MainActivity : ComponentActivity() {
         // over the bar; the app already draws its own gradient behind it.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
-        setContent { KTheme { KTestApp() } }
+        val appState = ViewModelProvider(this)[KTestActivityState::class.java]
+        setContent { KTheme { KTestApp(appState) } }
     }
+}
+
+internal class KTestActivityState(application: android.app.Application) : AndroidViewModel(application) {
+    val tools = ToolsState()
+    val settings = SettingsState(application.getSharedPreferences("ktest_android", Context.MODE_PRIVATE))
+    val routePlan = RoutePlanState()
+    val routeTargets = RouteTargetsState()
 }
 
 private val connectingPhases = setOf("preparing", "starting_core", "verifying_upstream", "verifying", "activating_vpn", "calibrating")
@@ -97,11 +108,11 @@ private fun validNativeMethod(mode: String, saved: String): String {
 }
 
 @Composable
-private fun KTestApp() {
+private fun KTestApp(appState: KTestActivityState) {
     val context = LocalContext.current
     val privateDir = remember(context) { context.filesDir.canonicalPath }
     val prefs = remember { context.getSharedPreferences("ktest_android", Context.MODE_PRIVATE) }
-    val scope = rememberCoroutineScope()
+    val scope = appState.viewModelScope
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val scrolls = listOf(rememberScrollState(), rememberScrollState(), rememberScrollState())
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -128,10 +139,10 @@ private fun KTestApp() {
     }
     var vpnState by remember { mutableStateOf(KTestVpnService.state) }
     var connectAfterConsent by rememberSaveable { mutableStateOf(false) }
-    val tools = remember { ToolsState() }
-    val settings = remember(prefs) { SettingsState(prefs) }
-    val routePlan = remember { RoutePlanState() }
-    val routeTargets = remember { RouteTargetsState() }
+    val tools = appState.tools
+    val settings = appState.settings
+    val routePlan = appState.routePlan
+    val routeTargets = appState.routeTargets
     var serviceConnectionState by remember { mutableStateOf(ProxyService.connectionState) }
     val serviceTransitioning = serviceConnectionState in setOf("connecting", "recovering", "verifying", "activating_vpn", "disconnecting")
     // A listening Go SOCKS port is not a verified exit. The owning service
@@ -141,7 +152,7 @@ private fun KTestApp() {
     val effectiveCoverage = coverage
     val manualTesting = routePlan.manualBusy
     val scanBusy = tools.cdnStarting || tools.cdnStatus.optBoolean("running")
-    val offline = !settings.connectionTaskBusy && !scanBusy && !routeTargets.busy && !running && !connecting && !disconnecting && !connectAfterConsent && !routePlan.busy &&
+    val offline = !settings.connectionTaskBusy && !tools.networkTaskBusy && !scanBusy && !routeTargets.busy && !running && !connecting && !disconnecting && !connectAfterConsent && !routePlan.busy &&
         !serviceTransitioning && serviceConnectionState != "connected" &&
         vpnState != "preparing" && vpnState != "tun_running_unverified"
     val routeStatusReady = routePlan.report != null && routePlan.readError == null
@@ -149,7 +160,15 @@ private fun KTestApp() {
     // Failure to read a diagnostic status must not make Fast unusable.
     // Go independently checks whether an active scan is incompatible with startup.
     val connectBlocked = routePlan.busy ||
-        routeTargets.busy || scanBusy || settings.connectionTaskBusy
+        routeTargets.busy || scanBusy || settings.connectionTaskBusy || tools.networkTaskBusy
+    // Recheck actual state at invocation, not only a potentially stale enabled flag.
+    val canStartOffline: () -> Boolean = {
+        !settings.connectionTaskBusy && !tools.networkTaskBusy && !tools.cdnStarting &&
+            !tools.cdnStatus.optBoolean("running") && !routePlan.busy && !routeTargets.busy &&
+            !connecting && !disconnecting && !connectAfterConsent &&
+            ProxyService.connectionState in setOf("disconnected", "failed") &&
+            KTestVpnService.state in setOf("disconnected", "failed", "revoked")
+    }
     val canTestRoutes = offline && destinationFamily == "both" && routeStatusReady && !routeTargets.busy && !settings.caBusy &&
         !scanBusy && scanStatusReady && activeMode.id in listOf("balanced", "fast")
     val linkState = when {
@@ -166,8 +185,7 @@ private fun KTestApp() {
         ActivityResultContracts.RequestPermission()
     ) { /* Connection continues if notifications are declined. */ }
     val launchConnect: () -> Unit = connect@{
-        if (connectBlocked || settings.connectionTaskBusy || routePlan.busy || routeTargets.busy ||
-            tools.cdnStarting || tools.cdnStatus.optBoolean("running") || connecting || disconnecting) {
+        if (!canStartOffline()) {
             error = "Finish the current network or settings task before connecting."
             return@connect
         }
@@ -369,7 +387,7 @@ private fun KTestApp() {
                             routePlan = routePlan, connectBlocked = connectBlocked, scanBusy = scanBusy,
                             canTestRoutes = canTestRoutes,
                             onTestRoutes = {
-                                if (canTestRoutes) {
+                                if (canTestRoutes && canStartOffline()) {
                                     routePlan.starting = true
                                     routePlan.error = null
                                     val mode = activeMode.id
@@ -469,7 +487,7 @@ private fun KTestApp() {
                                     }
                                     LinkState.Disconnecting -> Unit
                                     LinkState.Idle, LinkState.Unavailable -> {
-                                        if (activeMode.available && !connectBlocked) {
+                                        if (activeMode.available && !connectBlocked && canStartOffline()) {
                                             val consent = if (effectiveCoverage != "proxy") VpnService.prepare(context) else null
                                             if (consent != null) {
                                                 connectAfterConsent = true
@@ -483,7 +501,9 @@ private fun KTestApp() {
                             },
                             onCopy = copy
                         )
-                        1 -> ToolsScreen(tools, scope, copy, scanAllowed = offline && routeStatusReady && !routeTargets.busy)
+                        1 -> ToolsScreen(tools, scope, copy, offlineAllowed = offline,
+                            scanAllowed = offline && routeStatusReady && !routeTargets.busy,
+                            canStart = canStartOffline)
                         else -> SettingsScreen(
                             s = settings, scope = scope,
                             routeTargets = routeTargets, targetsEditable = offline,
