@@ -204,7 +204,7 @@ func (p Profile) Value(flag string) string {
 // profile for measurements and revisit its full scan after the quick pass.
 // Explicit scan/peer choices and nested bootstrap keep their configured policy.
 func QuickScanProfile(p Profile) Profile {
-	switch p.Method() {
+	switch p.Transport() {
 	case "masque-h2", "masque-h3", "wireguard":
 	default:
 		return p
@@ -493,11 +493,16 @@ func AttemptTimeout(p Profile) time.Duration {
 		return 200 * time.Second
 	}
 	startup := 45 * time.Second
-	if p.ChainFlag() != "" {
-		startup += 60 * time.Second // Psiphon or Tor still has to tunnel inside the WARP tunnel
-	}
 	if duration, err := time.ParseDuration(p.Value("--startup-secs") + "s"); err == nil && duration >= 0 && duration <= time.Duration(1<<63-1)-10*time.Minute {
 		startup = duration
+	}
+	// The inner helper's readiness clock begins only once WARP answers.
+	// Aether v2.4.0 allows Psiphon 180 seconds independently of WARP.
+	switch p.ChainFlag() {
+	case "--psiphon":
+		startup += 180 * time.Second
+	case "--tor":
+		startup += 7 * time.Minute
 	}
 	return scanTimeout(p) + startup + 20*time.Second
 }
@@ -505,7 +510,7 @@ func AttemptTimeout(p Profile) time.Duration {
 // These scan deadlines come from v2.3.1 prober.rs / wg_prober.rs, the core
 // pinned by PattNG and KTest. Forced peers skip discovery in that core.
 func scanTimeout(p Profile) time.Duration {
-	wg := p.Method() == "wireguard" || p.Method() == "wiw"
+	wg := p.Transport() == "wireguard" || p.Transport() == "wiw"
 	if p.Has("--peer") || (wg && p.Has("--wg-peer")) {
 		return 0
 	}

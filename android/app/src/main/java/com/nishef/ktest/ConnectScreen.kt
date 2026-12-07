@@ -183,7 +183,8 @@ private fun Hero(
                 if (ProxyService.connectionState == "verifying") "Checking public HTTPS access before VPN activation"
                 else if (ProxyService.connectionState == "activating_vpn") "Activating VPN and attaching packet forwarding"
                 else when (phase) {
-                    "starting_core" -> "Starting ${mode.title}…"
+                    "starting_core" -> status.optString("detail").takeIf { it.isNotBlank() && it != "Preparing connection" }
+                        ?: "Starting ${mode.title}…"
                     "verifying_upstream" -> "Waiting for the tunnel and a working exit"
                     "calibrating" -> "Calibrating routes before connection"
                     else -> "Preparing routes and listeners"
@@ -764,7 +765,7 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
         if (coreLog.isNotBlank()) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(K.bg).padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Core warnings", color = K.muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                Text("Core stages and warnings", color = K.muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 Text(coreLog, color = K.faint, fontSize = 11.sp, lineHeight = 15.sp, fontFamily = K.mono)
             }
         }

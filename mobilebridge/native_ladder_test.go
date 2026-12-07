@@ -2,8 +2,10 @@ package mobilebridge
 
 import (
 	"testing"
+	"time"
 
 	"github.com/Nishef1/ktest/internal/aether"
+	"github.com/Nishef1/ktest/internal/tlsshape"
 )
 
 func TestSetPsiphonRegionValidates(t *testing.T) {
@@ -92,5 +94,72 @@ func TestPsiphonAutoSkipsWARPWhenNoKeysExist(t *testing.T) {
 	tor, err := ladderProfilesForLaunch("tor", "auto", t.TempDir())
 	if err != nil || len(tor) != 1 || !tor[0].Has("--tor-only") {
 		t.Fatalf("Tor used WARP preference: %v %v", tor, err)
+	}
+}
+
+func TestExplicitChainUsesActualTLSSettings(t *testing.T) {
+	profiles, err := ladderProfilesForLaunch("psiphon", "psiphon-warp", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	options, err := tlsshape.ParseOptions("firefox", "cloudflare.com", "3-8/5-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shaped := shapeLadderProfiles(profiles, options, nil)
+	found := false
+	for _, p := range shaped {
+		if p.ChainFlag() != "--psiphon" {
+			t.Fatalf("strict chain escaped to another exit: %v", p.Args)
+		}
+		if p.Transport() == "masque-h2" {
+			found = true
+			if p.Value("--masque-sni") != "cloudflare.com" || !p.Has("--tls-ciphers") || !p.Has("--fragment") {
+				t.Fatalf("chain TLS settings ignored: %v", p.Args)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("missing H2 chain")
+	}
+}
+
+func TestChainPlanKeepsIndependentRoutesAndFullHelperBudget(t *testing.T) {
+	profiles, err := ladderProfilesForLaunch("psiphon", "psiphon-warp", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempts := planLadderAttempts(profiles, "127.0.0.1:1080")
+	if len(attempts) < 4 {
+		t.Fatalf("expected independent chain routes, got %v", attempts)
+	}
+	seen := make(map[string]bool)
+	var firstPass time.Duration
+	for _, attempt := range attempts[:4] {
+		p := attempt.profile
+		key := p.Transport()
+		if attempt.carrier != "" {
+			if key != "masque-h2" {
+				t.Fatalf("UDP forced through TCP carrier: %v", p.Args)
+			}
+			key += "/fast"
+		}
+		seen[key] = true
+		if p.Value("--scan") != "turbo" {
+			t.Fatalf("first pass not bounded by quick scan: %v", p.Args)
+		}
+		budget := ladderAttemptBudget(p)
+		if budget < 180*time.Second+45*time.Second {
+			t.Fatalf("inner Psiphon budget lost: %v", budget)
+		}
+		firstPass += budget
+	}
+	for _, key := range []string{"masque-h2", "masque-h2/fast", "wireguard", "masque-h3"} {
+		if !seen[key] {
+			t.Fatalf("first pass missing %s: %v", key, seen)
+		}
+	}
+	if budget := nativeStartupBudget("psiphon", &nativeOptions{method: "psiphon-warp", stateDir: t.TempDir()}); budget <= firstPass {
+		t.Fatalf("session deadline %v starves first pass %v", budget, firstPass)
 	}
 }

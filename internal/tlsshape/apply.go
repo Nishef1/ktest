@@ -72,6 +72,11 @@ func Apply(profiles []aether.Profile, o Options, r *Result) []aether.Profile {
 		if sni != "" && sni != DefaultSNI && !q.Has("--ech") && !q.Has("--masque-sni") {
 			q.Args = append(q.Args, "--masque-sni", sni)
 		}
+		// An explicit H2 fragmentation choice also applies to profiles that
+		// were originally unfragmented, including the outer WARP of a chain.
+		if strings.HasSuffix(q.Transport(), "-h2") && o.Fragment != Auto && o.Fragment != "off" && !q.Has("--fragment") {
+			q.Args = append(q.Args, "--fragment")
+		}
 		if q.Has("--fragment") && !q.Has("--fragment-size") && !q.Has("--fragment-delay") {
 			fragment := ""
 			switch o.Fragment {
@@ -97,7 +102,7 @@ func Apply(profiles []aether.Profile, o Options, r *Result) []aether.Profile {
 			emit(q)
 			continue
 		}
-		if q.Method() != "masque-h2" || q.Has("--ech") || q.Has("--upstream") {
+		if q.Transport() != "masque-h2" || q.Has("--ech") || q.Has("--upstream") {
 			emit(q)
 			continue
 		}

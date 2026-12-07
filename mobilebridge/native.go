@@ -26,6 +26,9 @@ type nativeOptions struct {
 	privateDir string
 	carrier    string
 	profile    *aether.Profile // automatic discovery preserves exact variants
+	// Only sequential session launchers set this map. Parallel discovery
+	// deliberately keeps its existing identity serialization.
+	identityChecks map[string]error
 }
 
 type nativeCore struct {
@@ -252,6 +255,7 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	attempts := nativeAutoAttemptProfiles(profiles)
 	attempts = preferNativeTLSHistory(attempts, o.privateDir, hintKey)
 	var lastErr error
+	o.identityChecks = make(map[string]error)
 	for _, profile := range attempts {
 		if err := ctx.Err(); err != nil {
 			return nil, observedExit{}, err
@@ -262,15 +266,14 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 			// This measured mask must not be replaced by Fast's carrier.
 			candidate.carrier = ""
 		}
-		// Provisioning belongs to the attempt budget too; a blocked key/API
-		// preflight must not consume the startup allowance for every transport.
-		attempt, cancel := context.WithTimeout(ctx, aether.AttemptTimeout(profile)+15*time.Second)
-		core, err := launchNative(attempt, "aether", candidate)
+		// Provision once per identity in the session. The scan/tunnel clock
+		// starts after registration, not before it.
+		core, err := launchNative(ctx, "aether", candidate)
 		if err != nil {
-			cancel()
 			lastErr = fmt.Errorf("%s: %w", profile.Label, err)
 			continue
 		}
+		attempt, cancel := context.WithTimeout(ctx, aether.AttemptTimeout(profile)+15*time.Second)
 		checked, err := waitNative(attempt, "aether", core)
 		cancel()
 		if err == nil {
@@ -290,9 +293,12 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 }
 
 func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCore, error) {
-	p, err := nativeProfileWithPrivateDir(mode, o.method, o.carrier != "", o.privateDir)
+	var p aether.Profile
+	var err error
 	if o.profile != nil {
-		p, err = *o.profile, nil
+		p = *o.profile
+	} else {
+		p, err = nativeProfileWithPrivateDir(mode, o.method, o.carrier != "", o.privateDir)
 	}
 	if err != nil {
 		return nil, err
@@ -326,8 +332,11 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 	// Identity bootstrap precedes gateway probing, not the user's VPN
 	// permission flow. It is a bounded, best-effort anti-DPI registration
 	// attempt; no helper may silently become the user's final exit method.
-	if err := bootstrapAndroidWARP(ctx, o, paths, p); err != nil {
+	if err := ensureNativeIdentity(ctx, o, paths, p); err != nil {
 		return nil, fmt.Errorf("WARP identity setup: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	if region := aether.WithPsiphonRegion(p, currentPsiphonRegion()); region.Has("--psiphon-region") && !p.Has("--psiphon-region") {
 		if ok, inspectErr := aether.InspectProfiles(ctx, paths.Aether, []aether.Profile{region}); inspectErr == nil && len(ok) > 0 {
@@ -397,8 +406,8 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 	}
 	n := &nativeCore{address: address, method: p.Method(), tlsSummary: tlsshape.ActiveSummary(p), cancel: cancel, done: make(chan struct{}), log: newStageLog()}
 	launched = true
-	n.advanceOnScanFailure = mode == "aether" && o.profile != nil && !p.Has("--peer") &&
-		(p.Method() == "masque-h2" || p.Method() == "masque-h3")
+	n.advanceOnScanFailure = (mode == "aether" || p.ChainFlag() == "--psiphon") && o.profile != nil && !p.Has("--peer") &&
+		(p.Transport() == "masque-h2" || p.Transport() == "masque-h3")
 	go func() {
 		defer close(n.done)
 		defer cleanupDNS()

@@ -17,7 +17,9 @@ func IdentityRequirements(p Profile) []IdentityRequirement {
 	if p.Psiphon() || p.Has("--tor-only") {
 		return nil
 	}
-	method := p.Method()
+	// A chain's public method is psiphon-warp/tor-warp, but the key
+	// belongs to its outer WARP transport (MASQUE or WireGuard).
+	method := p.Transport()
 	required := []IdentityRequirement{{Protocol: "masque", Name: "masque.toml"}}
 	if method == "wireguard" || method == "wiw" {
 		required[0] = IdentityRequirement{Protocol: "wg", Name: "wg.toml"}

@@ -102,6 +102,7 @@ type proxyReport struct {
 type proxyStartup struct {
 	mode   string
 	phase  string
+	detail string
 	cancel context.CancelFunc
 }
 
@@ -112,11 +113,22 @@ var activeProxy *proxySession
 var pendingProxy *proxyStartup
 var proxyFailure string
 
+func setNativeStartupDetail(mode, detail string) {
+	proxyMu.Lock()
+	defer proxyMu.Unlock()
+	if pendingProxy != nil && pendingProxy.mode == mode {
+		pendingProxy.detail = detail
+	}
+}
+
 func currentReportLocked() proxyReport {
 	if activeProxy == nil {
 		report := proxyReport{Running: false, Phase: "stopped", Coverage: "proxy", Detail: "Stopped", Error: proxyFailure}
 		if pendingProxy != nil {
 			report.Phase, report.Mode, report.Detail = pendingProxy.phase, pendingProxy.mode, "Preparing connection"
+			if pendingProxy.detail != "" {
+				report.Detail = pendingProxy.detail
+			}
 		}
 		if proxyFailure != "" {
 			report.Phase, report.Detail = "failed", proxyFailure
@@ -298,10 +310,7 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 	generation := proxyGeneration
 	budget := 25 * time.Second
 	if native != nil {
-		budget = 4 * time.Minute
-		if mode == "tor" {
-			budget = 7 * time.Minute
-		}
+		budget = nativeStartupBudget(mode, native)
 	}
 	startContext, startCancel := context.WithTimeout(parent, budget)
 	if testOnly {

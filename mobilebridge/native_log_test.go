@@ -19,3 +19,14 @@ func TestStageLogKeepsRedactedWarningsOnly(t *testing.T) {
 		t.Fatalf("unexpected stage log:\n%s", got)
 	}
 }
+
+func TestStageLogKeepsSafeChainMilestones(t *testing.T) {
+	l := &stageLog{}
+	l.Write([]byte("[2026-10-19T09:20:29.000Z INFO  aether] [*] psiphon is waiting for the tunnel on 127.0.0.1:1080\n"))
+	l.Write([]byte("[2026-10-19T09:20:30.000Z INFO  aether] [*] starting psiphon through the tunnel at 127.0.0.1:1080\n"))
+	l.Write([]byte("[2026-10-19T09:20:31.000Z INFO  aether] [+] psiphon is ready; 127.0.0.1:1081 leaves through psiphon\n"))
+	got := strings.Join(l.lines, "\n")
+	if len(l.lines) != 3 || !strings.Contains(got, "WARP answered") || strings.Contains(got, "127.0.0.1") {
+		t.Fatalf("unexpected redacted progress: %s", got)
+	}
+}

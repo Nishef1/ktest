@@ -1,0 +1,21 @@
+name: Psiphon core provenance and candidate (no release)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/psiphon-core-audit.yml"
+      - "android/scripts/audit-psiphon-core.py"
+      - "internal/aether/android-cores.json"
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: python3 android/scripts/audit-psiphon-core.py --candidate

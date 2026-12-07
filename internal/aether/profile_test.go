@@ -300,3 +300,27 @@ func TestAetherDesktopAndAndroidUseSameCoreGeneration(t *testing.T) {
 		t.Fatalf("desktop %s and Android %s differ", desktop.Version, android.Version)
 	}
 }
+
+func TestChainIdentityAndScanUseOuterTransport(t *testing.T) {
+	for _, tc := range []struct {
+		args     []string
+		protocol string
+		scan     time.Duration
+	}{
+		{[]string{"--masque", "--h2", "--psiphon"}, "masque", 120 * time.Second},
+		{[]string{"--wg", "--psiphon"}, "wg", 80 * time.Second},
+		{[]string{"--masque", "--h3", "--psiphon"}, "masque", 120 * time.Second},
+	} {
+		p := Profile{Args: tc.args}
+		req := IdentityRequirements(p)
+		if len(req) != 1 || req[0].Protocol != tc.protocol {
+			t.Fatalf("chain outer identity = %v for %v", req, tc.args)
+		}
+		if got := scanTimeout(p); got != tc.scan {
+			t.Fatalf("chain scan = %v, want %v for %v", got, tc.scan, tc.args)
+		}
+		if got := AttemptTimeout(p); got < tc.scan+245*time.Second {
+			t.Fatalf("chain deadline excludes Psiphon's readiness clock: %v", got)
+		}
+	}
+}

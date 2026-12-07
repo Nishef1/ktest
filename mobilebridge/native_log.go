@@ -65,7 +65,28 @@ func (l *stageLog) add(raw string) {
 		l.scanFailed = true
 	}
 	m := logPrefix.FindStringSubmatch(raw)
-	if m == nil || (m[1] != "WARN" && m[1] != "ERROR") {
+	if m == nil {
+		return
+	}
+	// Whitelist only constant progress messages. Never retain arbitrary INFO
+	// output, which can include device identifiers and raw configuration.
+	if m[1] == "INFO" {
+		message := raw[len(m[0]):]
+		for _, stage := range []struct{ marker, label string }{
+			{"psiphon is waiting for the tunnel", "Psiphon: waiting for WARP"},
+			{"starting psiphon through the tunnel", "Psiphon: WARP answered, starting inner core"},
+			{"starting psiphon from", "Psiphon: starting packaged executable"},
+			{"psiphon reached a server", "Psiphon: server reached"},
+			{"psiphon is ready;", "Psiphon: inner listener ready; verifying exit"},
+		} {
+			if strings.Contains(message, stage.marker) {
+				l.appendLine(stage.label)
+				return
+			}
+		}
+		return
+	}
+	if m[1] != "WARN" && m[1] != "ERROR" {
 		return
 	}
 	line := strings.TrimSpace(raw[len(m[0]):])
@@ -77,6 +98,11 @@ func (l *stageLog) add(raw string) {
 	if len(line) > 220 {
 		line = line[:220] + "…"
 	}
+	l.appendLine(line)
+}
+
+// appendLine requires l.mu, held by Write.
+func (l *stageLog) appendLine(line string) {
 	if line == "" || (len(l.lines) > 0 && l.lines[len(l.lines)-1] == line) {
 		return
 	}
@@ -107,7 +133,7 @@ func (l *stageLog) last() string {
 	return l.lines[len(l.lines)-1]
 }
 
-// NativeLog returns the redacted recent warnings of the last native core
+// NativeLog returns redacted warnings and allowlisted milestones of the last native core
 // (Aether, Psiphon or Tor), newest last, one per line.
 func NativeLog() string {
 	nativeLogMu.Lock()

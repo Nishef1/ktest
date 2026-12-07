@@ -74,7 +74,7 @@ func betterTrial(a, b Trial) bool {
 // measuredProfile constructs the exact combination for a compatible direct H2
 // profile. The session owner supplies the exit-node if the measured mask won.
 func measuredProfile(p aether.Profile, t Trial) (aether.Profile, bool) {
-	if p.Method() != "masque-h2" || !overMasque(p) || p.Has("--ech") ||
+	if p.Transport() != "masque-h2" || !overMasque(p) || p.Has("--ech") ||
 		p.Has("--upstream") || p.Has("--tls-ciphers") || p.Has("--disable-grease") {
 		return aether.Profile{}, false
 	}
