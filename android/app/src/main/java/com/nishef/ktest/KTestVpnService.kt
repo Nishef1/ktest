@@ -259,7 +259,8 @@ class KTestVpnService : VpnService() {
     /** Stop packet forwarding off the main thread; native process teardown can block. */
     private fun requestTunnelStop(finalState: String, error: String?) {
         startGeneration++
-        pending?.cancel()
+        val starting = pending
+        starting?.cancel()
         pending = null
         stopTargetState = finalState
         stopTargetError = error
@@ -267,6 +268,9 @@ class KTestVpnService : VpnService() {
         stopping = true
         state = "stopping"
         stopJob = scope.launch {
+            // JNI attach or Builder.establish may finish after cancellation.
+            // Wait for the startup owner before closing its fd and publishing stopped.
+            starting?.join()
             closeTunnel()
             withContext(Dispatchers.Main) {
                 stopTargetError?.let { lastError = it }

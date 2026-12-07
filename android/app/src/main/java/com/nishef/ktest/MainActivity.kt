@@ -481,19 +481,24 @@ private fun KTestApp(appState: KTestActivityState) {
                                 error = null
                                 when (linkState) {
                                     LinkState.Active, LinkState.Connecting -> {
-                                        // Animate immediately; service teardown runs asynchronously.
-                                        disconnecting = true
-                                        disconnectRequestedAt = android.os.SystemClock.elapsedRealtime()
-                                        connecting = false
-                                        connectRequestedAt = 0L
-                                        try {
-                                            context.startService(Intent(context, ProxyService::class.java).apply {
-                                                action = ProxyService.ACTION_STOP
-                                            })
-                                        } catch (e: Exception) {
-                                            disconnecting = false
-                                            disconnectRequestedAt = 0L
-                                            error = e.message ?: "Unable to stop the connection"
+                                        if (connectAfterConsent) {
+                                            // Ignore a late permission grant after canceling the request.
+                                            connectAfterConsent = false
+                                        } else {
+                                            // Animate immediately; service teardown runs asynchronously.
+                                            disconnecting = true
+                                            disconnectRequestedAt = android.os.SystemClock.elapsedRealtime()
+                                            connecting = false
+                                            connectRequestedAt = 0L
+                                            try {
+                                                context.startService(Intent(context, ProxyService::class.java).apply {
+                                                    action = ProxyService.ACTION_STOP
+                                                })
+                                            } catch (e: Exception) {
+                                                disconnecting = false
+                                                disconnectRequestedAt = 0L
+                                                error = e.message ?: "Unable to stop the connection"
+                                            }
                                         }
                                     }
                                     LinkState.Disconnecting -> Unit

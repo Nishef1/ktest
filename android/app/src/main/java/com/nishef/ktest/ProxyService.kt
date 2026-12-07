@@ -139,14 +139,14 @@ class ProxyService : Service() {
     // A listening local proxy and an active TUN are not public Internet proof.
     // The HTTPS trace is requested through KTest's own SOCKS policy. A filtered
     // trace endpoint gives a limited status without blocking local traffic.
-    private suspend fun verifyPublicExit(generation: Long): Boolean = exitCheckMutex.withLock {
-        if (!wanted || generation != sessionGeneration) return@withLock false
+    private suspend fun verifyPublicExit(generation: Long, manual: Boolean = false): Boolean = exitCheckMutex.withLock {
+        if (!wanted || generation != sessionGeneration || networkInvalidated) return@withLock false
         exitCheckInProgress = true
         try {
             // Explicitly measure both destination families through the live
             // SOCKS policy. A successful IPv4 trace cannot certify IPv6.
             val result = runCatching { JSONObject(Mobilebridge.publicIPForFamily(true, destinationFamily)) }
-            if (!wanted || generation != sessionGeneration) return@withLock false
+            if (!wanted || generation != sessionGeneration || networkInvalidated) return@withLock false
             val report = result.getOrNull()
             val ip = report?.optString("ip").orEmpty()
             if (ip.isNotBlank()) {
@@ -166,7 +166,7 @@ class ProxyService : Service() {
                 false
             }
         } finally {
-            exitCheckInProgress = false
+            if (!manual && generation == sessionGeneration) exitCheckInProgress = false
         }
     }
 
@@ -556,15 +556,23 @@ class ProxyService : Service() {
                 if (wanted && connectionState in setOf("connected", "limited") && !exitCheckInProgress) {
                     val generation = sessionGeneration
                     val title = activeRequest?.getStringExtra(EXTRA_TITLE) ?: "KTest"
+                    // Reserve before dispatch: rapid taps must not queue duplicate HTTPS probes.
+                    exitCheckInProgress = true
                     worker.launch {
-                        val verified = verifyPublicExit(generation)
-                        if (wanted && generation == sessionGeneration) {
-                            if (recoverNewIPv6Route()) return@launch
-                            connectionState = if (verified) "connected" else "limited"
-                            getSystemService(NotificationManager::class.java).notify(
-                                NOTIFICATION_ID,
-                                notification(title, verified, limited = !verified)
-                            )
+                        try {
+                            val verified = verifyPublicExit(generation, manual = true)
+                            withContext(Dispatchers.Main) {
+                                if (!wanted || generation != sessionGeneration || networkInvalidated ||
+                                    connectionState !in setOf("connected", "limited")) return@withContext
+                                if (recoverNewIPv6Route()) return@withContext
+                                connectionState = if (verified) "connected" else "limited"
+                                getSystemService(NotificationManager::class.java).notify(
+                                    NOTIFICATION_ID,
+                                    notification(title, verified, limited = !verified)
+                                )
+                            }
+                        } finally {
+                            if (generation == sessionGeneration) exitCheckInProgress = false
                         }
                     }
                 }
@@ -581,6 +589,7 @@ class ProxyService : Service() {
                 wanted = false
                 connectedAt = 0
                 sessionGeneration++
+                exitCheckInProgress = false
                 verifiedExitIP = ""
                 verifiedExitCountry = ""
                 verifiedExitReport = ""
@@ -648,6 +657,7 @@ class ProxyService : Service() {
                 wanted = false
                 connectedAt = 0
                 sessionGeneration++
+                exitCheckInProgress = false
                 verifiedExitIP = ""
                 verifiedExitCountry = ""
                 verifiedExitReport = ""
@@ -717,6 +727,7 @@ class ProxyService : Service() {
         activeOptions = null
         connectedAt = 0
         sessionGeneration++
+        exitCheckInProgress = false
         verifiedExitIP = ""
         verifiedExitCountry = ""
         verifiedExitReport = ""

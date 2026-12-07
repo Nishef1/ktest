@@ -442,13 +442,22 @@ private fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRefr
     LaunchedEffect(refresh, displayFamily, connected) {
         if (refresh == 0) return@LaunchedEffect
         if (connected) {
-            context.startService(android.content.Intent(context, ProxyService::class.java).apply {
-                action = ProxyService.ACTION_VERIFY_EXIT
-            })
+            try {
+                context.startService(android.content.Intent(context, ProxyService::class.java).apply {
+                    action = ProxyService.ACTION_VERIFY_EXIT
+                })
+            } catch (e: Exception) {
+                directError = e.message ?: "Unable to request exit verification"
+            }
             return@LaunchedEffect
         }
+        if (!canRefresh || ProxyService.connectionState !in setOf("disconnected", "failed")) return@LaunchedEffect
         val checkedNetwork = networkKey
         val checkedHandle = cm.activeNetwork?.networkHandle ?: -1L
+        if (checkedHandle < 0L) {
+            directError = "No active network"
+            return@LaunchedEffect
+        }
         busyDirect = true
         directError = null
         try {
@@ -458,8 +467,8 @@ private fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRefr
                 }
             }
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            if (checkedNetwork != networkKey || checkedHandle < 0L ||
-                cm.activeNetwork?.networkHandle != checkedHandle) return@LaunchedEffect
+            if (checkedNetwork != networkKey || cm.activeNetwork?.networkHandle != checkedHandle ||
+                ProxyService.connectionState !in setOf("disconnected", "failed")) return@LaunchedEffect
             val ok = result.getOrNull()
             if (ok != null && ok.optString("ip").isNotBlank()) {
                 val snapshot = DirectIpSnapshot(checkedHandle, displayFamily, ok)
