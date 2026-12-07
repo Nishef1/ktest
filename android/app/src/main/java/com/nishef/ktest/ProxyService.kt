@@ -369,7 +369,8 @@ class ProxyService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_CONNECT -> {
-                if (wanted || stopping) return START_NOT_STICKY
+                if (wanted || stopping || startup?.isActive == true ||
+                    KTestVpnService.state !in setOf("disconnected", "failed", "revoked")) return START_NOT_STICKY
                 val automaticRecovery = intent.getBooleanExtra(EXTRA_AUTOMATIC_RECOVERY, false)
                 if (automaticRecovery && vpnConsentLost(intent)) {
                     mutableSnapshot.update { it.copy(connectionState = "failed", activeSettings = null,
@@ -701,7 +702,10 @@ class ProxyService : Service() {
             ACTION_STOP -> {
                 if (connectionState == "disconnecting") return START_NOT_STICKY
                 connectionState = "disconnecting"
-                val wasVpn = activeRequest?.getBooleanExtra(EXTRA_VPN, false) == true
+                // A previous teardown may have cleared activeRequest while
+                // Android still owns the old TUN. Retrying STOP must wait too.
+                val wasVpn = activeRequest?.getBooleanExtra(EXTRA_VPN, false) == true ||
+                    KTestVpnService.state !in setOf("disconnected", "failed", "revoked")
                 reconnectEpoch++
                 clearNetworkWatch()
                 reconnectJob?.cancel()
@@ -757,7 +761,9 @@ class ProxyService : Service() {
                             // Android may still have the old TUN interface open.
                             lastError = "The old VPN did not shut down cleanly; reconnect is blocked."
                             connectionState = "failed"
-                            stopping = true
+                            // The CONNECT guard still rejects a nonterminal VPN,
+                            // but a later completed shutdown must permit retry.
+                            stopping = false
                             getSystemService(NotificationManager::class.java)
                                 .notify(NOTIFICATION_ID, notification("VPN shutdown needs attention"))
                         }

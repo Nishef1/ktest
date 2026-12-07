@@ -31,3 +31,11 @@ internal data class VpnServiceSnapshot(
     val capabilityReport: String = "",
     val permissionRevoked: Boolean = false
 )
+
+
+/** Display only verified facts; a local listener alone is not Internet proof. */
+internal fun activeConnectionLabel(proxy: ProxyServiceSnapshot, vpn: VpnServiceSnapshot): String = when {
+    proxy.activeSettings?.vpn == true && vpn.state != "tun_running_unverified" -> "VPN inactive"
+    proxy.connectionState != "connected" || proxy.verifiedExitIP.isBlank() -> "Unverified"
+    else -> "Connected"
+}

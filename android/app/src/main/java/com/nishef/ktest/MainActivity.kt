@@ -429,7 +429,7 @@ private fun KTestApp(appState: KTestActivityState) {
             Brush.verticalGradient(listOf(glow.copy(alpha = if (linkState == LinkState.Active || linkState == LinkState.Connecting) .14f else .9f), Color.Transparent))
         ))
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
-            Header(linkState)
+            Header(linkState, proxySnapshot, vpnSnapshot)
             AnimatedContent(tab, Modifier.weight(1f).imePadding(), label = "tab",
                 transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) }) { page ->
                 Column(
@@ -620,7 +620,7 @@ private fun KTestApp(appState: KTestActivityState) {
 }
 
 @Composable
-private fun Header(state: LinkState) {
+private fun Header(state: LinkState, proxy: ProxyServiceSnapshot, vpn: VpnServiceSnapshot) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -630,7 +630,10 @@ private fun Header(state: LinkState) {
         Text("KTest", color = K.text, fontSize = 19.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp,
             modifier = Modifier.weight(1f))
         when (state) {
-            LinkState.Active -> StatusPill("Connected", K.mint)
+            LinkState.Active -> {
+                val label = activeConnectionLabel(proxy, vpn)
+                StatusPill(label, if (label == "Connected") K.mint else K.amber)
+            }
             LinkState.Connecting -> StatusPill("Connecting", K.cyan)
             LinkState.Disconnecting -> StatusPill("Disconnecting", K.amber)
             LinkState.Unavailable -> StatusPill("Unavailable", K.amber)

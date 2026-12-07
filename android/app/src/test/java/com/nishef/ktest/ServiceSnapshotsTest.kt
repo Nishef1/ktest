@@ -24,4 +24,17 @@ class ServiceSnapshotsTest {
             ProxyService.lastError = previous
         }
     }
+
+    @Test fun listenerWithoutVerifiedExitIsNotConnected() {
+        assertEquals("Unverified", activeConnectionLabel(
+            ProxyServiceSnapshot(connectionState = "limited"), VpnServiceSnapshot()))
+        assertEquals("Unverified", activeConnectionLabel(
+            ProxyServiceSnapshot(connectionState = "connected"), VpnServiceSnapshot()))
+    }
+
+    @Test fun verifiedProxyOnlyDoesNotRequireTun() {
+        assertEquals("Connected", activeConnectionLabel(
+            ProxyServiceSnapshot(connectionState = "connected", verifiedExitIP = "192.0.2.1"),
+            VpnServiceSnapshot(state = "revoked", permissionRevoked = true)))
+    }
 }

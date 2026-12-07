@@ -152,13 +152,14 @@ private fun Hero(
 ) {
     val phase = status.optString("phase")
     Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        PowerOrb(state, exitConfirmed, connectBlocked, onPower)
+        val coverageHealthy = coverage == "proxy" || vpnActive
+        PowerOrb(state, exitConfirmed && coverageHealthy, connectBlocked, onPower)
         Spacer(Modifier.height(14.dp))
         Text(
             when (state) {
                 LinkState.Active -> when {
+                    !coverageHealthy -> "VPN inactive"
                     !exitConfirmed -> "Route ready · IP unverified"
-                    coverage != "proxy" && !vpnActive -> "Connected · VPN inactive"
                     else -> "Connected"
                 }
                 LinkState.Connecting -> "Connecting…"
@@ -232,7 +233,7 @@ private fun Hero(
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
-                Tag(mode.title, if (exitConfirmed) K.mint else K.amber)
+                Tag(mode.title, if (exitConfirmed && coverageHealthy) K.mint else K.amber)
                 if (coverage != "proxy") Tag(if (vpnActive) "Packet VPN active" else "VPN inactive", if (vpnActive) K.cyan else K.amber)
                 status.optString("method").takeIf { it.isNotBlank() }?.let { Tag(it, K.cyan) }
                 // Public exit location is shown in the fixed top IP panel.
