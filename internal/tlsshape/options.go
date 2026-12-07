@@ -52,9 +52,11 @@ func ParseOptions(fingerprint, sni, fragment string) (Options, error) {
 		o.SNI = strings.Join(names, ",")
 	}
 	if o.Fragment != Auto && o.Fragment != "off" {
-		if _, _, err := ParseFragment(o.Fragment); err != nil {
+		size, delay, err := ParseFragment(o.Fragment)
+		if err != nil {
 			return Options{}, err
 		}
+		o.Fragment = size.String() + "/" + delay.String()
 	}
 	return o, nil
 }

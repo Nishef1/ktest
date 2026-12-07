@@ -33,3 +33,19 @@ func TestScanDNSRejectsInvalidListBeforeNetworkIO(t *testing.T) {
 		t.Fatal("accepted an empty DNS scan")
 	}
 }
+
+func TestDNSDraftAndSetterRespectOperationGate(t *testing.T) {
+	StopProxy()
+	before := currentDNSOverride()
+	proxyStartMu.Lock()
+	defer proxyStartMu.Unlock()
+	if got, err := ValidateDNSOverride("9.9.9.9"); err != nil || got != "9.9.9.9:53" {
+		t.Fatalf("draft validation depends on active operations: %q %v", got, err)
+	}
+	if err := SetDNSOverride("9.9.9.9"); err == nil {
+		t.Fatal("DNS changed while startup owns settings")
+	}
+	if currentDNSOverride() != before {
+		t.Fatal("rejected setter mutated DNS")
+	}
+}

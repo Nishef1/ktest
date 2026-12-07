@@ -27,16 +27,16 @@ func ValidateDNSOverride(raw string) (string, error) {
 // SetDNSOverride stores one validated user-selected resolver for the next
 // session. An empty value restores the built-in adaptive encrypted DNS policy.
 func SetDNSOverride(raw string) error {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		dnsOverrideMu.Lock()
-		dnsOverride = ""
-		dnsOverrideMu.Unlock()
-		return nil
-	}
-	server, err := connectiondns.NormalizeServer(raw)
+	server, err := ValidateDNSOverride(raw)
 	if err != nil {
 		return err
+	}
+	if !proxyStartMu.TryLock() {
+		return errors.New("finish startup before changing DNS")
+	}
+	defer proxyStartMu.Unlock()
+	if routeWorkActive() || cdnScanRunning() {
+		return errors.New("finish active operations before changing DNS")
 	}
 	dnsOverrideMu.Lock()
 	dnsOverride = server

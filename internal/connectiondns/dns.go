@@ -80,19 +80,7 @@ func MobileResolversPolicy(mode, exitSOCKS, customDNS string, encryptedOnly bool
 			return smartproxy.DialVia(ctx, exitSOCKS, host, port, 8*time.Second)
 		}
 	}
-	endpoints := append([]smartproxy.DoHEndpoint(nil), smartproxy.DefaultDoH...)
-	if encryptedOnly {
-		endpoints = nil
-		for _, ep := range smartproxy.DefaultDoH {
-			if ep.Addr != "" && ep.FrontSNI == "" && ep.DialTLS == nil {
-				endpoints = append(endpoints, ep)
-			}
-		}
-	} else if !strict && !serverless {
-		// ECH bootstrap makes DNS possible even without a healthy default
-		// resolver, but its own direct dial is not permitted in strict mode.
-		endpoints = append(endpoints, ECHEndpoint())
-	}
+	endpoints := mobileResolverEndpoints(strict || exitSOCKS != "", encryptedOnly)
 	var system func(context.Context, string, string) ([]net.IP, error)
 	if strings.TrimSpace(customDNS) != "" {
 		resolver, err := resolverForServer(customDNS, "", dial)
@@ -116,6 +104,25 @@ func MobileResolversPolicy(mode, exitSOCKS, customDNS string, encryptedOnly bool
 	options.IPv6 = true
 	aaaa := smartproxy.NewTrusted(options)
 	return a, aaaa, nil
+}
+
+// mobileResolverEndpoints keeps the supplied exit authoritative. An endpoint
+// with a custom TLS dialer would otherwise ignore the SOCKS DialContext.
+func mobileResolverEndpoints(throughExit, encryptedOnly bool) []smartproxy.DoHEndpoint {
+	var endpoints []smartproxy.DoHEndpoint
+	for _, ep := range smartproxy.DefaultDoH {
+		if (throughExit || encryptedOnly) && (ep.Addr == "" || ep.DialTLS != nil) {
+			continue
+		}
+		if encryptedOnly && ep.FrontSNI != "" {
+			continue
+		}
+		endpoints = append(endpoints, ep)
+	}
+	if !throughExit && !encryptedOnly {
+		endpoints = append(endpoints, ECHEndpoint())
+	}
+	return endpoints
 }
 
 // MobilePacketDNS adds full wire DNS for SOCKS UDP/TUN without sending any

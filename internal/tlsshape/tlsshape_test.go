@@ -351,3 +351,16 @@ func TestManualTLSOverridesExistingFlagsAndKeepsProtocolScope(t *testing.T) {
 		}
 	}
 }
+
+func TestCanonicalManualFragmentAndFingerprint(t *testing.T) {
+	o, err := ParseOptions("chrome", "auto", " 016 - 032 / 02 - 05 ")
+	if err != nil || o.Fragment != "16-32/2-5" {
+		t.Fatalf("noncanonical manual fragment: %+v %v", o, err)
+	}
+	p := aether.Profile{Label: "old", Args: []string{"--masque", "--h2", "--tls-ciphers=old", "--disable-grease"}}
+	got := Apply([]aether.Profile{p}, o, nil)
+	if len(got) != 1 || got[0].Has("--tls-ciphers") || got[0].Has("--disable-grease") ||
+		got[0].Value("--fragment-size") != "16-32" {
+		t.Fatalf("manual settings lost to profile flags: %+v", got)
+	}
+}

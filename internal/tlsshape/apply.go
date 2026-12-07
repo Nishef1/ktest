@@ -105,12 +105,14 @@ func Apply(profiles []aether.Profile, o Options, r *Result) []aether.Profile {
 				q.Args = append(q.Args, "--fragment-size", size.String(), "--fragment-delay", delay.String())
 			}
 		}
-		if q.Has("--tls-ciphers") {
+		if o.Fingerprint != Auto {
+			q.Args = removeTLSFlags(q.Args, false, "--tls-ciphers")
+			q.Args = removeBooleanTLSFlag(q.Args, "--disable-grease")
+			q.Args = append(q.Args, fixed.Args()...)
 			emit(q)
 			continue
 		}
-		if o.Fingerprint != Auto {
-			q.Args = append(q.Args, fixed.Args()...)
+		if q.Has("--tls-ciphers") {
 			emit(q)
 			continue
 		}
@@ -150,6 +152,17 @@ func removeTLSFlags(args []string, fragmentation bool, valueFlags ...string) []s
 			continue
 		}
 		out = append(out, args[i])
+	}
+	return out
+}
+
+func removeBooleanTLSFlag(args []string, flag string) []string {
+	var out []string
+	for _, arg := range args {
+		name, _, _ := strings.Cut(arg, "=")
+		if name != flag {
+			out = append(out, arg)
+		}
 	}
 	return out
 }

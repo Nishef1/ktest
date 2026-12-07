@@ -95,3 +95,17 @@ func TestManualDNSValidatedForEveryGoModeAndFamilyPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestResolverEndpointsCannotBypassExplicitExit(t *testing.T) {
+	for _, encryptedOnly := range []bool{false, true} {
+		endpoints := mobileResolverEndpoints(true, encryptedOnly)
+		if len(endpoints) == 0 {
+			t.Fatal("no usable encrypted DNS endpoints")
+		}
+		for _, ep := range endpoints {
+			if ep.Addr == "" || ep.DialTLS != nil {
+				t.Fatalf("exit DNS may bypass its SOCKS route: %+v", ep)
+			}
+		}
+	}
+}
