@@ -81,11 +81,11 @@ private val notices = listOf(
 @Composable
 internal fun SettingsScreen(
     s: SettingsState, scope: CoroutineScope, nativeLibraryDir: String,
-    routeTargets: RouteTargetsState, targetsEditable: Boolean, manualTesting: Boolean, onTargetsChanged: () -> Unit,
+    routeTargets: RouteTargetsState, targetsEditable: Boolean, canStart: () -> Boolean, manualTesting: Boolean, onTargetsChanged: () -> Unit,
     vpn: JSONObject, vpnServiceState: String, vpnError: String?,
     openUrl: (String) -> Unit
 ) {
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val privateDir = remember(context) { context.filesDir.canonicalPath }
     val preferences = remember(context) { context.getSharedPreferences("ktest_android", android.content.Context.MODE_PRIVATE) }
 
@@ -162,6 +162,7 @@ internal fun SettingsScreen(
                 KField(httpPort, { httpPort = it; portSaved = false }, "HTTP port",
                     enabled = targetsEditable, mono = true, keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
                 SecondaryButton("Save ports", {
+                    if (!canStart()) return@SecondaryButton
                     val socks = socksPort.toIntOrNull()
                     val http = httpPort.toIntOrNull()
                     portError = when {
@@ -319,7 +320,7 @@ internal fun SettingsScreen(
             }
             if (caState == "missing") {
                 SecondaryButton(if (s.caBusy) "Generating…" else "Generate local CA", {
-                    if (!targetsEditable || s.caBusy) return@SecondaryButton
+                    if (!canStart() || s.caBusy) return@SecondaryButton
                     s.caBusy = true
                     s.caError = null
                     s.caMessage = null
@@ -376,6 +377,7 @@ internal fun SettingsScreen(
                     SecondaryButton(
                         if (s.frontingEnabled) "Disable optional domain fronting" else "Enable optional domain fronting",
                         {
+                            if (!canStart()) return@SecondaryButton
                             s.frontingEnabled = !s.frontingEnabled
                             preferences.edit().putBoolean("fronting_opt_in", s.frontingEnabled).apply()
                             s.caMessage = if (s.frontingEnabled)
@@ -404,11 +406,11 @@ internal fun SettingsScreen(
                 "Remove the user CA manually from Android's trusted credentials too.")
         }
 
-        AetherTlsPanel(s.tls, scope, preferences, privateDir, targetsEditable && !manualTesting)
+        AetherTlsPanel(s.tls, scope, preferences, privateDir, targetsEditable && !manualTesting, canStart)
 
-        AetherIdentityBackupPanel(s.identity, scope, privateDir, nativeLibraryDir, targetsEditable && !manualTesting)
+        AetherIdentityBackupPanel(s.identity, scope, privateDir, nativeLibraryDir, targetsEditable && !manualTesting, canStart)
 
-        RouteTargetsPanel(routeTargets, scope, privateDir, targetsEditable,
+        RouteTargetsPanel(routeTargets, scope, privateDir, targetsEditable, canStart,
             s.caReport?.optString("fingerprint").orEmpty(), onTargetsChanged)
 
         Panel {

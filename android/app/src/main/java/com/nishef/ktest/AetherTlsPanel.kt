@@ -46,8 +46,8 @@ internal class AetherTlsState(preferences: SharedPreferences) {
 // value is used as given. Read by ProxyService at each start.
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, preferences: SharedPreferences, privateDir: String, canMeasure: Boolean) {
-    val context = LocalContext.current
+internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, preferences: SharedPreferences, privateDir: String, canMeasure: Boolean, canStart: () -> Boolean) {
+    val context = LocalContext.current.applicationContext
     var fingerprint by state::fingerprint
     var sni by state::sni
     var fragment by state::fragment
@@ -61,7 +61,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
 
     // Validated by the same Go parser the connection uses.
     fun save(fp: String, name: String, frag: String): Boolean {
-        if (!canMeasure || busy) return false
+        if (!canStart() || busy) return false
         return try {
             Mobilebridge.setAetherTLS(fp, name, frag)
             preferences.edit().putString("aether_fingerprint", fp).putString("masque_sni", name)
@@ -110,7 +110,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             if (save(fingerprint, sni.trim().ifBlank { "auto" }, fragment.trim().ifBlank { "auto" })) message = "Saved · applies on the next connection"
         }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && state.dirty)
         SecondaryButton("Measure this network now", {
-            if (canMeasure && !busy && !state.dirty) {
+            if (canStart() && !busy && !state.dirty) {
                 busy = true
                 message = ""
                 scope.launch {
@@ -131,7 +131,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             }
         }, Modifier.fillMaxWidth(), enabled = canMeasure && !state.dirty, busy = busy)
         SecondaryButton("Compare real MASQUE H2 tunnels", {
-            if (canMeasure && !busy && !state.dirty) {
+            if (canStart() && !busy && !state.dirty) {
                 busy = true
                 comparing = true
                 message = ""

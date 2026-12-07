@@ -53,7 +53,7 @@ internal class RouteTargetsState {
 @Composable
 internal fun RouteTargetsPanel(
     s: RouteTargetsState, scope: CoroutineScope, privateDir: String,
-    editable: Boolean, caFingerprint: String, onChanged: () -> Unit
+    editable: Boolean, canStart: () -> Boolean, caFingerprint: String, onChanged: () -> Unit
 ) {
     LaunchedEffect(privateDir, editable, caFingerprint, s.refresh) {
         s.loading = true
@@ -70,7 +70,7 @@ internal fun RouteTargetsPanel(
     }
     val canEdit = editable && !s.busy && !s.loading
     fun mutate(work: () -> String, message: String) {
-        if (!canEdit) return
+        if (!canEdit || !canStart()) return
         s.busy = true
         s.error = null
         s.message = null

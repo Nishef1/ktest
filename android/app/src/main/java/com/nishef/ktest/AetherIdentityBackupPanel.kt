@@ -31,8 +31,8 @@ internal class AetherIdentityState {
 // A portable backup is therefore created *only* after a deliberate user
 // action, encrypted in Go before its bytes enter a shared SAF document.
 @Composable
-internal fun AetherIdentityBackupPanel(state: AetherIdentityState, scope: CoroutineScope, privateDir: String, nativeLibraryDir: String, canRestore: Boolean) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+internal fun AetherIdentityBackupPanel(state: AetherIdentityState, scope: CoroutineScope, privateDir: String, nativeLibraryDir: String, canRestore: Boolean, canStart: () -> Boolean) {
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
     var password by remember { mutableStateOf("") }
     var busy by state::busy
     var message by state::message
@@ -62,7 +62,7 @@ internal fun AetherIdentityBackupPanel(state: AetherIdentityState, scope: Corout
     val export = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        if (uri != null && !busy && canRestore) {
+        if (uri != null && !busy && canStart()) {
             val secret = password
             busy = true
             message = ""
@@ -91,7 +91,7 @@ internal fun AetherIdentityBackupPanel(state: AetherIdentityState, scope: Corout
     val restore = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null && !busy && canRestore) {
+        if (uri != null && !busy && canStart()) {
             val secret = password
             busy = true
             message = ""
@@ -134,7 +134,7 @@ internal fun AetherIdentityBackupPanel(state: AetherIdentityState, scope: Corout
     // PattNG keeps key selection independent of each connection profile.
     // Direct WARP API/edge remains first; ECH and Psiphon CDN are fallbacks.
     fun register(kind: String) {
-        if (busy || !canRestore) return
+        if (busy || !canStart()) return
         val proxy = via.trim()
         busy = true
         message = ""
@@ -197,10 +197,10 @@ internal fun AetherIdentityBackupPanel(state: AetherIdentityState, scope: Corout
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
         )
         SecondaryButton("Save encrypted WARP backup", {
-            export.launch("ktest-warp-backup.json")
+            if (canStart()) export.launch("ktest-warp-backup.json")
         }, Modifier.fillMaxWidth(), enabled = canRestore && !busy && password.length >= 12)
         SecondaryButton("Restore encrypted WARP backup", {
-            restore.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
+            if (canStart()) restore.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
         }, Modifier.fillMaxWidth(), enabled = canRestore && !busy && password.length >= 12)
         if (!canRestore) Note("Disconnect before restoring an identity. Existing connections must not switch identities mid-session.", Tone.Warn)
         if (message.isNotBlank()) Note(message, Tone.Good)

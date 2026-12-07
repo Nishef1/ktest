@@ -233,7 +233,7 @@ private fun DiagnoseTool(s: ToolsState, scope: CoroutineScope, allowed: Boolean,
 
 @Composable
 private fun DNSResolverTool(s: ToolsState, scope: CoroutineScope, allowed: Boolean, canStart: () -> Boolean) {
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val preferences = remember(context) {
         context.getSharedPreferences("ktest_android", android.content.Context.MODE_PRIVATE)
     }
@@ -355,7 +355,7 @@ private fun DNSResolverTool(s: ToolsState, scope: CoroutineScope, allowed: Boole
 
 @Composable
 private fun CDNScanTool(s: ToolsState, scope: CoroutineScope, onCopy: (String) -> Unit, scanAllowed: Boolean, canStart: () -> Boolean) {
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val pollError = s.cdnStatusError
     val exportCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         val path = s.cdnExportPath
@@ -697,8 +697,8 @@ private fun FrontingTool(s: ToolsState, scope: CoroutineScope, allowed: Boolean,
                 uncheckedThumbColor = K.muted, uncheckedTrackColor = K.surfaceHigh, uncheckedBorderColor = K.strokeStrong))
     }
     PrimaryButton(if (busy) "Testing edges…" else "Compare edges", {
-        s.frontReport = null
         if (!canStart()) return@PrimaryButton
+        s.frontReport = null
         s.frontRunMode = s.frontMode
         s.frontRunPreset = preset
         s.frontRunUrl = s.frontUrl.trim()

@@ -110,7 +110,8 @@ private fun validNativeMethod(mode: String, saved: String): String {
 @Composable
 private fun KTestApp(appState: KTestActivityState) {
     val context = LocalContext.current
-    val privateDir = remember(context) { context.filesDir.canonicalPath }
+    val appContext = context.applicationContext
+    val privateDir = remember(appContext) { appContext.filesDir.canonicalPath }
     val prefs = remember { context.getSharedPreferences("ktest_android", Context.MODE_PRIVATE) }
     val scope = appState.viewModelScope
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -394,14 +395,14 @@ private fun KTestApp(appState: KTestActivityState) {
                                     val testUpstream = upstream.trim()
                                     scope.launch {
                                         try {
-                                            val options = ConnectionOptions.read(context)
+                                            val options = ConnectionOptions.read(appContext)
                                             routePlan.report = withContext(Dispatchers.IO) {
                                                 val fronting = options.checkedFronting(privateDir)
-                                                ProxyService.prepareUnderlyingNetwork(context)
+                                                ProxyService.prepareUnderlyingNetwork(appContext)
                                                 Mobilebridge.setDestinationFamily("both")
                                                 options.applyToBridge()
                                                 Mobilebridge.startRouteTest(mode, testUpstream,
-                                                    context.applicationInfo.nativeLibraryDir, privateDir, fronting)
+                                                    appContext.applicationInfo.nativeLibraryDir, privateDir, fronting)
                                                 JSONObject(Mobilebridge.routeTestStatus(privateDir, mode))
                                             }
                                             routePlan.readError = null
@@ -506,7 +507,7 @@ private fun KTestApp(appState: KTestActivityState) {
                             canStart = canStartOffline)
                         else -> SettingsScreen(
                             s = settings, scope = scope,
-                            routeTargets = routeTargets, targetsEditable = offline,
+                            routeTargets = routeTargets, targetsEditable = offline, canStart = canStartOffline,
                             manualTesting = manualTesting,
                             onTargetsChanged = {
                                 routePlan.changedProfileAt = routePlan.report?.optJSONObject("profile")?.optString("completed_at").orEmpty()
