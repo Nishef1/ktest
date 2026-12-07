@@ -46,6 +46,7 @@ class ProxyService : Service() {
         const val ACTION_STOP = "com.nishef.ktest.DISCONNECT"
         private const val ACTION_RECONNECT = "com.nishef.ktest.RECONNECT_AFTER_NETWORK_CHANGE"
         private const val EXTRA_AUTOMATIC_RECOVERY = "automatic_recovery"
+        private const val EXTRA_RECOVERY_EPOCH = "recovery_epoch"
         private const val MAX_AUTOMATIC_RECOVERIES = 2
         const val EXTRA_MODE = "mode"
         const val EXTRA_UPSTREAM = "upstream"
@@ -372,6 +373,9 @@ class ProxyService : Service() {
                 if (wanted || stopping || startup?.isActive == true ||
                     KTestVpnService.state !in setOf("disconnected", "failed", "revoked")) return START_NOT_STICKY
                 val automaticRecovery = intent.getBooleanExtra(EXTRA_AUTOMATIC_RECOVERY, false)
+                // A queued reconnect must never resurrect a user-stopped session.
+                if (automaticRecovery && (intent.getIntExtra(EXTRA_RECOVERY_EPOCH, -1) != reconnectEpoch ||
+                    connectionState != "recovering" || activeOptions == null)) return START_NOT_STICKY
                 if (automaticRecovery && vpnConsentLost(intent)) {
                     mutableSnapshot.update { it.copy(connectionState = "failed", activeSettings = null,
                         lastError = "Android VPN permission was revoked. Reconnect manually to grant permission.") }
@@ -380,7 +384,7 @@ class ProxyService : Service() {
                     return START_NOT_STICKY
                 }
                 if (!automaticRecovery) automaticRecoveryAttempts = 0
-                val options = if (automaticRecovery) activeOptions ?: ConnectionOptions.read(this)
+                val options = if (automaticRecovery) activeOptions ?: return START_NOT_STICKY
                     else ConnectionOptions.read(this)
                 activeOptions = options
                 val mode = intent.getStringExtra(EXTRA_MODE) ?: "balanced"
@@ -494,7 +498,12 @@ class ProxyService : Service() {
                             val observed = Mobilebridge.proxyStatus()
                             check(JSONObject(observed).optBoolean("running")) { "Core stopped before session activation" }
                             withContext(Dispatchers.Main) {
-                                if (!wanted || generation != sessionGeneration || networkInvalidated) return@withContext
+                                if (!wanted || generation != sessionGeneration || networkInvalidated) {
+                                    throw CancellationException("Connection changed before activation")
+                                }
+                                check(!vpn || KTestVpnService.state == "tun_running_unverified") {
+                                    "VPN stopped before session activation"
+                                }
                                 // Publish lifecycle and confirmed session inputs atomically.
                                 mutableSnapshot.update {
                                     it.copy(connectedAt = SystemClock.elapsedRealtime(),
@@ -687,6 +696,7 @@ class ProxyService : Service() {
                             // Keep the foreground service alive until ACTION_CONNECT
                             // refreshes its notification, avoiding background-start
                             // restrictions during an automatic handover.
+                            request.putExtra(EXTRA_RECOVERY_EPOCH, epoch)
                             startForegroundService(request)
                         } else {
                             stopForeground(STOP_FOREGROUND_REMOVE)

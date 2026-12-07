@@ -173,7 +173,7 @@ private fun KTestApp(appState: KTestActivityState) {
     // Active service inputs take precedence over editable persisted settings.
     val activeMode = modes.firstOrNull { it.id == (proxySnapshot.activeSettings?.mode ?: modeId) } ?: modes.first()
     val effectiveCoverage = proxySnapshot.activeSettings?.let {
-        if (!it.vpn) "proxy" else if (coverage == "both") "both" else "vpn"
+        if (!it.vpn) "proxy" else "vpn"
     } ?: coverage
     val manualTesting = routePlan.manualBusy
     val scanBusy = tools.cdnStarting || tools.cdnStatus.optBoolean("running")

@@ -506,11 +506,11 @@ private fun ActiveSettingsPanel(
             else "No confirmed active session. Saved settings apply to the next connection.")
         } else {
             val initial = JSONObject(active.coreReport)
-            val currentMatches = status.optBoolean("running") &&
-                status.optLong("generation", -1) == initial.optLong("generation", -2)
+            val sameSession = status.optLong("generation", -1) == initial.optLong("generation", -2)
+            val currentMatches = status.optBoolean("running") && sameSession
             val current = if (currentMatches) status else initial
-            if (!currentMatches) Note("Showing the core report at session activation; awaiting a matching current report.", Tone.Warn)
-            SectionLabel(if (currentMatches) "Last observed active core" else "At session activation")
+            if (!currentMatches) Note("No matching live core report. Values below were observed at session activation, not confirmed now.", Tone.Warn)
+            SectionLabel(if (currentMatches) "Last observed active core" else "Historical · session activation")
             KeyValue("Mode", current.optString("mode", active.mode))
             KeyValue("Requested method", active.requestedMethod)
             KeyValue("Core-selected method", current.optString("method").ifBlank { "Not reported" })

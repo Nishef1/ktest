@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Nishef1/ktest/internal/aether"
@@ -109,18 +110,39 @@ func allowAutoTLSProbe(network, options string, now time.Time) bool {
 }
 
 var calibrateMu sync.Mutex
+var manualTLSActive atomic.Bool
+
+// Reserve the same offline admission gate as route tests and native comparisons.
+// Do not hold proxyStartMu during network I/O: competing operations fail fast.
+func beginManualTLSCalibration() (func(), error) {
+	if !calibrateMu.TryLock() {
+		return nil, errors.New("a measurement is already running")
+	}
+	if !proxyStartMu.TryLock() {
+		calibrateMu.Unlock()
+		return nil, errors.New("finish the current startup before measuring TLS")
+	}
+	defer proxyStartMu.Unlock()
+	if routeWorkActive() || cdnScanRunning() {
+		calibrateMu.Unlock()
+		return nil, errors.New("disconnect and finish other offline operations before measuring TLS")
+	}
+	manualTLSActive.Store(true)
+	return func() {
+		manualTLSActive.Store(false)
+		calibrateMu.Unlock()
+	}, nil
+}
 
 // CalibrateAetherTLS measures this network now (the "Measure" button) and
 // returns a summary. It dials WARP's gateways directly, so it refuses to run
 // while the proxy or VPN is up, where it would measure the tunnel instead.
 func CalibrateAetherTLS(privateDir string) (string, error) {
-	if routeWorkActive() {
-		return "", errors.New("disconnect first: the measurement must see this network, not the tunnel")
+	release, err := beginManualTLSCalibration()
+	if err != nil {
+		return "", err
 	}
-	if !calibrateMu.TryLock() {
-		return "", errors.New("a measurement is already running")
-	}
-	defer calibrateMu.Unlock()
+	defer release()
 	o := currentAetherTLS()
 	key := tlsNetworkKey()
 	if key == "" {

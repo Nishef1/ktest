@@ -299,6 +299,9 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 	if nativeComparisonActive.Load() {
 		return "", errors.New("finish or cancel the Aether comparison before connecting")
 	}
+	if manualTLSActive.Load() {
+		return "", errors.New("finish the manual TLS measurement before connecting")
+	}
 	if cdnScanRunning() {
 		return "", errors.New("stop the CDN scan before testing or connecting")
 	}
