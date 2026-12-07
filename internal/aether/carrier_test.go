@@ -92,3 +92,16 @@ func TestExitNodeVariantsFollowPattNG(t *testing.T) {
 		t.Fatalf("windscribe-aether must stay directly carried, kept %d", len(got))
 	}
 }
+
+
+func TestManualFragmentDoesNotCreateConflictingLocalCarriers(t *testing.T) {
+	profiles := []Profile{
+		{Label: "h2", Args: []string{"--masque", "--h2", "--fragment", "--fragment-size", "16-32", "--fragment-delay", "2-5"}},
+		{Label: "psiphon", Args: []string{"--psiphon-only"}},
+	}
+	got := WithLocalCarriersOptions(profiles, true)
+	if len(got) != 3 || got[0].LocalCarrier() || !got[2].LocalCarrier() ||
+		got[0].Value("--fragment-size") != "16-32" {
+		t.Fatalf("manual fragment lost or standalone carrier removed: %+v", got)
+	}
+}

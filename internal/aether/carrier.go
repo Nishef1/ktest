@@ -27,12 +27,18 @@ func CanCarryLocally(p Profile) bool {
 // WithLocalCarriers retains direct transports and adds independent TCP
 // attempts through our own Go/ByeDPI carrier. UDP transports stay direct.
 func WithLocalCarriers(profiles []Profile) []Profile {
+	return WithLocalCarriersOptions(profiles, false)
+}
+
+// WithLocalCarriersOptions does not replace explicit H2 fragmentation with
+// the carrier's own independent shaping. Standalone Psiphon/Tor are unchanged.
+func WithLocalCarriersOptions(profiles []Profile, manualFragment bool) []Profile {
 	var out []Profile
 	remaining := 64 - len(profiles)
 	for _, p := range profiles {
 		out = append(out, p)
 		standalone := !p.Has("--upstream") && (p.Psiphon() || p.Has("--tor-only"))
-		if (!CanCarryLocally(p) && !standalone) || remaining <= 0 {
+		if (manualFragment && CanCarryLocally(p)) || (!CanCarryLocally(p) && !standalone) || remaining <= 0 {
 			continue
 		}
 		carried := Profile{Label: p.Label + " through local anti-DPI"}
@@ -87,17 +93,16 @@ func WithExitNodes(profiles []Profile) []Profile {
 	return WithExitNodesOptions(profiles, false)
 }
 
-// WithExitNodesOptions adds owned exit-node variants. When fragmentOff is true,
-// TCP TLS-hello masks are excluded to honor the user's explicit fragmentation
-// opt-out; UDP-noise variants remain because they are a distinct transport
-// strategy, not TLS fragmentation.
-func WithExitNodesOptions(profiles []Profile, fragmentOff bool) []Profile {
+// WithExitNodesOptions adds owned exit-node variants. Manual fragmentation
+// (including off) excludes TCP masks that would replace the selected range;
+// UDP noise remains a separate transport strategy.
+func WithExitNodesOptions(profiles []Profile, manualFragment bool) []Profile {
 	var out []Profile
 	remaining := 64 - len(profiles)
 	for _, p := range profiles {
 		out = append(out, p)
 		preset := ExitNodePreset(p.Method())
-		if preset == "" || (fragmentOff && preset == "tlshello-0-len") ||
+		if preset == "" || (manualFragment && preset == "tlshello-0-len") ||
 			remaining <= 0 || p.Has("--upstream") || p.Psiphon() || p.Has("--tor-only") ||
 			p.Has("--tor") || p.Has("--tor-reverse") || p.Has("--psiphon") || p.Has("--psiphon-reverse") {
 			continue

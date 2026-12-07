@@ -192,6 +192,17 @@ func launchPsiphonTorLadder(ctx context.Context, mode string, o nativeOptions) (
 	options, measured := mobileTLSShape(ctx, o.privateDir, false)
 	profiles = eligibleOuterProfiles(shapeLadderProfiles(profiles, options, measured), currentOuterIPv6())
 	attempts := planLadderAttempts(profiles, o.carrier)
+	if options.Fragment != tlsshape.Auto {
+		filtered := attempts[:0]
+		for _, attempt := range attempts {
+			if attempt.carrier != "" && attempt.profile.ChainFlag() != "" &&
+				strings.HasSuffix(attempt.profile.Transport(), "-h2") {
+				continue
+			}
+			filtered = append(filtered, attempt)
+		}
+		attempts = filtered
+	}
 	outerKey, chainKey := sharedOuterHistoryKey(o), chainHistoryKey(o)
 	attempts = preferRememberedChain(attempts, o.privateDir, outerKey, chainKey)
 	o.identityChecks = make(map[string]error)

@@ -21,12 +21,22 @@ func chosenSNI(o Options, r *Result) string {
 	if o.SNI != Auto && !strings.Contains(o.SNI, ",") {
 		return o.SNI
 	}
-	if r != nil && r.SNI != "" {
-		return r.SNI
-	}
 	if o.SNI != Auto {
-		names, _ := ParseSNIs(o.SNI)
+		names, err := ParseSNIs(o.SNI)
+		if err != nil {
+			return ""
+		}
+		if r != nil {
+			for _, name := range names {
+				if r.SNI == name {
+					return name
+				}
+			}
+		}
 		return names[0]
+	}
+	if r != nil && validName(r.SNI) {
+		return r.SNI
 	}
 	return ""
 }
@@ -69,27 +79,29 @@ func Apply(profiles []aether.Profile, o Options, r *Result) []aether.Profile {
 		}
 		altFP, _ := FingerprintByName(alt)
 		q := aether.Profile{Label: p.Label, Args: append([]string(nil), p.Args...)}
-		if sni != "" && sni != DefaultSNI && !q.Has("--ech") && !q.Has("--masque-sni") {
+		// ECH controls the visible outer name. A fixed SNI must not be
+		// silently replaced by an ECH fallback of the same MASQUE method.
+		if q.Has("--ech") && o.SNI != Auto {
+			continue
+		}
+		if o.SNI != Auto && sni != "" {
+			q.Args = removeTLSFlags(q.Args, false, "--masque-sni")
+			q.Args = append(q.Args, "--masque-sni", sni)
+		} else if sni != "" && sni != DefaultSNI && !q.Has("--ech") && !q.Has("--masque-sni") {
 			q.Args = append(q.Args, "--masque-sni", sni)
 		}
-		// An explicit H2 fragmentation choice also applies to profiles that
-		// were originally unfragmented, including the outer WARP of a chain.
-		if strings.HasSuffix(q.Transport(), "-h2") && o.Fragment != Auto && o.Fragment != "off" && !q.Has("--fragment") {
-			q.Args = append(q.Args, "--fragment")
-		}
-		if q.Has("--fragment") && !q.Has("--fragment-size") && !q.Has("--fragment-delay") {
-			fragment := ""
-			switch o.Fragment {
-			case "off":
-				q.Args = without(q.Args, "--fragment")
-			case Auto:
-				if measured != nil && measured.Fragment != DefaultFragment {
-					fragment = measured.Fragment
+		// Manual choices replace existing ranges, including inline flags and
+		// explicit no-fragment. H3 has no TCP ClientHello to split.
+		if o.Fragment != Auto {
+			q.Args = removeTLSFlags(q.Args, true, "--fragment-size", "--fragment-delay")
+			if strings.HasSuffix(q.Transport(), "-h2") && o.Fragment != "off" {
+				if size, delay, err := ParseFragment(o.Fragment); err == nil {
+					q.Args = append(q.Args, "--fragment", "--fragment-size", size.String(), "--fragment-delay", delay.String())
 				}
-			default:
-				fragment = o.Fragment
 			}
-			if size, delay, err := ParseFragment(fragment); err == nil {
+		} else if q.Has("--fragment") && !q.Has("--fragment-size") && !q.Has("--fragment-delay") &&
+			measured != nil && measured.Fragment != DefaultFragment {
+			if size, delay, err := ParseFragment(measured.Fragment); err == nil {
 				q.Args = append(q.Args, "--fragment-size", size.String(), "--fragment-delay", delay.String())
 			}
 		}
@@ -119,12 +131,25 @@ func Apply(profiles []aether.Profile, o Options, r *Result) []aether.Profile {
 	return out
 }
 
-func without(args []string, flag string) []string {
+// removeTLSFlags understands both --flag=value and --flag value.
+func removeTLSFlags(args []string, fragmentation bool, valueFlags ...string) []string {
 	var out []string
-	for _, a := range args {
-		if a != flag {
-			out = append(out, a)
+	for i := 0; i < len(args); i++ {
+		name, _, inline := strings.Cut(args[i], "=")
+		if fragmentation && (name == "--fragment" || name == "--no-fragment") {
+			continue
 		}
+		remove := false
+		for _, flag := range valueFlags {
+			remove = remove || name == flag
+		}
+		if remove {
+			if !inline && i+1 < len(args) {
+				i++
+			}
+			continue
+		}
+		out = append(out, args[i])
 	}
 	return out
 }

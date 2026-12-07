@@ -94,7 +94,7 @@ func nativeProfileWithPrivateDir(mode, method string, viaFast bool, privateDir s
 	}
 	shape, measured := mobileTLSShape(context.Background(), privateDir, false)
 	profiles = shapeProfiles(profiles, shape, measured)
-	if viaFast && mode == "aether" {
+	if viaFast && mode == "aether" && shape.Fragment == tlsshape.Auto {
 		profiles = tcpCarriedProfiles(profiles)
 		if len(profiles) == 0 {
 			return aether.Profile{}, errors.New("no compatible TCP/HTTP2 profile can use the local anti-DPI carrier")
@@ -132,7 +132,7 @@ func nativeAutoCandidatesWithECHAndPrivateDir(viaCarrier bool, ech, ip, privateD
 	if viaCarrier {
 		// Auto must keep direct H3/WireGuard profiles eligible and add
 		// separate local-carrier variants only for compatible TCP/H2 methods.
-		profiles = aether.WithLocalCarriers(profiles)
+		profiles = aether.WithLocalCarriersOptions(profiles, shape.Fragment != tlsshape.Auto)
 	}
 	profiles = tlsshape.Order(profiles, measured)
 	var candidates []aether.Profile

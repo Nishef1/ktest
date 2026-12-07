@@ -305,3 +305,50 @@ func TestSeparateCarrierFamilyWinners(t *testing.T) {
 		t.Fatal("IPv6 credited with IPv4 evidence")
 	}
 }
+
+
+func TestManualTLSOverridesExistingFlagsAndKeepsProtocolScope(t *testing.T) {
+	o, err := ParseOptions("chrome", "a.example.com,b.example.com", "16-32/2-5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles := []aether.Profile{
+		{Label: "h2", Args: []string{"--masque", "--h2", "--masque-sni=old.example.com", "--no-fragment", "--fragment-size", "1-3", "--fragment-delay=9"}},
+		{Label: "gool", Args: []string{"--gool", "--h2"}},
+		{Label: "mim", Args: []string{"--mim", "--h2"}},
+		{Label: "chain", Args: []string{"--masque", "--h2", "--psiphon"}},
+		{Label: "h3", Args: []string{"--masque", "--h3"}},
+		{Label: "ech", Args: []string{"--masque", "--h2", "--ech", "auto"}},
+		{Label: "wg", Args: []string{"--wg"}},
+	}
+	got := Apply(profiles, o, &Result{SNI: "outside.example.com"})
+	seen := map[string]bool{}
+	for _, p := range got {
+		seen[p.Label] = true
+		if p.Label == "wg" {
+			if p.Has("--masque-sni") || p.Has("--fragment") {
+				t.Fatal("WireGuard acquired incompatible TLS flags")
+			}
+			continue
+		}
+		if p.Value("--masque-sni") != "a.example.com" || p.Has("--no-fragment") {
+			t.Fatalf("manual SNI not preserved: %+v", p)
+		}
+		if p.Label == "h3" {
+			if p.Has("--fragment") || p.Has("--fragment-size") {
+				t.Fatal("H3 acquired TCP fragmentation")
+			}
+		} else if !p.Has("--fragment") || p.Value("--fragment-size") != "16-32" || p.Value("--fragment-delay") != "2-5" {
+			t.Fatalf("manual fragment not preserved: %+v", p)
+		}
+	}
+	if seen["ech"] || !seen["h2"] || !seen["gool"] || !seen["mim"] || !seen["chain"] || !seen["h3"] || !seen["wg"] {
+		t.Fatalf("incorrect protocol scope: %v", seen)
+	}
+	o.Fragment = "off"
+	for _, p := range Apply(profiles, o, nil) {
+		if p.Has("--fragment") || p.Has("--fragment-size") || p.Has("--fragment-delay") {
+			t.Fatalf("manual off retained fragmentation: %+v", p)
+		}
+	}
+}
