@@ -14,6 +14,16 @@ import (
 var dnsOverrideMu sync.RWMutex
 var dnsOverride string
 
+// ValidateDNSOverride validates a draft without changing global bridge state.
+// Empty means the existing automatic policy.
+func ValidateDNSOverride(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	return connectiondns.NormalizeServer(raw)
+}
+
 // SetDNSOverride stores one validated user-selected resolver for the next
 // session. An empty value restores the built-in adaptive encrypted DNS policy.
 func SetDNSOverride(raw string) error {

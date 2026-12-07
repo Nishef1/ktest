@@ -87,3 +87,38 @@ func TestDNSPreflightOnlyForLegacyServerless(t *testing.T) {
 		t.Fatal("modern or absent DNS unexpectedly triggers startup probe")
 	}
 }
+
+
+func TestManualDNSAcrossPinnedVariantsAndFamilies(t *testing.T) {
+	for _, variant := range []string{"A", "B", "OOB"} {
+		for _, family := range []string{"both", "ipv4", "ipv6"} {
+			payload, err := SelectPinnedProfileForFamily(variant, 19001, family)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := WithManualDNS(payload, "[2606:4700::1111]:5353")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var config map[string]any
+			if err := json.Unmarshal(out, &config); err != nil {
+				t.Fatal(err)
+			}
+			dns := config["dns"].(map[string]any)
+			real := 0
+			for _, item := range dns["servers"].([]any) {
+				server := item.(map[string]any)
+				if server["address"] == "fakedns" {
+					continue
+				}
+				if server["address"] != "2606:4700::1111" || server["port"] != float64(5353) || server["tag"] != "domestic-dns" {
+					t.Fatalf("%s/%s: incorrect manual resolver %+v", variant, family, server)
+				}
+				real++
+			}
+			if real == 0 || dns["hosts"] == nil {
+				t.Fatalf("%s/%s: missing resolver or pinned hosts", variant, family)
+			}
+		}
+	}
+}

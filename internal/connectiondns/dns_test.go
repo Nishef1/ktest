@@ -78,3 +78,21 @@ func TestPacketEndpointsIncludePinnedAliDNSWireDoH(t *testing.T) {
 		}
 	}
 }
+
+
+func TestManualDNSValidatedForEveryGoModeAndFamilyPolicy(t *testing.T) {
+	for _, mode := range []string{"balanced", "fast", "aether", "psiphon", "tor"} {
+		for _, encryptedOnly := range []bool{false, true} {
+			a, aaaa, err := MobileResolversPolicy(mode, "127.0.0.1:10808", "dns.invalid", encryptedOnly)
+			if err == nil || a != nil || aaaa != nil {
+				t.Fatalf("%s/%v silently ignored an invalid manual resolver", mode, encryptedOnly)
+			}
+			if _, _, err := MobileResolversPolicy(mode, "127.0.0.1:10808", "1.1.1.1", encryptedOnly); err != nil {
+				t.Fatalf("%s/%v rejected manual DNS: %v", mode, encryptedOnly, err)
+			}
+			if _, _, err := MobilePacketDNSWithCustom(mode, "127.0.0.1:10808", "dns.invalid"); err == nil {
+				t.Fatalf("%s silently ignored invalid packet DNS", mode)
+			}
+		}
+	}
+}

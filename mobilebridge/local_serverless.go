@@ -96,6 +96,12 @@ func launchAndroidServerless(ctx context.Context, nativeDir, privateDir, variant
 	if err != nil {
 		return nil, err
 	}
+	if custom := currentDNSOverride(); custom != "" {
+		payload, err = revive.WithManualDNS(payload, custom)
+		if err != nil {
+			return nil, fmt.Errorf("Serverless manual DNS: %w", err)
+		}
+	}
 	stateDir := filepath.Join(privateDir, "xray-serverless")
 	if err := os.MkdirAll(stateDir, 0700); err != nil {
 		return nil, fmt.Errorf("Serverless private configuration: %w", err)

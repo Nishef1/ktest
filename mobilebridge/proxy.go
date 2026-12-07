@@ -32,6 +32,8 @@ type proxySession struct {
 	cancel       context.CancelFunc
 	core         *connectionsession.Session
 	closeDNS     func()
+	dnsOverride  string
+	dnsPolicy    string
 	diagnostics  *proxyDiagnostics
 	native       *nativeCore
 	carrier      *fastCarrier
@@ -77,6 +79,8 @@ type proxyReport struct {
 	Error           string `json:"error,omitempty"`
 	DNSFailures     int    `json:"dns_failures"`
 	DNSError        string `json:"dns_error,omitempty"`
+	DNSOverride     string `json:"dns_override,omitempty"`
+	DNSPolicy       string `json:"dns_policy,omitempty"`
 	TCPAttempts     int    `json:"tcp_attempts"`
 	TCPFailures     int    `json:"tcp_failures"`
 	TCPBlocked      int    `json:"tcp_blocked"`
@@ -149,6 +153,8 @@ func currentReportLocked() proxyReport {
 		Coverage:          "proxy",
 		Upstream:          activeProxy.upstream,
 		ExitLocation:      activeProxy.exitLocation,
+		DNSOverride:       activeProxy.dnsOverride,
+		DNSPolicy:         activeProxy.dnsPolicy,
 		Detail:            "Local proxy listeners are active. Configure a proxy-capable app; VPN is not enabled.",
 	}
 	if activeProxy.mode == "serverless" {
@@ -551,14 +557,25 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 		}
 	}
 	connectionpolicy.Configure(mode, &config)
-	// Keep Serverless's DNS inside its pinned Xray SOCKS route. Do not
-	// silently apply the Balanced/Fast custom plaintext DNS setting to it.
-	dnsSOCKS, customDNS, err := mobileDNSRoute(mode, upstream, localCores, currentDNSOverride())
+	// Serverless consumes the override in its generated Xray profile.
+	// Other modes consume it in Go, through an exit when one is required.
+	savedDNS := currentDNSOverride()
+	dnsSOCKS, customDNS, err := mobileDNSRoute(mode, upstream, localCores, savedDNS)
 	if err != nil {
 		return "", err
 	}
-	if family != "both" {
-		customDNS = "" // forced-family traffic must not use unrelated plaintext DNS
+	dnsPolicy := "automatic"
+	switch {
+	case mode == "serverless" && savedDNS != "":
+		dnsPolicy = "manual Xray upstream; pinned host/FakeDNS policy"
+	case mode == "serverless":
+		dnsPolicy = "pinned Xray DNS"
+	case customDNS != "" && dnsSOCKS != "":
+		dnsPolicy = "manual TCP through exit; encrypted fallback through exit"
+	case customDNS != "":
+		dnsPolicy = "manual direct UDP/TCP; encrypted fallback"
+	case dnsSOCKS != "":
+		dnsPolicy = "encrypted DNS through exit"
 	}
 	config.Resolve, config.Resolve6, err = connectiondns.MobileResolversPolicy(mode, dnsSOCKS, customDNS, family != "both")
 	if err != nil {
@@ -695,7 +712,7 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 		return "", listenerError("HTTP", httpBind, err)
 	}
 	// The session owns the listeners; Android only consumes their addresses.
-	session := &proxySession{generation: generation, family: family, mode: mode, upstream: upstream, exitLocation: location, socks: core.SOCKS, httpAddress: httpAddress, ctx: ctx, cancel: cancel, core: core, closeDNS: closeDNS, diagnostics: diagnostics, native: managed, carrier: carrier, localCores: localCores, fronter: fronter, xrayError: xrayError, automatic: automatic}
+	session := &proxySession{generation: generation, family: family, mode: mode, upstream: upstream, exitLocation: location, socks: core.SOCKS, httpAddress: httpAddress, ctx: ctx, cancel: cancel, core: core, closeDNS: closeDNS, dnsOverride: savedDNS, dnsPolicy: dnsPolicy, diagnostics: diagnostics, native: managed, carrier: carrier, localCores: localCores, fronter: fronter, xrayError: xrayError, automatic: automatic}
 	activeProxy = session
 	session.frontDir = frontDir
 	// Android uses packaged/cached CDN ranges and starts foreign exits only
@@ -874,5 +891,5 @@ func mobileDNSRoute(mode, upstream string, local *localCoreSet, customDNS string
 	if err != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
 		return "", "", errors.New("Serverless DNS requires a loopback Xray proxy")
 	}
-	return address, "", nil // Never inherit custom plaintext DNS from Balanced/Fast.
+	return address, "", nil // The generated Xray profile owns its upstream resolver.
 }

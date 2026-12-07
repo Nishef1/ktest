@@ -3,6 +3,8 @@ package revive
 import (
 	"encoding/json"
 	"fmt"
+	"net"
+	"strconv"
 	"strings"
 )
 
@@ -128,4 +130,48 @@ func improveDNSBootstrap(root map[string]json.RawMessage, verifiedTransport stri
 	}
 	root["dns"] = encoded
 	return nil
+}
+
+
+// WithManualDNS changes only the real upstream resolvers in the generated
+// local profile. Keep the vetted FakeDNS/hosts mapping and routing; the existing
+// domestic-dns tag routes numeric ordinary DNS directly, not through the
+// Cloudflare-specific TLS repacking outbound. The exact result is parser-tested
+// by launchAndroidServerless before starting Xray.
+func WithManualDNS(payload []byte, server string) ([]byte, error) {
+	host, port, err := net.SplitHostPort(server)
+	number, portErr := strconv.Atoi(port)
+	if err != nil || net.ParseIP(host) == nil || portErr != nil || number < 1 || number > 65535 {
+		return nil, fmt.Errorf("invalid numeric DNS server %q", server)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(payload, &root); err != nil {
+		return nil, err
+	}
+	dns, ok := root["dns"].(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("missing pinned DNS configuration")
+	}
+	servers, ok := dns["servers"].([]any)
+	if !ok {
+		return nil, fmt.Errorf("missing pinned DNS servers")
+	}
+	replaced := 0
+	for _, entry := range servers {
+		resolver, ok := entry.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("unexpected pinned DNS server")
+		}
+		if resolver["address"] == "fakedns" {
+			continue
+		}
+		resolver["address"] = host
+		resolver["port"] = number
+		resolver["tag"] = "domestic-dns"
+		replaced++
+	}
+	if replaced == 0 {
+		return nil, fmt.Errorf("no real DNS servers in pinned profile")
+	}
+	return json.MarshalIndent(root, "", "  ")
 }

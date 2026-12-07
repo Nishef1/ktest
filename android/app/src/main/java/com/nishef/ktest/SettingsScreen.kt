@@ -168,6 +168,9 @@ internal fun SettingsScreen(
         SectionLabel(categories[category])
         if (category == 0) {
         ActiveSettingsPanel(saved, savedValues, active, coreStatus, serviceState, vpnServiceState, onRefreshCore)
+        ManualDnsPanel(saved.dns, targetsEditable, canStart) { value ->
+            preferences.edit().putString("dns_override", value).apply()
+        }
 
         Panel {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -514,7 +517,9 @@ private fun ActiveSettingsPanel(
             KeyValue("Mode", current.optString("mode", active.mode))
             KeyValue("Requested method", active.requestedMethod)
             KeyValue("Core-selected method", current.optString("method").ifBlank { "Not reported" })
-            KeyValue("Effective TLS", current.optString("tls_summary").ifBlank { "Not reported" })
+            KeyValue("Effective TLS", current.optString("tls_summary").ifBlank { "Not reported / not applicable" })
+            KeyValue("DNS policy", current.optString("dns_policy").ifBlank { "Not reported" })
+            KeyValue("Configured DNS", current.optString("dns_override").ifBlank { "Auto / default" }, mono = true)
             KeyValue("Destination family", current.optString("destination_family", active.family))
             KeyValue("Session coverage selection", active.requestedCoverage)
             KeyValue("Coverage", if (active.vpn && vpnState == "tun_running_unverified") "VPN adapter running" else if (active.vpn) "VPN not confirmed" else "Local proxy")
@@ -575,4 +580,41 @@ internal fun AppMark(size: androidx.compose.ui.unit.Dp = 36.dp) {
         Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(K.accentBrush),
         contentAlignment = Alignment.Center
     ) { Icon(KIcons.Power, null, tint = K.bg, modifier = Modifier.size(size * 0.56f)) }
+}
+
+
+@Composable
+private fun ManualDnsPanel(saved: String, editable: Boolean, canStart: () -> Boolean, onSave: (String) -> Unit) {
+    var draft by androidx.compose.runtime.saveable.rememberSaveable(saved) { mutableStateOf(saved) }
+    var error by remember(saved) { mutableStateOf<String?>(null) }
+    Panel {
+        SectionLabel("DNS resolver")
+        KeyValue("Saved DNS", saved.ifBlank { "Automatic" }, mono = true)
+        KField(draft, { draft = it; error = null }, "DNS IP or IP:port (empty = Auto)",
+            enabled = editable, mono = true)
+        Note("IPv4 or IPv6 literal; IPv6 with a port must use brackets. Manual DNS is ordinary UDP/TCP, not encrypted DoH. Protected modes send it through their exit; local modes use the selected resolver directly. Auto uses the existing DNS policy.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SecondaryButton("Save DNS", {
+                if (canStart()) {
+                    try {
+                        val normalized = Mobilebridge.validateDNSOverride(draft)
+                        onSave(normalized)
+                        draft = normalized
+                        error = null
+                    } catch (e: Exception) {
+                        error = e.message ?: "Invalid DNS address"
+                    }
+                }
+            }, Modifier.weight(1f), enabled = editable && draft != saved)
+            SecondaryButton("Automatic", {
+                if (canStart()) {
+                    onSave("")
+                    draft = ""
+                    error = null
+                }
+            }, Modifier.weight(1f), enabled = editable && (saved.isNotBlank() || draft.isNotBlank()))
+        }
+        error?.let { Note(it, Tone.Warn) }
+        Note("Saved for the next connection. Built-in encrypted fallback remains available outside Serverless; Serverless retains its FakeDNS and pinned host rules.")
+    }
 }

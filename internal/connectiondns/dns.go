@@ -33,9 +33,8 @@ func MobileResolvers(mode, exitSOCKS string) (smartproxy.Resolver, smartproxy.Re
 	return MobileResolversWithCustom(mode, exitSOCKS, "")
 }
 
-// MobileResolversWithCustom adds an explicitly selected DNS IP for Balanced/Fast.
-// Strict exit-only modes intentionally ignore it so a user setting cannot leak
-// protected DNS outside the verified exit.
+// MobileResolversWithCustom uses a selected resolver directly in local modes
+// and exclusively through the verified exit in strict modes.
 func MobileResolversWithCustom(mode, exitSOCKS, customDNS string) (smartproxy.Resolver, smartproxy.Resolver, error) {
 	return MobileResolversPolicy(mode, exitSOCKS, customDNS, false)
 }
@@ -95,17 +94,17 @@ func MobileResolversPolicy(mode, exitSOCKS, customDNS string, encryptedOnly bool
 		endpoints = append(endpoints, ECHEndpoint())
 	}
 	var system func(context.Context, string, string) ([]net.IP, error)
-	if strict || serverless || encryptedOnly {
-		system = func(context.Context, string, string) ([]net.IP, error) {
-			return nil, errors.New("system DNS disabled for protected or Serverless DNS routes")
-		}
-	} else if strings.TrimSpace(customDNS) != "" {
+	if strings.TrimSpace(customDNS) != "" {
 		resolver, err := resolverForServer(customDNS, "", dial)
 		if err != nil {
 			return nil, nil, err
 		}
 		system = func(ctx context.Context, network, host string) ([]net.IP, error) {
 			return resolver.LookupIP(ctx, network, host)
+		}
+	} else if strict || encryptedOnly {
+		system = func(context.Context, string, string) ([]net.IP, error) {
+			return nil, errors.New("system DNS disabled for protected DNS routes")
 		}
 	}
 	options := smartproxy.TrustedOptions{
@@ -126,9 +125,9 @@ func MobilePacketDNS(mode, exitSOCKS string) (func(context.Context, []byte) ([]b
 }
 
 // MobilePacketDNSWithCustom tries an explicitly selected DNS IP first for
-// Balanced/Fast, then retains the existing encrypted DoH fallback. A SOCKS
-// upstream forces custom DNS over TCP through that exit. Strict modes never
-// use the plaintext override.
+// local and strict modes, then retains encrypted DoH fallback. A SOCKS
+// upstream forces custom DNS over TCP through that exit. Strict modes require
+// that exit and never fall back to a direct plaintext or system resolver.
 func MobilePacketDNSWithCustom(mode, exitSOCKS, customDNS string) (func(context.Context, []byte) ([]byte, error), func(), error) {
 	strict := mode == "aether" || mode == "psiphon" || mode == "tor"
 	if mode == "serverless" && strings.TrimSpace(exitSOCKS) == "" {
@@ -159,7 +158,7 @@ func MobilePacketDNSWithCustom(mode, exitSOCKS, customDNS string) (func(context.
 		return exchange, func() {}, nil
 	}
 	exchange, closeIdle := smartproxy.NewWireDoH(PacketEndpoints(!strict && exitSOCKS == ""), dial, nil)
-	if strict || strings.TrimSpace(customDNS) == "" {
+	if strings.TrimSpace(customDNS) == "" {
 		return exchange, closeIdle, nil
 	}
 	customExchange, err := NewCustomWireDNS(customDNS, dial)
