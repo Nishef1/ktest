@@ -28,7 +28,7 @@ type nativeOptions struct {
 	profile    *aether.Profile // automatic discovery preserves exact variants
 	// Only sequential session launchers set this map. Parallel discovery
 	// deliberately keeps its existing identity serialization.
-	identityChecks map[string]error
+	identityChecks       map[string]error
 	preferCachedIdentity bool
 }
 

@@ -43,3 +43,17 @@ func TestGatewayMemorySeparatesCarrierAndFamily(t *testing.T) {
 		t.Fatal("stale scope accepted")
 	}
 }
+
+func TestGatewayMemoryRejectsWrongFamilyLegacyRing(t *testing.T) {
+	dir := t.TempDir()
+	m := &nativeGatewayMemory{key: "network", live: filepath.Join(dir, "last.toml"), saved: filepath.Join(dir, "missing.json"), carrier: "masque-h2"}
+	if err := os.WriteFile(m.live, []byte("peer = \"[2606:4700:103::1]:443\"\ncarrier = \"masque-h2\"\nrecent = []\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m.restore()
+	raw, _ := os.ReadFile(m.live)
+	var got gatewayRing
+	if err := toml.Unmarshal(raw, &got); err != nil || got.Peer != "" || len(got.Recent) != 0 {
+		t.Fatalf("IPv6-only cached peer reused for IPv4: %+v, %v", got, err)
+	}
+}
