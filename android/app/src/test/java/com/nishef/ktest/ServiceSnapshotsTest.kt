@@ -47,4 +47,25 @@ class ServiceSnapshotsTest {
         assertFalse(canStartNativeSession(idle, vpn.copy(state = "stopping")))
         assertTrue(canStartNativeSession(idle.copy(connectionState = "failed"), vpn.copy(state = "revoked")))
     }
+
+    @Test fun verifiedExitDoesNotCertifyMissingRequestedTun() {
+        val settings = ActiveConnectionSettings(
+            ConnectionOptions.from(emptyMap<String, Any>()), "aether", "auto", true, "both", "{}")
+        val proxy = ProxyServiceSnapshot(connectionState = "connected",
+            verifiedExitIP = "192.0.2.1", activeSettings = settings)
+        assertEquals("VPN inactive", activeConnectionLabel(proxy, VpnServiceSnapshot()))
+        assertEquals("Connected", activeConnectionLabel(proxy,
+            VpnServiceSnapshot(state = "tun_running_unverified")))
+    }
+
+    @Test fun newProcessStartsWithoutRestoredConnectionProof() {
+        val proxy = ProxyServiceSnapshot()
+        val vpn = VpnServiceSnapshot()
+        assertEquals("disconnected", proxy.connectionState)
+        assertEquals("disconnected", vpn.state)
+        assertTrue(proxy.verifiedExitIP.isEmpty())
+        assertNull(proxy.activeSettings)
+        assertEquals(0L, proxy.connectedAt)
+        assertTrue(canStartNativeSession(proxy, vpn))
+    }
 }

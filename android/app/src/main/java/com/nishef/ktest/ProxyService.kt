@@ -496,8 +496,13 @@ class ProxyService : Service() {
                                     check(android.net.VpnService.prepare(this@ProxyService) == null) {
                                         "Android VPN permission was revoked. Reconnect manually."
                                     }
-                                    KTestVpnService.markStarting()
-                                    startVpn()
+                                    val token = KTestVpnService.markStarting()
+                                    try {
+                                        startVpn(token)
+                                    } catch (e: Exception) {
+                                        KTestVpnService.cancelPendingStart(e.message ?: "Android VPN start failed")
+                                        throw e
+                                    }
                                 }
                                 withTimeout(20_000L) {
                                     val result = KTestVpnService.snapshot.first {
@@ -724,7 +729,15 @@ class ProxyService : Service() {
                             // refreshes its notification, avoiding background-start
                             // restrictions during an automatic handover.
                             request.putExtra(EXTRA_RECOVERY_EPOCH, epoch)
-                            startForegroundService(request)
+                            try {
+                                startForegroundService(request)
+                            } catch (e: Exception) {
+                                stopping = true
+                                mutableSnapshot.update { it.copy(connectionState = "failed", cleanupPending = true,
+                                    lastError = e.message ?: "Android refused automatic reconnect") }
+                                stopForeground(STOP_FOREGROUND_REMOVE)
+                                stopSelf()
+                            }
                         } else {
                             stopForeground(STOP_FOREGROUND_REMOVE)
                             lastError = "The old VPN did not shut down cleanly; automatic reconnect was stopped."
@@ -870,22 +883,27 @@ class ProxyService : Service() {
         super.onDestroy()
     }
 
-    private fun startVpn() {
+    private fun startVpn(token: Long) {
         // Errors must propagate to the active connection, not leave the UI
         // showing a functioning device VPN when only local SOCKS is live.
         val underlyingHandle = getSystemService(ConnectivityManager::class.java).activeNetwork?.networkHandle ?: -1L
         startForegroundService(Intent(this, KTestVpnService::class.java).apply {
             action = KTestVpnService.ACTION_START
             putExtra(KTestVpnService.EXTRA_UNDERLYING_NETWORK_HANDLE, underlyingHandle)
+            putExtra(KTestVpnService.EXTRA_START_TOKEN, token)
         })
     }
 
     private fun stopVpn() {
         // The first stop request moves the service to "stopping" immediately.
         // Do not enqueue a second ACTION_STOP from the canceled startup's finally block.
+        if (KTestVpnService.cancelPendingStart()) return
         if (KTestVpnService.state in setOf("disconnected", "stopping", "failed", "revoked")) return
         runCatching {
-            startService(Intent(this, KTestVpnService::class.java).apply { action = KTestVpnService.ACTION_STOP })
+            startService(Intent(this, KTestVpnService::class.java).apply {
+                action = KTestVpnService.ACTION_STOP
+                putExtra(KTestVpnService.EXTRA_START_TOKEN, KTestVpnService.currentStartToken())
+            })
         }
     }
 

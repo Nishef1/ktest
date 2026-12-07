@@ -31,6 +31,9 @@
             <intent-filter>
                 <action android:name="android.net.VpnService" />
             </intent-filter>
+            <!-- Requires an explicit user-selected core session. System-started
+                 always-on/lockdown is not implemented. -->
+            <meta-data android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON" android:value="false" />
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-initiated Android VPN TUN adapter controlled by the existing KTest Go core" />

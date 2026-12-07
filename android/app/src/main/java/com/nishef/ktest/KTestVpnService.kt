@@ -42,6 +42,9 @@ class KTestVpnService : VpnService() {
         const val ACTION_START = "com.nishef.ktest.VPN_START"
         const val ACTION_STOP = "com.nishef.ktest.VPN_STOP"
         const val EXTRA_UNDERLYING_NETWORK_HANDLE = "underlying_network_handle"
+        internal const val EXTRA_START_TOKEN = "vpn_start_token"
+        @Volatile private var startToken = 0L
+        internal fun currentStartToken(): Long = startToken
         // Share the foreground notification with ProxyService: one status icon.
         private const val CHANNEL = ProxyService.CHANNEL
         private const val NOTIFICATION_ID = ProxyService.NOTIFICATION_ID
@@ -62,8 +65,21 @@ class KTestVpnService : VpnService() {
             private set(value) { mutableSnapshot.update { it.copy(ipv6RouteInstalled = value) } }
 
         /** Called by ProxyService right before ACTION_START so stale state is never observed. */
-        fun markStarting() {
+        fun markStarting(): Long {
+            check(!snapshot.value.cleanupPending && state in setOf("disconnected", "failed", "revoked"))
+            startToken++
             mutableSnapshot.value = VpnServiceSnapshot(state = "starting")
+            return startToken
+        }
+
+        // Called on Main, before the queued ACTION_START can run. No adapter
+        // has been acquired while the state is still "starting".
+        internal fun cancelPendingStart(error: String? = null): Boolean {
+            if (state != "starting") return false
+            startToken++
+            mutableSnapshot.value = VpnServiceSnapshot(
+                state = if (error == null) "disconnected" else "failed", lastError = error)
+            return true
         }
     }
 
@@ -91,7 +107,8 @@ class KTestVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
-                if (snapshot.value.cleanupPending || state != "starting") {
+                if (snapshot.value.cleanupPending || state != "starting" ||
+                    intent.getLongExtra(EXTRA_START_TOKEN, -1L) != currentStartToken()) {
                     if (!ownsTunnel) stopSelfResult(startId)
                     return START_NOT_STICKY
                 }
@@ -108,7 +125,7 @@ class KTestVpnService : VpnService() {
                     var adapterStopped = false
                     try {
                         Mobilebridge.setAndroidXrayTunPaths(applicationInfo.nativeLibraryDir, filesDir.canonicalPath)
-                        Mobilebridge.setAndroidVpnPacketAdapter(HevPacketAdapter(this@KTestVpnService))
+                        Mobilebridge.setAndroidVpnPacketAdapter(HevPacketAdapter(applicationContext))
                         val capability = JSONObject(Mobilebridge.vpnCapability())
                         require(capability.optBoolean("available")) {
                             capability.optString("reason", "Go packet transport is not available")
@@ -251,9 +268,14 @@ class KTestVpnService : VpnService() {
                 job.start()
             }
             ACTION_STOP -> {
+                if (intent.hasExtra(EXTRA_START_TOKEN) &&
+                    intent.getLongExtra(EXTRA_START_TOKEN, -1L) != currentStartToken()) {
+                    if (!ownsTunnel) stopSelfResult(startId)
+                    return START_NOT_STICKY
+                }
                 // A stop can arrive before the queued start; invalidate it.
                 if (!ownsTunnel) {
-                    if (state == "starting") state = "disconnected"
+                    cancelPendingStart()
                     stopSelfResult(startId)
                     return START_NOT_STICKY
                 }
