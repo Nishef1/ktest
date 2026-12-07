@@ -178,26 +178,28 @@ private fun KTestApp(appState: KTestActivityState) {
     val manualTesting = routePlan.manualBusy
     val scanBusy = tools.cdnStarting || tools.cdnStatus.optBoolean("running")
     val offline = !settings.connectionTaskBusy && !tools.networkTaskBusy && !scanBusy && !routeTargets.busy && !running && !connecting && !disconnecting && !connectAfterConsent && !routePlan.busy &&
-        !serviceTransitioning && serviceConnectionState != "connected" &&
-        vpnState in setOf("disconnected", "failed", "revoked")
+        !serviceTransitioning && canStartNativeSession(proxySnapshot, vpnSnapshot)
     val routeStatusReady = routePlan.report != null && routePlan.readError == null
     val scanStatusReady = tools.cdnStatusLoaded && tools.cdnStatusError == null
     // Failure to read a diagnostic status must not make Fast unusable.
     // Go independently checks whether an active scan is incompatible with startup.
     val connectBlocked = routePlan.busy ||
-        routeTargets.busy || scanBusy || settings.connectionTaskBusy || tools.networkTaskBusy
+        routeTargets.busy || scanBusy || settings.connectionTaskBusy || tools.networkTaskBusy ||
+        proxySnapshot.cleanupPending || vpnSnapshot.cleanupPending
     // Recheck actual state at invocation, not only a potentially stale enabled flag.
     val canStartOffline: () -> Boolean = {
         !settings.connectionTaskBusy && !tools.networkTaskBusy && !tools.cdnStarting &&
             !tools.cdnStatus.optBoolean("running") && !routePlan.busy && !routeTargets.busy &&
             !connecting && !disconnecting && !connectAfterConsent &&
-            ProxyService.connectionState in setOf("disconnected", "failed") &&
-            KTestVpnService.state in setOf("disconnected", "failed", "revoked")
+            canStartNativeSession(ProxyService.snapshot.value, KTestVpnService.snapshot.value)
     }
     val canTestRoutes = offline && destinationFamily == "both" && routeStatusReady && !routeTargets.busy && !settings.caBusy &&
         !scanBusy && scanStatusReady && activeMode.id in listOf("balanced", "fast")
     val linkState = when {
-        disconnecting || serviceConnectionState == "disconnecting" -> LinkState.Disconnecting
+        (proxySnapshot.cleanupPending && serviceConnectionState == "failed") ||
+            (vpnSnapshot.cleanupPending && vpnState == "failed") -> LinkState.Unavailable
+        disconnecting || serviceConnectionState == "disconnecting" ||
+            proxySnapshot.cleanupPending || vpnSnapshot.cleanupPending -> LinkState.Disconnecting
         serviceConnectionState in setOf("connecting", "recovering", "verifying", "activating_vpn") -> LinkState.Connecting
         serviceConnectionState == "failed" && !connecting -> if (activeMode.available) LinkState.Idle else LinkState.Unavailable
         running -> LinkState.Active

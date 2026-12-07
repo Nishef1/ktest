@@ -37,4 +37,14 @@ class ServiceSnapshotsTest {
             ProxyServiceSnapshot(connectionState = "connected", verifiedExitIP = "192.0.2.1"),
             VpnServiceSnapshot(state = "revoked", permissionRevoked = true)))
     }
+
+    @Test fun oldOwnerBlocksNewSessionUntilBothCleanupsFinish() {
+        val idle = ProxyServiceSnapshot()
+        val vpn = VpnServiceSnapshot()
+        assertTrue(canStartNativeSession(idle, vpn))
+        assertFalse(canStartNativeSession(idle.copy(cleanupPending = true), vpn))
+        assertFalse(canStartNativeSession(idle, vpn.copy(cleanupPending = true)))
+        assertFalse(canStartNativeSession(idle, vpn.copy(state = "stopping")))
+        assertTrue(canStartNativeSession(idle.copy(connectionState = "failed"), vpn.copy(state = "revoked")))
+    }
 }

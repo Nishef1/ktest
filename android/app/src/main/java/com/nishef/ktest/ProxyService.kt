@@ -62,6 +62,9 @@ class ProxyService : Service() {
         const val ACTION_REFRESH_NOTIFICATION = "com.nishef.ktest.REFRESH_STATUS"
         private val mutableSnapshot = MutableStateFlow(ProxyServiceSnapshot())
         internal val snapshot = mutableSnapshot.asStateFlow()
+        // Outlives an individual Android Service only for bounded ownership
+        // cleanup. The published gate prevents another owner from starting.
+        private val destructionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         var destinationFamily: String
             get() = mutableSnapshot.value.destinationFamily
@@ -126,6 +129,7 @@ class ProxyService : Service() {
     }
 
     private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var ownsCore = false
     private val mutex = Mutex()
     private val exitCheckMutex = Mutex()
     @Volatile private var sessionGeneration = 0L
@@ -371,6 +375,10 @@ class ProxyService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_CONNECT -> {
+                if (snapshot.value.cleanupPending || KTestVpnService.snapshot.value.cleanupPending) {
+                    if (!ownsCore) stopSelfResult(startId)
+                    return START_NOT_STICKY
+                }
                 if (wanted || stopping || startup?.isActive == true ||
                     KTestVpnService.state !in setOf("disconnected", "failed", "revoked")) return START_NOT_STICKY
                 val automaticRecovery = intent.getBooleanExtra(EXTRA_AUTOMATIC_RECOVERY, false)
@@ -380,8 +388,10 @@ class ProxyService : Service() {
                 if (automaticRecovery && vpnConsentLost(intent)) {
                     mutableSnapshot.update { it.copy(connectionState = "failed", activeSettings = null,
                         lastError = "Android VPN permission was revoked. Reconnect manually to grant permission.") }
+                    mutableSnapshot.update { it.copy(cleanupPending = ownsCore) }
+                    stopping = true
                     stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelfResult(startId)
+                    stopSelf()
                     return START_NOT_STICKY
                 }
                 if (!automaticRecovery) automaticRecoveryAttempts = 0
@@ -402,6 +412,7 @@ class ProxyService : Service() {
                 pendingUnderlyingNetwork = null
                 networkInvalidated = false
                 activeRequest = Intent(intent)
+                ownsCore = true
                 wanted = true
                 val generation = ++sessionGeneration
                 mutableSnapshot.value = ProxyServiceSnapshot(destinationFamily = family, connectionState = "connecting")
@@ -530,7 +541,7 @@ class ProxyService : Service() {
                                 if (networkInvalidated || reconnectJob?.isActive == true || pendingReconnect != null) break
                                 if (requestAutomaticRecovery()) break
                                 lastError = reason
-                                connectionState = "failed"
+                                mutableSnapshot.update { it.copy(connectionState = "failed", activeSettings = null, cleanupPending = true) }
                                 wanted = false
                                 break
                             }
@@ -554,7 +565,7 @@ class ProxyService : Service() {
                                 if (networkInvalidated || reconnectJob?.isActive == true || pendingReconnect != null) break
                                 if (requestAutomaticRecovery()) break
                                 lastError = reason
-                                connectionState = "failed"
+                                mutableSnapshot.update { it.copy(connectionState = "failed", activeSettings = null, cleanupPending = true) }
                                 wanted = false
                                 break
                             }
@@ -571,7 +582,7 @@ class ProxyService : Service() {
                         // withTimeout reports expiry as a cancellation; it is a real failure.
                         if (wanted) {
                             lastError = "Android VPN did not start within 20 seconds"
-                            connectionState = "failed"
+                            mutableSnapshot.update { it.copy(connectionState = "failed", activeSettings = null, cleanupPending = true) }
                         }
                         wanted = false
                     } catch (_: CancellationException) {
@@ -579,7 +590,7 @@ class ProxyService : Service() {
                     } catch (e: Exception) {
                         if (wanted) {
                             lastError = e.message ?: "Could not start connection"
-                            connectionState = "failed"
+                            mutableSnapshot.update { it.copy(connectionState = "failed", activeSettings = null, cleanupPending = true) }
                         }
                         wanted = false
                     } finally {
@@ -593,9 +604,10 @@ class ProxyService : Service() {
                                     // STOP/RECONNECT own final teardown. A canceled startup must
                                     // not remove their foreground notification or stop the service.
                                     if (!stopping) {
-                                        if (connectionState != "failed") connectionState = "disconnected"
+                                        stopping = true
+                                        mutableSnapshot.update { it.copy(cleanupPending = true) }
                                         stopForeground(STOP_FOREGROUND_REMOVE)
-                                        stopSelfResult(startId)
+                                        stopSelf()
                                     }
                                 }
                             }
@@ -604,9 +616,13 @@ class ProxyService : Service() {
                 }
             }
             ACTION_REFRESH_NOTIFICATION -> {
+                if (!ownsCore) {
+                    stopSelfResult(startId)
+                    return START_NOT_STICKY
+                }
                 // When the VPN-only foreground owner stops, keep the proxy's
                 // shared notification visible and restore the correct action.
-                if (wanted) {
+                if (wanted || stopping) {
                     val title = activeRequest?.getStringExtra(EXTRA_TITLE) ?: "KTest"
                     getSystemService(NotificationManager::class.java).notify(
                         NOTIFICATION_ID,
@@ -616,6 +632,10 @@ class ProxyService : Service() {
                 }
             }
             ACTION_VERIFY_EXIT -> {
+                if (!ownsCore) {
+                    stopSelfResult(startId)
+                    return START_NOT_STICKY
+                }
                 if (wanted && connectionState in setOf("connected", "limited") && !exitCheckInProgress) {
                     val generation = sessionGeneration
                     val title = activeRequest?.getStringExtra(EXTRA_TITLE) ?: "KTest"
@@ -626,7 +646,9 @@ class ProxyService : Service() {
                             val verified = verifyPublicExit(generation, manual = true)
                             withContext(Dispatchers.Main) {
                                 if (!wanted || generation != sessionGeneration || networkInvalidated ||
-                                    connectionState !in setOf("connected", "limited")) return@withContext
+                                    connectionState !in setOf("connected", "limited") ||
+                                    (snapshot.value.activeSettings?.vpn == true &&
+                                        KTestVpnService.state != "tun_running_unverified")) return@withContext
                                 if (recoverNewIPv6Route()) return@withContext
                                 connectionState = if (verified) "connected" else "limited"
                                 getSystemService(NotificationManager::class.java).notify(
@@ -674,7 +696,7 @@ class ProxyService : Service() {
                         try {
                             withTimeout(8_000L) {
                                 KTestVpnService.snapshot.first {
-                                    it.state in setOf("disconnected", "failed", "revoked")
+                                    !it.cleanupPending && it.state in setOf("disconnected", "failed", "revoked")
                                 }
                             }
                         } catch (_: TimeoutCancellationException) {
@@ -694,7 +716,9 @@ class ProxyService : Service() {
                             activeRequest = null
                             activeOptions = null
                             stopForeground(STOP_FOREGROUND_REMOVE)
-                            stopSelfResult(startId)
+                            stopping = true
+                            mutableSnapshot.update { it.copy(cleanupPending = true) }
+                            stopSelf()
                         } else if (vpnStopped) {
                             // Keep the foreground service alive until ACTION_CONNECT
                             // refreshes its notification, avoiding background-start
@@ -707,12 +731,18 @@ class ProxyService : Service() {
                             connectionState = "failed"
                             activeRequest = null
                             activeOptions = null
-                            stopSelfResult(startId)
+                            stopping = true
+                            mutableSnapshot.update { it.copy(cleanupPending = true) }
+                            stopSelf()
                         }
                     }
                 }
             }
             ACTION_STOP -> {
+                if (!ownsCore) {
+                    stopSelfResult(startId)
+                    return START_NOT_STICKY
+                }
                 if (connectionState == "disconnecting") return START_NOT_STICKY
                 connectionState = "disconnecting"
                 // A previous teardown may have cleared activeRequest while
@@ -756,7 +786,7 @@ class ProxyService : Service() {
                         try {
                             withTimeout(8_000L) {
                                 KTestVpnService.snapshot.first {
-                                    it.state in setOf("disconnected", "failed", "revoked")
+                                    !it.cleanupPending && it.state in setOf("disconnected", "failed", "revoked")
                                 }
                             }
                         } catch (_: TimeoutCancellationException) {
@@ -765,10 +795,11 @@ class ProxyService : Service() {
                     }
                     withContext(Dispatchers.Main) {
                         if (vpnStopped) {
-                            connectionState = "disconnected"
+                            // Do not publish Offline until onDestroy has joined
+                            // every worker, including any outstanding IP check.
+                            mutableSnapshot.update { it.copy(cleanupPending = true) }
                             stopForeground(STOP_FOREGROUND_REMOVE)
-                            stopping = false
-                            stopSelfResult(startId)
+                            stopSelf()
                         } else {
                             // Fail closed: do not accept another session while
                             // Android may still have the old TUN interface open.
@@ -794,32 +825,48 @@ class ProxyService : Service() {
     }
 
     override fun onDestroy() {
-        clearNetworkWatch()
-        val wasWanted = wanted
-        mutableSnapshot.update { it.copy(activeSettings = null) }
-        wanted = false
-        if (wasWanted && connectionState !in setOf("disconnecting", "recovering", "failed")) {
-            connectionState = "failed"
-            if (lastError == null) lastError = "Connection service stopped unexpectedly"
-        } else if (!wasWanted && connectionState !in setOf("disconnecting", "recovering", "failed")) {
-            connectionState = "disconnected"
+        // A service created by an obsolete notification/STOP must not stop
+        // a global Go diagnostic or another service's native session.
+        if (!ownsCore) {
+            worker.cancel()
+            super.onDestroy()
+            return
         }
+        stopping = true
+        val previous = snapshot.value
+        val error = previous.lastError ?: if (wanted && previous.connectionState != "failed")
+            "Connection service stopped unexpectedly" else null
+        mutableSnapshot.update {
+            it.copy(cleanupPending = true, connectionState = "disconnecting",
+                activeSettings = null, connectedAt = 0, verifiedExitIP = "",
+                verifiedExitCountry = "", verifiedExitReport = "", exitCheckInProgress = false,
+                exitCheckError = "", lastError = error)
+        }
+        wanted = false
+        sessionGeneration++
+        reconnectEpoch++
+        clearNetworkWatch()
+        reconnectJob?.cancel()
+        pendingReconnect = null
         activeRequest = null
         activeOptions = null
-        connectedAt = 0
-        sessionGeneration++
-        exitCheckInProgress = false
-        verifiedExitIP = ""
-        verifiedExitCountry = ""
-        verifiedExitReport = ""
-        exitCheckError = ""
         stopVpn()
-        startup?.cancel()
         Mobilebridge.cancelProxyStart()
-        worker.launch(NonCancellable) {
-            mutex.withLock { Mobilebridge.stopProxy() }
-        }
+        val oldWorkers = worker.coroutineContext[Job]
         worker.cancel()
+        destructionScope.launch {
+            // Joining the entire old scope also waits for its NonCancellable
+            // finally blocks. No previous job can run after the gate opens.
+            oldWorkers?.join()
+            val failure = runCatching { mutex.withLock { Mobilebridge.stopProxy() } }.exceptionOrNull()
+            withContext(Dispatchers.Main) {
+                mutableSnapshot.update {
+                    it.copy(connectionState = if (error != null || failure != null) "failed" else "disconnected",
+                        lastError = failure?.let { "Native cleanup failed; restart KTest: ${it.message}" } ?: error,
+                        cleanupPending = failure != null)
+                }
+            }
+        }
         super.onDestroy()
     }
 
@@ -843,6 +890,18 @@ class ProxyService : Service() {
     }
 
     private fun notification(title: String, active: Boolean = false, limited: Boolean = false): Notification {
+        val current = snapshot.value
+        val healthy = current.connectionState in setOf("connected", "limited") &&
+            activeConnectionLabel(current, KTestVpnService.snapshot.value) == "Connected"
+        val label = when {
+            current.cleanupPending || current.connectionState == "disconnecting" -> "Disconnecting"
+            current.connectionState == "recovering" -> "Recovering"
+            current.connectionState == "failed" -> "Connection failed"
+            healthy -> "Connected"
+            current.connectionState in setOf("connected", "limited") ->
+                activeConnectionLabel(current, KTestVpnService.snapshot.value)
+            else -> "Connecting"
+        }
         val open = PendingIntent.getActivity(
             this, 1, Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
@@ -855,24 +914,25 @@ class ProxyService : Service() {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_ktest)
             .setColor(0xFF5EF2C4.toInt())
-            .setContentTitle(when {
-                active -> "Connected · $title"
-                limited -> "Proxy ready · public IP unverified"
-                else -> "Connecting · $title"
-            })
-            .setContentText(when {
-                active -> "Public HTTPS exit verified · local SOCKS/VPN path"
-                limited -> "Local route active; public Internet not confirmed"
+            .setContentTitle("$label · $title")
+            .setContentText(when (label) {
+                "Connected" -> "Public HTTPS exit verified"
+                "Unverified" -> "Local route active; public Internet not confirmed"
+                "VPN inactive" -> "Requested device VPN is not active"
+                "Disconnecting" -> "Releasing network resources"
+                "Recovering" -> "Restoring the connection"
+                "Connection failed" -> current.lastError ?: "Connection stopped"
                 else -> "Starting and verifying the route…"
             })
-            .setShowWhen(active)
-            .setUsesChronometer(active)
-            .setWhen(System.currentTimeMillis())
+            .setShowWhen(healthy)
+            .setUsesChronometer(healthy)
+            .setWhen(System.currentTimeMillis() -
+                if (healthy) (SystemClock.elapsedRealtime() - current.connectedAt).coerceAtLeast(0L) else 0L)
             .setContentIntent(open)
             .setOngoing(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setCategory(Notification.CATEGORY_SERVICE)
-            .addAction(Notification.Action.Builder(null, if (active) "Disconnect" else "Cancel", stop).build())
+            .addAction(Notification.Action.Builder(null, if (healthy || limited) "Disconnect" else "Cancel", stop).build())
             .build()
     }
 }

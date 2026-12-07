@@ -47,6 +47,7 @@ class KTestVpnService : VpnService() {
         private const val NOTIFICATION_ID = ProxyService.NOTIFICATION_ID
         private val mutableSnapshot = MutableStateFlow(VpnServiceSnapshot())
         internal val snapshot = mutableSnapshot.asStateFlow()
+        private val destructionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         var state: String
             get() = mutableSnapshot.value.state
@@ -67,6 +68,7 @@ class KTestVpnService : VpnService() {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var ownsTunnel = false
     @Volatile private var pending: Job? = null
     @Volatile private var startGeneration = 0L
     @Volatile private var tun: ParcelFileDescriptor? = null
@@ -81,8 +83,6 @@ class KTestVpnService : VpnService() {
         super.onCreate()
         // Register Xray's app-private/native paths before registering HEV as
         // fallback. Go owns selection and keeps both adapters on the same SOCKS policy.
-        Mobilebridge.setAndroidXrayTunPaths(applicationInfo.nativeLibraryDir, filesDir.canonicalPath)
-        Mobilebridge.setAndroidVpnPacketAdapter(HevPacketAdapter(this))
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "KTest connection", NotificationManager.IMPORTANCE_LOW)
         )
@@ -91,7 +91,12 @@ class KTestVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
+                if (snapshot.value.cleanupPending || state != "starting") {
+                    if (!ownsTunnel) stopSelfResult(startId)
+                    return START_NOT_STICKY
+                }
                 if (pending != null || tun != null || stopping) return START_NOT_STICKY
+                ownsTunnel = true
                 state = "preparing"
                 lastError = null
                 // Android requires foreground promotion immediately, before
@@ -102,6 +107,8 @@ class KTestVpnService : VpnService() {
                 val job = scope.launch(start = CoroutineStart.LAZY) {
                     var adapterStopped = false
                     try {
+                        Mobilebridge.setAndroidXrayTunPaths(applicationInfo.nativeLibraryDir, filesDir.canonicalPath)
+                        Mobilebridge.setAndroidVpnPacketAdapter(HevPacketAdapter(this@KTestVpnService))
                         val capability = JSONObject(Mobilebridge.vpnCapability())
                         require(capability.optBoolean("available")) {
                             capability.optString("reason", "Go packet transport is not available")
@@ -210,10 +217,13 @@ class KTestVpnService : VpnService() {
                         withContext(NonCancellable + Dispatchers.IO) { closeTunnel() }
                         withContext(NonCancellable + Dispatchers.Main) {
                             if (startGeneration == runGeneration) {
-                                if (adapterStopped) lastError = "Connection stopped; VPN packet adapter became unhealthy"
-                                state = "disconnected"
+                                stopTargetState = if (adapterStopped) "failed" else "disconnected"
+                                stopTargetError = if (adapterStopped) "Connection stopped; VPN packet adapter became unhealthy" else null
+                                stopping = true
+                                mutableSnapshot.update { it.copy(state = "stopping", cleanupPending = true,
+                                    capabilityReport = "", lastError = stopTargetError) }
                                 releaseForegroundNotification()
-                                stopSelfResult(startId)
+                                stopSelf()
                             }
                         }
                     } catch (e: CancellationException) {
@@ -224,10 +234,13 @@ class KTestVpnService : VpnService() {
                         withContext(NonCancellable + Dispatchers.IO) { closeTunnel() }
                         withContext(NonCancellable + Dispatchers.Main) {
                             if (startGeneration == runGeneration) {
-                                lastError = errorMessage
-                                state = "failed"
+                                stopTargetState = "failed"
+                                stopTargetError = errorMessage
+                                stopping = true
+                                mutableSnapshot.update { it.copy(state = "stopping", cleanupPending = true,
+                                    capabilityReport = "", lastError = errorMessage) }
                                 releaseForegroundNotification()
-                                stopSelfResult(startId)
+                                stopSelf()
                             }
                         }
                     } finally {
@@ -238,6 +251,12 @@ class KTestVpnService : VpnService() {
                 job.start()
             }
             ACTION_STOP -> {
+                // A stop can arrive before the queued start; invalidate it.
+                if (!ownsTunnel) {
+                    if (state == "starting") state = "disconnected"
+                    stopSelfResult(startId)
+                    return START_NOT_STICKY
+                }
                 requestTunnelStop("disconnected", null)
             }
             else -> stopSelf()
@@ -249,18 +268,42 @@ class KTestVpnService : VpnService() {
         // Android may call onRevoke off the main thread. Serialize it with
         // ACTION_START/STOP and the terminal publication on Main.
         scope.launch(Dispatchers.Main.immediate) {
-            requestTunnelStop("revoked", "Android revoked the VPN permission")
+            if (ownsTunnel) requestTunnelStop("revoked", "Android revoked the VPN permission")
+            else if (state == "starting") {
+                mutableSnapshot.value = VpnServiceSnapshot(state = "revoked",
+                    lastError = "Android revoked the VPN permission", permissionRevoked = true)
+                stopSelf()
+            }
         }
     }
 
     override fun onDestroy() {
+        if (!ownsTunnel) {
+            scope.cancel()
+            super.onDestroy()
+            return
+        }
         startGeneration++
-        pending?.cancel()
-        pending = null
-        closeTunnel()
+        val terminal = if (snapshot.value.permissionRevoked || stopTargetState == "revoked") "revoked"
+            else if (stopTargetState == "failed" || !stopping) "failed" else "disconnected"
+        val error = stopTargetError ?: if (!stopping) "Android VPN service stopped unexpectedly" else null
+        mutableSnapshot.update { it.copy(state = "stopping", cleanupPending = true, capabilityReport = "") }
+        val oldWorkers = scope.coroutineContext[Job]
         scope.cancel()
-        // Preserve terminal failures/revocations for late UI subscribers.
-        if (state !in setOf("failed", "revoked")) state = "disconnected"
+        destructionScope.launch {
+            // A cancelled JNI attach can finish late. Join before closing its
+            // descriptor, and publish terminal state only after native cleanup.
+            oldWorkers?.join()
+            val failure = runCatching { closeTunnel() }.exceptionOrNull()
+            withContext(Dispatchers.Main) {
+                mutableSnapshot.update {
+                    it.copy(state = if (failure != null) "failed" else terminal,
+                        lastError = failure?.let { "VPN cleanup failed; restart KTest: ${it.message}" } ?: error,
+                        ipv6RouteInstalled = false, capabilityReport = "",
+                        permissionRevoked = terminal == "revoked", cleanupPending = failure != null)
+                }
+            }
+        }
         super.onDestroy()
     }
 
@@ -300,11 +343,10 @@ class KTestVpnService : VpnService() {
             closeTunnel()
             withContext(Dispatchers.Main) {
                 mutableSnapshot.update {
-                    it.copy(state = stopTargetState, lastError = stopTargetError,
-                        capabilityReport = "", permissionRevoked = stopTargetState == "revoked")
+                    it.copy(state = "stopping", lastError = stopTargetError,
+                        capabilityReport = "", permissionRevoked = stopTargetState == "revoked", cleanupPending = true)
                 }
                 releaseForegroundNotification()
-                stopping = false
                 stopSelf()
             }
         }

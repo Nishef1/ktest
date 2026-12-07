@@ -12,7 +12,8 @@ internal data class ProxyServiceSnapshot(
     val verifiedExitReport: String = "",
     val exitCheckError: String = "",
     val exitCheckInProgress: Boolean = false,
-    val activeSettings: ActiveConnectionSettings? = null
+    val activeSettings: ActiveConnectionSettings? = null,
+    val cleanupPending: Boolean = false
 )
 
 internal data class ActiveConnectionSettings(
@@ -30,7 +31,8 @@ internal data class VpnServiceSnapshot(
     val lastError: String? = null,
     val ipv6RouteInstalled: Boolean = false,
     val capabilityReport: String = "",
-    val permissionRevoked: Boolean = false
+    val permissionRevoked: Boolean = false,
+    val cleanupPending: Boolean = false
 )
 
 
@@ -40,3 +42,10 @@ internal fun activeConnectionLabel(proxy: ProxyServiceSnapshot, vpn: VpnServiceS
     proxy.connectionState != "connected" || proxy.verifiedExitIP.isBlank() -> "Unverified"
     else -> "Connected"
 }
+
+
+/** Never admit new native work until both previous owners have released resources. */
+internal fun canStartNativeSession(proxy: ProxyServiceSnapshot, vpn: VpnServiceSnapshot): Boolean =
+    !proxy.cleanupPending && !vpn.cleanupPending &&
+        proxy.connectionState in setOf("disconnected", "failed") &&
+        vpn.state in setOf("disconnected", "failed", "revoked")
