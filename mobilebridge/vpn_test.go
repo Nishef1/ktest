@@ -2,11 +2,14 @@ package mobilebridge
 
 import (
 	"encoding/json"
+	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Nishef1/ktest/internal/smartproxy"
 )
 
 type fakePacketAdapter struct {
@@ -116,6 +119,37 @@ func TestVpnPortRefusesWhenPacketGateIsClosed(t *testing.T) {
 	}
 	if err := AttachVpnTun(5); err == nil || d.starts != 0 {
 		t.Fatalf("closed gate attached the packet adapter: %v starts=%d", err, d.starts)
+	}
+}
+
+func TestServerlessPacketEndpointUsesOneNativeProfile(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	s := &proxySession{mode: "serverless", family: "both", socks: listener,
+		localCores: &localCoreSet{upstreams: []smartproxy.Upstream{{Addr: "127.0.0.1:19000", LocalBypass: true}}}}
+	addr, prefer, err := vpnPacketEndpoint(s)
+	if err != nil || !prefer || addr != "127.0.0.1:19000" {
+		t.Fatalf("native profile not selected: %s, %v, %v", addr, prefer, err)
+	}
+	for _, family := range []string{"ipv4", "ipv6"} {
+		s.family = family
+		addr, prefer, err := vpnPacketEndpoint(s)
+		if err != nil || prefer || addr != listener.Addr().String() {
+			t.Fatalf("family %s bypassed Go enforcement: %s, %v, %v", family, addr, prefer, err)
+		}
+	}
+	s.family = "both"
+	s.localCores.upstreams[0].Addr = "192.0.2.1:19000"
+	if _, _, err := vpnPacketEndpoint(s); err == nil {
+		t.Fatal("non-loopback Serverless endpoint accepted")
+	}
+	s.localCores.upstreams[0].Addr = "127.0.0.1:19000"
+	s.split = true
+	if _, _, err := vpnPacketEndpoint(s); err == nil {
+		t.Fatal("direct native path accepted incompatible Go split policy")
 	}
 }
 

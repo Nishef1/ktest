@@ -6,13 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"strconv"
 	"sync"
 )
 
 // AndroidVpnPacketAdapter is the HEV fallback adapter for Android's TUN fd.
 // Implementations only run packet forwarding; they do not choose routes or
 // establish a separate Internet exit. The preferred Xray TUN engine is managed
-// by Go and sends its flows to the same local SOCKS policy engine.
+// by Go and forwards flows to the session's chosen loopback SOCKS endpoint.
 //
 // All methods intentionally use gomobile-bind-compatible primitive types.
 type AndroidVpnPacketAdapter interface {
@@ -209,6 +211,7 @@ func vpnReportLocked() vpnReport {
 func vpnReportWithRecoveryLocked(recoverAdapter bool) vpnReport {
 	proxyMu.Lock()
 	running := activeProxy != nil
+	serverlessDirect := running && activeProxy.mode == "serverless" && activeProxy.family == "both"
 	proxyMu.Unlock()
 	state := vpnReport{
 		ProxyRunning:           running,
@@ -243,6 +246,9 @@ func vpnReportWithRecoveryLocked(recoverAdapter bool) vpnReport {
 				state.PacketAdapter = activeAdapterName
 				state.FallbackReason = xrayFallbackReason
 				state.Reason = "Packet adapter is running; per-connection route selection remains owned by Go."
+				if serverlessDirect {
+					state.Reason = "Packet adapter is running; the selected native Serverless profile owns DNS and routing."
+				}
 			} else {
 				state.Active = false
 				state.FallbackReason = xrayFallbackReason
@@ -251,6 +257,8 @@ func vpnReportWithRecoveryLocked(recoverAdapter bool) vpnReport {
 					state.Reason = "The packet adapter stopped and automatic fallback failed; VPN traffic is not verified."
 				}
 			}
+		} else if serverlessDirect && packetAdapter != nil {
+			state.Reason = "Serverless packet routing is available. HEV is preferred; Xray TUN is the fallback."
 		} else if xrayTun != nil {
 			state.Reason = "Packet routing is available. Xray TUN will be attempted first; HEV is the automatic fallback."
 		} else {
@@ -283,9 +291,31 @@ func vpnCapabilityJSON(recoverAdapter bool) string {
 	return string(body)
 }
 
+// vpnPacketEndpoint chooses the packet path once for the whole TUN lifetime.
+// Dual-stack Serverless uses one official Xray mixed inbound across proxy,
+// TUN and adapter recovery. Single-family modes retain Go's family enforcement.
+func vpnPacketEndpoint(s *proxySession) (address string, preferHEV bool, err error) {
+	if s.mode == "serverless" && s.family == "both" {
+		if s.split || s.localCores == nil || len(s.localCores.upstreams) != 1 {
+			return "", false, errors.New("Serverless VPN requires one unsplit native profile")
+		}
+		u := s.localCores.upstreams[0]
+		host, port, splitErr := net.SplitHostPort(u.Addr)
+		number, portErr := strconv.Atoi(port)
+		if splitErr != nil || host != "127.0.0.1" || portErr != nil || number < 1 || number > 65535 || !u.LocalBypass || u.LocalDNS || u.Exit {
+			return "", false, errors.New("Serverless VPN requires a trusted IPv4 loopback SOCKS endpoint")
+		}
+		return u.Addr, true, nil
+	}
+	if s.socks == nil {
+		return "", false, errors.New("Go SOCKS listener is unavailable")
+	}
+	return s.socks.Addr().String(), false, nil
+}
+
 // AttachVpnTun is called only AFTER Android consent + Builder.establish().
-// Go starts Xray's TUN inbound first and falls back to HEV automatically.
-// Both adapters forward into the same adaptive Go SOCKS engine.
+// Dual-stack Serverless prefers HEV and one native profile. Xray's thin
+// SOCKS TUN is the fallback. Other modes retain their Xray-first policy.
 func AttachVpnTun(fd int) error {
 	if fd < 0 {
 		return errors.New("invalid Android TUN file descriptor")
@@ -304,18 +334,39 @@ func AttachVpnTun(fd int) error {
 		proxyMu.Unlock()
 		return errors.New("Go connection core stopped before TUN attachment")
 	}
-	endpoint := activeProxy.socks.Addr().String()
+	endpoint, preferHEV, err := vpnPacketEndpoint(activeProxy)
 	proxyMu.Unlock()
+	if err != nil {
+		return err
+	}
 
 	vpnTunFD, vpnSOCKSEndpoint = fd, endpoint
+	defer func() {
+		if !vpnActive {
+			vpnTunFD, vpnSOCKSEndpoint = -1, ""
+		}
+	}()
 	vpnRecoveryAttempts = 0
 	activePacketAdapter = nil
 	activeAdapterName = ""
 	xrayFallbackReason = ""
+	hevAttempted := preferHEV && packetAdapter != nil && packetAdapter.SupportsUDP() && packetAdapter.SupportsIPv6()
+	if hevAttempted {
+		if startHevFallbackLocked() {
+			activeAdapterName = "HEV (Serverless)"
+			vpnActive = true
+			return nil
+		}
+		vpnRecoveryAttempts++
+		xrayFallbackReason = "HEV Serverless startup failed"
+	}
 	if xrayTun != nil {
 		if xrayTun.Start(fd, endpoint) && xrayTun.IsRunning() {
 			activePacketAdapter = xrayTun
 			activeAdapterName = "Xray TUN"
+			if hevAttempted {
+				activeAdapterName = "Xray TUN (automatic fallback)"
+			}
 		} else {
 			vpnRecoveryAttempts++ // Count the initial Xray failure in the bounded recovery budget.
 			xrayFallbackReason = xrayTun.LastError()
@@ -326,6 +377,9 @@ func AttachVpnTun(fd int) error {
 		}
 	}
 	if activePacketAdapter == nil {
+		if hevAttempted {
+			return fmt.Errorf("Serverless packet adapters did not become healthy: %s", xrayFallbackReason)
+		}
 		if packetAdapter == nil || !packetAdapter.SupportsUDP() || !packetAdapter.SupportsIPv6() ||
 			!packetAdapter.Start(fd, endpoint) || !packetAdapter.IsRunning() {
 			if packetAdapter != nil {

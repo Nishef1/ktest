@@ -613,21 +613,19 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 	case dnsSOCKS != "":
 		dnsPolicy = "encrypted DNS through exit"
 	}
-	config.Resolve, config.Resolve6, err = connectiondns.MobileResolversPolicy(mode, dnsSOCKS, customDNS, family != "both")
-	if err != nil {
-		return "", err
-	}
-	exchange, closeDNS, err := connectiondns.MobilePacketDNSWithCustom(mode, dnsSOCKS, customDNS)
-	if err != nil {
-		return "", err
-	}
-	config.ExchangeDNS = exchange
+	closeDNS := func() {}
 	config.Split = split
-	if mode == "serverless" && family == "both" {
-		// The original Xray profile intercepts TCP and UDP port 53 itself.
-		// Preserve its FakeDNS answers and native timeout instead of imposing
-		// a second DNS protocol/timeout layer in Go.
-		config.ExchangeDNS = nil
+	if mode != "serverless" || family != "both" {
+		// Single-family destinations need Go's numeric family enforcement.
+		// In dual-stack Serverless, Xray alone owns names and packet DNS.
+		config.Resolve, config.Resolve6, err = connectiondns.MobileResolversPolicy(mode, dnsSOCKS, customDNS, family != "both")
+		if err != nil {
+			return "", err
+		}
+		config.ExchangeDNS, closeDNS, err = connectiondns.MobilePacketDNSWithCustom(mode, dnsSOCKS, customDNS)
+		if err != nil {
+			return "", err
+		}
 	}
 	keepDNS := false
 	defer func() {

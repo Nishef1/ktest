@@ -212,8 +212,8 @@ func launchAndroidServerless(ctx context.Context, nativeDir, privateDir, variant
 	readyCtx, finish := context.WithTimeout(ctx, 8*time.Second)
 	ready := byedpi.WaitReady(readyCtx, core.done, address)
 	if ready {
-		ready = serverlessSOCKSReady(readyCtx, address) &&
-			serverlessSOCKSUDPReady(readyCtx, address)
+		// UDP ASSOCIATE includes the SOCKS greeting; do not dial twice.
+		ready = serverlessSOCKSUDPReady(readyCtx, address)
 	}
 	finish()
 	if !ready || ctx.Err() != nil {
@@ -230,11 +230,10 @@ func launchAndroidServerless(ctx context.Context, nativeDir, privateDir, variant
 		if failure != nil {
 			return nil, failure
 		}
-		return nil, errors.New("Serverless Xray did not establish usable local SOCKS5 CONNECT and UDP ASSOCIATE; verify the pinned native core and profile")
+		return nil, errors.New("Serverless Xray did not establish local SOCKS5 greeting and UDP ASSOCIATE; verify the pinned native core and profile")
 	}
 	return &localCoreSet{
-		cores:            []*nativeCore{core},
-		serverlessConfig: payload,
+		cores: []*nativeCore{core},
 		upstreams: []smartproxy.Upstream{{
 			Name: core.method, Addr: core.address, LocalBypass: true,
 			// Xray has its own validated DNS chain; give it the requested name.

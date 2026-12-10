@@ -18,13 +18,12 @@ import (
 	"time"
 
 	"github.com/Nishef1/ktest/internal/coreprocess"
-	"github.com/Nishef1/ktest/internal/revive"
 	"github.com/Nishef1/ktest/internal/xraycfg"
 	"golang.org/x/sys/unix"
 )
 
 // xrayTunPacketAdapter runs the pinned Xray TUN inbound as the preferred
-// packet adapter. Xray forwards every flow to KTest's loopback Go SOCKS engine;
+// packet adapter. Xray forwards every flow to the session's loopback SOCKS endpoint;
 // it does not own route selection or an independent Internet exit.
 type boundedProcessLog struct {
 	mu    sync.Mutex
@@ -130,7 +129,7 @@ func (a *xrayTunPacketAdapter) Start(fd int, socksAddress string) bool {
 	}
 	host, portText, err := net.SplitHostPort(socksAddress)
 	if err != nil || host != "127.0.0.1" {
-		return fail(errors.New("Xray TUN accepts only KTest's loopback SOCKS listener"))
+		return fail(errors.New("Xray TUN accepts only the session's loopback SOCKS listener"))
 	}
 	port, err := strconv.Atoi(portText)
 	if err != nil || port < 1 || port > 65535 {
@@ -168,28 +167,17 @@ func (a *xrayTunPacketAdapter) Start(fd int, socksAddress string) bool {
 	proxyMu.Lock()
 	family := "both"
 	nativeProfile := false
-	var nativeConfig []byte
 	split := false
 	if activeProxy != nil {
 		if activeProxy.family != "" {
 			family = activeProxy.family
 		}
 		nativeProfile = activeProxy.mode == "serverless"
-		if nativeProfile && family == "both" && activeProxy.localCores != nil {
-			nativeConfig = activeProxy.localCores.serverlessConfig
-		}
 		split = activeProxy.split
 	}
 	proxyMu.Unlock()
 	var config []byte
-	assets := ""
-	if nativeProfile && family == "both" {
-		assets = filepath.Join(a.privateDir, "xray-serverless-assets")
-		if err := xraycfg.VerifyAndroidServerlessAssets(assets); err != nil {
-			return fail(err)
-		}
-		config, err = revive.TunProfile(nativeConfig, plan.MTU)
-	} else if nativeProfile {
+	if nativeProfile {
 		config, err = xraycfg.TunConfigForNativeProfile(port, plan.MTU, family)
 	} else if split {
 		config, err = xraycfg.TunConfigForSplit(port, plan.MTU, family)
@@ -241,9 +229,6 @@ func (a *xrayTunPacketAdapter) Start(fd int, socksAddress string) bool {
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := coreprocess.Command(ctx, binary, "run", "-c", configPath)
 	cmd.Env = withEnvValue(withEnvValue(os.Environ(), "xray.tun.fd", "3"), "XRAY_TUN_FD", "3")
-	if assets != "" {
-		cmd.Env = withEnvValue(cmd.Env, "XRAY_LOCATION_ASSET", assets)
-	}
 	cmd.ExtraFiles = []*os.File{tunFile}
 	startupLog := &boundedProcessLog{limit: 4096}
 	cmd.Stdout, cmd.Stderr = io.Discard, startupLog
