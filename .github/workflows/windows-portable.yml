@@ -92,16 +92,16 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $revision = "6eb463a6758fb48cd101bc55dfd057e6e9d98af1"
+          $revision = "caf11b2d799325453e7eb9faa7217f771a268bfb"
           $destination = "portable/ktest/cores/zapret2"
           New-Item -ItemType Directory -Force -Path $destination, "$destination/lua" | Out-Null
           $files = @(
-            @{ src="zapret-winws/winws2.exe"; dest="winws2.exe"; blob="8ffd2def2df7dc3e8b1623fdb9a67a94e916fa21" },
+            @{ src="zapret-winws/winws2.exe"; dest="winws2.exe"; blob="183107fa1586912f17b3c140eaef81fdd9586d48" },
             @{ src="zapret-winws/cygwin1.dll"; dest="cygwin1.dll"; blob="1bb2e05c6d5458ad7987859a17172b635e87b9c5" },
             @{ src="zapret-winws/WinDivert.dll"; dest="WinDivert.dll"; blob="2c55eeb6921351a6cad292a900f4b8d7d41c4bcc" },
             @{ src="zapret-winws/WinDivert64.sys"; dest="WinDivert64.sys"; blob="218ccaf423ef0a67696226f9ef3a09149e4441d0" },
-            @{ src="zapret-winws/lua/zapret-lib.lua"; dest="lua/zapret-lib.lua"; blob="c954afd0718534f2eb49d67f08a291e325f68cb1" },
-            @{ src="zapret-winws/lua/zapret-antidpi.lua"; dest="lua/zapret-antidpi.lua"; blob="80f372a63774ca10ce85fd7dcd5d1e95c3f5bfb7" }
+            @{ src="zapret-winws/lua/zapret-lib.lua"; dest="lua/zapret-lib.lua"; blob="92fb6a01b78597f673cc20dd869a9d1bf7d41b27" },
+            @{ src="zapret-winws/lua/zapret-antidpi.lua"; dest="lua/zapret-antidpi.lua"; blob="9022555c59d7e986a7385c2ecae524130ae9cc7b" }
           )
           foreach ($f in $files) {
             $path = Join-Path $destination $f.dest
@@ -115,7 +115,7 @@ jobs:
           }
           $driver = Get-AuthenticodeSignature -FilePath "$destination/WinDivert64.sys"
           if ($driver.Status -ne "Valid") { throw "WinDivert64.sys driver signature is not valid: $($driver.Status)" }
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/bol-van/zapret2/v1.0.5.2/docs/LICENSE.txt" -OutFile "portable/ktest/THIRD_PARTY/Zapret2-MIT.txt"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/bol-van/zapret2/v1.0.8/docs/LICENSE.txt" -OutFile "portable/ktest/THIRD_PARTY/Zapret2-MIT.txt"
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/basil00/WinDivert/v2.2.2/LICENSE" -OutFile "portable/ktest/THIRD_PARTY/WinDivert-LICENSE.txt"
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/gcc-mirror/gcc/2d1f1bc18a59c0f106c551304ac459ad7781a711/COPYING3" -OutFile "portable/ktest/THIRD_PARTY/Cygwin-GPL-3.0.txt"
           $env:KTEST_ZAPRET_DIR = (Resolve-Path $destination).Path

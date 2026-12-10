@@ -46,7 +46,7 @@ jobs:
         run: |
           go mod download
           go mod verify
-          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
       - name: Scan reachable vulnerabilities in target source
         env:
           GOOS: ${{ matrix.goos }}

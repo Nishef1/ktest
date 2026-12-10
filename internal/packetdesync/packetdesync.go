@@ -27,16 +27,16 @@ const (
 )
 
 // Source files are pinned to the official zapret-win-bundle Git tree at
-// 6eb463a6758fb48cd101bc55dfd057e6e9d98af1, carrying Zapret2 1.0.5.2.
+// caf11b2d799325453e7eb9faa7217f771a268bfb, carrying Zapret2 1.0.8.
 // Pinned SHA-256 digests were obtained from the Git-blob-verified Windows
 // artifact in CI. Verify at runtime too, not merely file presence.
 var pinned = map[string]string{
-	"winws2.exe":             "eb9807972c15f05a00416b0549d766a71c9186f8101d406e3cc6c16278164d9e",
+	"winws2.exe":             "9118b6b67c9f666f22c86f79323937b8f0d79f4358f1eec96f6c00cbdd61bed6",
 	"cygwin1.dll":            "103104a52e5293ce418944725df19e2bf81ad9269b9a120d71d39028e821499b",
 	"WinDivert.dll":          "16abd6a029e65557c6a309bea7b13bf81fff4e193567582e1cddbf6719f323e0",
 	"WinDivert64.sys":        "8da085332782708d8767bcace5327a6ec7283c17cfb85e40b03cd2323a90ddc2",
-	"lua/zapret-lib.lua":     "cb21ddedd08fa78f87c091de33bdd7e5c0bd24adfff4868078f77197c5992137",
-	"lua/zapret-antidpi.lua": "31c9dd75b0bd55e98e5306293f2be81e9d2ecadcbbf9157394ff37dcff7dc85a",
+	"lua/zapret-lib.lua":     "79046853613128d8fcba19921a90ec91187f877ead6b893b155c1d7f7804e74e",
+	"lua/zapret-antidpi.lua": "ff6165a12d37915a98caef6462fe5bdd0138e567e447d1f65e33b5bb4e398424",
 }
 
 func VerifyBundle(dir string) error {

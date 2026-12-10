@@ -4,7 +4,7 @@
 
 Status: **Windows A/B pilot and explicitly selected experimental Windscribe bridge implemented (2026-10-18); no real ISP/device packet-capture result has been measured.** The bridge now detects the app's requested node through its existing HTTP CONNECT path. Packet manipulation stays off in ordinary local-bridge sessions. This document does not establish success on any Iranian ISP; general/default enablement still requires live validation.
 
-Upstream: https://github.com/bol-van/zapret2 (latest release verified 2026-10-18: v1.0.5.2). The original zapret1 is EOL and must not be chosen for new integration. Official docs:
+Upstream: https://github.com/bol-van/zapret2 (latest release verified 2026-10-18: v1.0.8). The original zapret1 is EOL and must not be chosen for new integration. Official docs:
 - https://github.com/bol-van/zapret2/blob/master/docs/readme.md
 - https://github.com/bol-van/zapret2/blob/master/docs/manual.en.md
 - https://github.com/bol-van/zapret2/blob/master/docs/compile/build_howto_windows.txt
