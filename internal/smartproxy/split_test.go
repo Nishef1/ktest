@@ -3,6 +3,7 @@ package smartproxy
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -47,6 +48,25 @@ func TestSplitPolicyDoesNotInferSharedIPOrReuseUnknownFake(t *testing.T) {
 		}
 		if _, _, direct, reject := fresh.target(ip.String()); direct || !reject {
 			t.Fatal("stale synthetic destination reused")
+		}
+	}
+	for i := 0; i < 4097; i++ {
+		name := fmt.Sprintf("long-session-%d.example.ir", i)
+		ip, err := p.fake(name, i%2 == 0)
+		if err != nil {
+			t.Fatalf("premature session capacity at %d: %v", i, err)
+		}
+		if got, _, direct, reject := p.target(ip.String()); got != name || !direct || reject {
+			t.Fatalf("incorrect long-session identity: %s %s", ip, got)
+		}
+	}
+	for _, v6 := range []bool{false, true} {
+		ip, err := p.fake("a.example.ir", v6)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _, direct, reject := p.target(ip.String()); got != "a.example.ir" || !direct || reject {
+			t.Fatal("existing identity lost after exceeding old session capacity")
 		}
 	}
 	if _, err := NewSplitPolicy("", "0.0.0.0/0", false); err == nil {

@@ -32,12 +32,11 @@ type SplitPolicy struct {
 	cidrs  []netip.Prefix
 	lan    bool
 	mu     sync.Mutex
-	byName map[string]netip.Addr
 	byIP   map[netip.Addr]string
 }
 
 func NewSplitPolicy(domains, cidrs string, lan bool) (*SplitPolicy, error) {
-	p := &SplitPolicy{exact: map[string]bool{}, lan: lan, byName: map[string]netip.Addr{}, byIP: map[netip.Addr]string{}}
+	p := &SplitPolicy{exact: map[string]bool{}, lan: lan, byIP: map[netip.Addr]string{}}
 	fields := func(raw string) []string {
 		return strings.FieldsFunc(raw, func(c rune) bool { return c == ',' || c == '\n' || c == '\r' || c == ' ' || c == '\t' })
 	}
@@ -154,16 +153,10 @@ func (p *SplitPolicy) fake(name string, v6 bool) (netip.Addr, error) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if ip, ok := p.byName[key]; ok {
-		return ip, nil
-	}
-	if len(p.byIP) >= 4096 {
-		return netip.Addr{}, errors.New("split DNS mapping capacity exhausted")
-	}
 	splitIdentities.Lock()
 	defer splitIdentities.Unlock()
 	if ip, ok := splitIdentities.byName[key]; ok {
-		p.byName[key], p.byIP[ip] = ip, name
+		p.byIP[ip] = name
 		return ip, nil
 	}
 	if len(splitIdentities.used) >= 32768 {
@@ -179,11 +172,14 @@ func (p *SplitPolicy) fake(name string, v6 bool) (netip.Addr, error) {
 			copy(bytes[:8], []byte{0x20, 1, 0, 2, 0, 0, 0xff, 0xff})
 			ip = netip.AddrFrom16(bytes)
 		} else {
+			if bytes[0] == 0 && bytes[1] == 0 || bytes[0] == 255 && bytes[1] == 255 {
+				continue
+			}
 			ip = netip.AddrFrom4([4]byte{198, 19, bytes[0], bytes[1]})
 		}
 		if !splitIdentities.used[ip] {
 			splitIdentities.used[ip], splitIdentities.byName[key] = true, ip
-			p.byName[key], p.byIP[ip] = ip, name
+			p.byIP[ip] = name
 			return ip, nil
 		}
 	}
