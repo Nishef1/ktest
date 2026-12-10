@@ -47,45 +47,12 @@ var scanState cdnScan
 var scanCancel context.CancelFunc
 var scanStarted time.Time
 
-// Read under scanMu while the caller owns proxyStartMu when admitting work.
 func cdnScanRunning() bool {
 	scanMu.Lock()
 	defer scanMu.Unlock()
 	return scanState.Running
 }
 
-// StartCDNScan preserves the original explicit success-goal API. Goal zero
-// scans the entire budget; budget zero scans until cancellation or exhaustion.
-func StartCDNScan(budget, goal int) error {
-	return StartCDNScanForProvider("cloudflare", budget, goal)
-}
-
-func StartCDNScanForProvider(provider string, budget, goal int) error {
-	return StartCDNScanForProviderFamily(provider, "ipv4", budget, goal)
-}
-
-func StartCDNScanForProviderFamily(provider, family string, budget, goal int) error {
-	if !proxyStartMu.TryLock() {
-		return errors.New("disconnect or finish startup before scanning CDN routes")
-	}
-	defer proxyStartMu.Unlock()
-	if routeWorkActive() {
-		return errors.New("disconnect before scanning CDN routes")
-	}
-	return startCDNScan(provider, budget, goal, "", nil, nil, family)
-}
-
-// StartCDNScanToFile streams all started attempts to an app-private CSV. Budget
-// zero removes the count limit, with no session deadline or success cap. Android
-// must copy the completed snapshot through its document save picker. It does not
-// change routing: provider HTTPS is not proof of fronting to another target.
-func StartCDNScanToFile(provider string, budget int, privateFilesDir string) error {
-	return StartCDNScanToFileFamily(provider, "ipv4", budget, privateFilesDir)
-}
-
-// StartCDNScanToFileFamily scans only the selected IP family. IPv6 mode does
-// not silently fall back to IPv4, so the result remains useful for dual-stack
-// firewall diagnosis.
 func StartCDNScanToFileFamily(provider, family string, budget int, privateFilesDir string) error {
 	if !proxyStartMu.TryLock() {
 		return errors.New("disconnect or finish startup before scanning CDN routes")
@@ -266,8 +233,6 @@ func runCDNScan(ctx context.Context, cancel context.CancelFunc, provider, family
 	scanCancel = nil
 }
 
-// cdnResult copies only measurements and fixed error categories, never response
-// content, headers, resolver diagnostics, URLs, or raw filesystem error text.
 func cdnResult(ip string, r probe.Result) cdnScanResult { return edges.ResultOf(ip, r) }
 
 func cdnProvider(p string) bool {
@@ -282,9 +247,6 @@ func realPrivateDirectory(dir string) bool {
 	if filepath.Dir(dir) == dir {
 		return false
 	}
-	// An arbitrary symlink in any caller-controlled ancestor would permit
-	// scans to write outside private storage. Android may expose the platform
-	// /data/user/0 alias; that known OS-owned mapping is the only exception.
 	for p := dir; ; p = filepath.Dir(p) {
 		info, err := os.Lstat(p)
 		if err != nil || !info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
@@ -325,8 +287,6 @@ func CDNScanStatus() string {
 	return string(raw)
 }
 
-// CDNScanExportPath returns only a completed app-private CSV snapshot, including
-// a manually canceled scan. Android owns the document-picker copy operation.
 func CDNScanExportPath() (string, error) {
 	scanMu.Lock()
 	defer scanMu.Unlock()
@@ -350,15 +310,10 @@ func CancelCDNScan() {
 	}
 }
 
-// saveVerifiedCDNEdges keeps Android's network-independent cache; the shared
-// edges package applies the same rules as the desktop's per-network one.
 func saveVerifiedCDNEdges(dir string, cache edges.VerifiedCache) error {
 	return edges.SaveVerified(dir, cache)
 }
 
-// loadVerifiedCDNEdges loads at most 100 previous provider-HTTPS measurements for
-// preconnection candidates. The caller must validate the actual target before
-// treating any address as a fronting route. Loading never changes active routes.
 func loadVerifiedCDNEdges(privateFilesDir, provider string) []string {
 	if !cdnProvider(provider) || !realPrivateDirectory(privateFilesDir) {
 		return nil
