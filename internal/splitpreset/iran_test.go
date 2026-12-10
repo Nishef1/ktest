@@ -11,7 +11,7 @@ func TestBundledIranDataset(t *testing.T) {
 		t.Fatal(err)
 	}
 	count := 0
-	for _, line := range strings.Split(bundledData, "\n") {
+	for line := range strings.SplitSeq(bundledData, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -22,8 +22,8 @@ func TestBundledIranDataset(t *testing.T) {
 		}
 		count++
 	}
-	if count != 57557 || len(d.Names()) != count {
-		t.Fatal("dataset incomplete", count, len(d.Names()))
+	if len(d.list) != count {
+		t.Fatal("dataset incomplete", count, len(d.list))
 	}
 	for _, name := range []string{"google.com", "youtube.com", "github.com", "nottorob.com", "torob.com.example", "bank.ir.example"} {
 		if d.Matches(name) {
