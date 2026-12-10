@@ -23,8 +23,6 @@ type localCoreSet struct {
 
 func androidXrayEnabled(mode string) bool { return mode == "balanced" || mode == "fast" }
 
-// StartAndroidProxy adds the same native ByeDPI strategies used on desktop.
-// The Go policy still owns DNS, route racing and protected foreign-only sites.
 func StartAndroidProxy(mode, upstream, nativeLibraryDir string) (string, error) {
 	if mode != "balanced" && mode != "fast" {
 		return "", errors.New("local bypass cores require Balanced or Fast mode")
@@ -35,8 +33,6 @@ func StartAndroidProxy(mode, upstream, nativeLibraryDir string) (string, error) 
 	return startProxy(mode, upstream, nil, nativeLibraryDir)
 }
 
-// StartAndroidProxyWithXray offers the official pinned Xray TLS-fragment path
-// next to ByeDPI and Go cuts in Balanced and Fast. Go retains route selection.
 func StartAndroidProxyWithXray(mode, upstream, nativeLibraryDir, privateFilesDir string) (string, error) {
 	if mode != "balanced" && mode != "fast" {
 		return "", errors.New("Android Xray local strategies require Balanced or Fast")
@@ -47,10 +43,6 @@ func StartAndroidProxyWithXray(mode, upstream, nativeLibraryDir, privateFilesDir
 	return startProxyWithNativeCores(mode, upstream, nil, nativeLibraryDir, "", privateFilesDir)
 }
 
-// StartAndroidProxyWithFronting is opt-in. Kotlin verifies that the exact
-// app-created certificate is in Android's user CA store and asks the user to
-// enable fronting before calling this API. The Go side validates CA files
-// again and reuses the desktop Fronter's per-family learned fallback.
 func StartAndroidProxyWithFronting(mode, upstream, nativeLibraryDir, privateFilesDir string) (string, error) {
 	if mode != "balanced" && mode != "fast" {
 		return "", errors.New("fronting is available only for Balanced or Fast")
@@ -79,9 +71,6 @@ func launchAndroidLocalCores(ctx context.Context, nativeDir string, isolated boo
 	return startLocalCores(ctx, bin, strategies)
 }
 
-// An isolated diagnostic method must not hide a second learner in its child.
-// The catalog's adaptive entries become their explicit desync technique; the
-// untouched plain method is already measured separately by the Go core.
 func fixedAndroidStrategies(strategies []byedpi.Strategy) []byedpi.Strategy {
 	out := make([]byedpi.Strategy, 0, len(strategies))
 	for _, strategy := range strategies {
@@ -127,7 +116,7 @@ func startLocalCores(ctx context.Context, bin string, strategies []byedpi.Strate
 		_ = l.Close()
 		runCtx, cancel := context.WithCancel(context.Background())
 		core := &nativeCore{address: address, method: "ByeDPI " + strategy.Label, cancel: cancel, done: make(chan struct{})}
-		args := append([]string{"-i", "127.0.0.1", "-p", port}, strategy.Args...)
+		args := append([]string{"-i", "127.0.0.1", "-p", port, "--no-udp"}, strategy.Args...)
 		set.cores = append(set.cores, core)
 		go func() {
 			cmd := coreprocess.Command(runCtx, bin, args...)
@@ -136,8 +125,6 @@ func startLocalCores(ctx context.Context, bin string, strategies []byedpi.Strate
 			close(core.done)
 		}()
 	}
-	// Probe all listeners concurrently under one bounded deadline. A slow or
-	// hung first process must not prevent a healthy later strategy from joining.
 	readyCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	ready := make([]bool, len(set.cores))
@@ -150,9 +137,6 @@ func startLocalCores(ctx context.Context, bin string, strategies []byedpi.Strate
 		}()
 	}
 	wg.Wait()
-	// Cancel every failed readiness candidate before waiting on any one of
-	// them. Otherwise a healthy sibling keeps unusable processes alive for
-	// the entire session.
 	for i, core := range set.cores {
 		if !ready[i] {
 			core.cancel()
