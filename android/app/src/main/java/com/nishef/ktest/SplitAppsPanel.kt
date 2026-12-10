@@ -3,6 +3,8 @@ package com.nishef.ktest
 import android.content.Intent
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Checkbox
@@ -58,11 +60,12 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
         }
     }
     var listError by remember { mutableStateOf<String?>(null) }
+    var appsLoaded by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
     var savedNotice by remember { mutableStateOf(false) }
     LaunchedEffect(mode, selected, domains, cidrs, lan) { savedNotice = false; saveError = null }
     LaunchedEffect(open, mode) {
-        if (open && mode != "all" && apps.isEmpty()) try {
+        if (open && mode != "all" && !appsLoaded) try {
             listError = null
             apps = withContext(Dispatchers.IO) {
             val pm = context.packageManager
@@ -70,6 +73,7 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                 .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
                 .filter { it.first != context.packageName }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
             }
+            appsLoaded = true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -124,8 +128,21 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
             }
             if (mode != "all") {
                 KField(search, { search = it }, "Search apps", enabled = editable)
-                val rows = (apps + (selected - apps.map { it.first }.toSet()).map { it to it }).distinctBy { it.first }
-                rows.filter { it.first.contains(search, true) || it.second.contains(search, true) }.forEach { (pkg, title) ->
+                val rows = remember(apps, selected, search) {
+                    (apps + (selected - apps.map { it.first }.toSet()).map { it to it })
+                        .distinctBy { it.first }
+                        .filter { it.first.contains(search, true) || it.second.contains(search, true) }
+                }
+                Text("${selected.size} selected · ${rows.size} matches", color = K.muted, fontSize = 12.sp)
+                if (rows.isEmpty()) {
+                    Note(when {
+                        listError != null -> "App list unavailable. Close and reopen to retry."
+                        !appsLoaded -> "Loading installed apps…"
+                        else -> "No matching apps."
+                    })
+                } else {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 288.dp)) {
+                items(rows, key = { it.first }) { (pkg, title) ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
                         value = pkg in selected, enabled = editable, role = Role.Checkbox,
                         onValueChange = { checked -> selected = if (checked) selected + pkg else selected - pkg }),
@@ -136,6 +153,8 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                             Text(pkg, color = K.muted, fontSize = 11.sp)
                         }
                     }
+                }
+                }
                 }
             }
             KField(domains, { domains = it }, "Direct domains (one per line; *.example.org)", enabled = editable, singleLine = false)
