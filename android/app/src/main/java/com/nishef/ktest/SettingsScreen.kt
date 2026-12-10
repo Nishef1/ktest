@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -150,18 +151,16 @@ internal fun SettingsScreen(
     var portSaved by s::portSaved
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ScreenTitle("Settings", "Saved preferences and active connection")
+        ScreenTitle("Settings", if (targetsEditable) "Configure your next connection" else "Review connection settings")
         val categories = listOf("Connection", "Advanced", "Maintenance", "About")
         Segmented(categories.mapIndexed { index, title -> index.toString() to title },
             category.toString(), { category = it.toInt() })
-        SectionLabel(categories[category])
         if (category == 0) {
+        if (!targetsEditable) Note("Connection settings are locked while the service or route work is active.")
         ManualDnsPanel(saved.dns, targetsEditable, canStart) { value ->
             preferences.edit().putString("dns_override", value).apply()
         }
         SplitAppsPanel(saved, targetsEditable, canStart, preferences)
-        ActiveSettingsPanel(saved, savedValues, active, coreStatus, serviceState, vpnServiceState, onRefreshCore)
-
         Panel {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 .clickable(role = Role.Button) { showPorts = !showPorts },
@@ -172,7 +171,8 @@ internal fun SettingsScreen(
                     Text("Local proxy ports", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text("Saved: SOCKS5 $savedSocksPort · HTTP $savedHttpPort", color = K.muted, fontSize = 12.sp)
                 }
-                Icon(KIcons.ExpandMore, "Change ports", tint = K.muted)
+                Icon(KIcons.ExpandMore, "Change ports", tint = K.muted,
+                    modifier = Modifier.rotate(if (showPorts) 180f else 0f))
             }
             if (showPorts) {
                 KField(socksPort, { socksPort = it; portSaved = false }, "SOCKS5 port",
@@ -219,8 +219,13 @@ internal fun SettingsScreen(
                         else -> "Checked when connecting"
                     }, color = K.muted, fontSize = 12.sp)
                 }
-                Tag(if (vpnServiceState == "tun_running_unverified") "Active" else "Beta",
-                    if (vpnServiceState == "tun_running_unverified") K.mint else K.faint)
+                val packetActive = vpnServiceState == "tun_running_unverified" && vpn.optBoolean("active")
+                Tag(when {
+                    packetActive -> "Active"
+                    vpnServiceState == "failed" || vpnServiceState == "revoked" -> "Unavailable"
+                    vpnServiceState in setOf("starting", "preparing", "stopping") -> "Changing"
+                    else -> "Inactive"
+                }, if (packetActive) K.mint else if (vpnServiceState in setOf("failed", "revoked")) K.amber else K.muted)
             }
             Text(
                 if (vpnServiceState == "tun_running_unverified") vpn.optString("reason", "Packet adapter running.")
@@ -231,8 +236,9 @@ internal fun SettingsScreen(
                 ActivePacketDetails(vpn, ipv6RouteInstalled)
             }
             vpnError?.let { Note(it, Tone.Danger) }
-            Note("Choose System-wide VPN on Connect before starting a connection. Start and stop the entire connection there.")
+            Note("Choose VPN in Connection options on Connect. Start and stop the connection there.")
         }
+        ActiveSettingsPanel(saved, savedValues, active, coreStatus, serviceState, vpnServiceState, onRefreshCore)
 
         }
         if (category == 1) {
@@ -481,12 +487,31 @@ private fun ActiveSettingsPanel(
     active: ActiveConnectionSettings?, status: JSONObject,
     serviceState: String, vpnState: String, onRefreshCore: () -> Unit
 ) {
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     Panel {
-        SectionLabel("Session and saved settings")
         val savedMode = savedValues["mode"] as? String ?: "balanced"
         val savedMethod = savedValues["method_$savedMode"] as? String ?: if (savedMode == "serverless") "B" else "auto"
         val savedCoverage = normalizeCoverage(savedValues["coverage"] as? String)
         val savedFamily = savedValues["destination_family"] as? String ?: "both"
+        val session = active?.options
+        val differs = active != null && (saved != session || savedMode != active.mode ||
+            savedMethod != active.requestedMethod || savedFamily != active.family ||
+            savedCoverage != active.requestedCoverage)
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .clickable(role = Role.Button) { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically) {
+            IconTile(KIcons.Route, K.cyan)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Session and saved settings", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (active == null) "Next connection · $savedMode" else "Session · ${active.mode}",
+                    color = K.muted, fontSize = 12.sp)
+            }
+            Icon(KIcons.ExpandMore, null, tint = K.muted,
+                modifier = Modifier.rotate(if (expanded) 180f else 0f))
+        }
+        if (differs) Note("Saved preferences differ from the session inputs. They will be used on the next manual connection.", Tone.Warn)
+        if (expanded) {
         KeyValue("Saved mode", savedMode)
         KeyValue("Saved method", savedMethod)
         KeyValue("Saved coverage", when (savedCoverage) { "proxy" -> "Local proxy"; "both" -> "VPN + proxy"; else -> "System-wide VPN" })
@@ -520,7 +545,6 @@ private fun ActiveSettingsPanel(
             Hairline()
             Note("Session input values below are not proof that every transport uses them. Auto selection can choose a different effective method.")
         }
-        val session = active?.options
         fun display(value: String) = value.ifBlank { "Auto / default" }
         fun yesNo(value: Boolean) = if (value) "On" else "Off"
         val rows = listOf(
@@ -544,16 +568,12 @@ private fun ActiveSettingsPanel(
             Triple("Direct CIDRs", display(saved.splitCIDRs), session?.let { if (active?.vpn == true) display(it.splitCIDRs) else "Not applied" }),
             Triple("Bypass LAN", yesNo(saved.splitLAN), session?.let { if (active?.vpn == true) yesNo(it.splitLAN) else "Not applied" })
         )
-        if (active != null && (saved != session || savedMode != active.mode ||
-            savedMethod != active.requestedMethod || savedFamily != active.family ||
-            savedCoverage != active.requestedCoverage)) {
-            Note("Saved preferences differ from the session inputs. They will be used on the next manual connection.", Tone.Warn)
-        }
         rows.forEach { (label, stored, input) ->
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 KeyValue("$label · saved", stored)
                 if (input != null) KeyValue("Session input", input, if (input == stored) K.muted else K.amber)
             }
+        }
         }
     }
 }
