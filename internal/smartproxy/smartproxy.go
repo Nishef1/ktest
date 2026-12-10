@@ -148,6 +148,8 @@ type Config struct {
 	// stream to one pinned loopback profile. Its own routing and DNS policy
 	// must not be replaced by Go's adaptive race or foreign-exit policy.
 	NativeLocalProfile bool
+	// FixedExit skips TLS inspection for modes with a fixed exit policy.
+	FixedExit bool
 	// Stagger bounds the preferred path's head start before the small fallback wave.
 	Stagger time.Duration
 	// MaxParallel bounds speculative TLS attempts; zero retains full hedging.
@@ -760,6 +762,10 @@ func (p *Proxy) handle(ctx context.Context, client net.Conn) {
 		p.serveNativeLocal(ctx, client, host, port)
 		return
 	}
+	if p.cfg.FixedExit && !(port == "53" && p.cfg.ExchangeDNS != nil) {
+		p.serveFixedExit(ctx, client, host, port)
+		return
+	}
 	// Success is announced before any upstream is known: a TLS client only
 	// sends its ClientHello after this reply.
 	if _, err := client.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0}); err != nil {
@@ -851,6 +857,28 @@ func (p *Proxy) handle(ctx context.Context, client net.Conn) {
 	if win.tls && ctx.Err() == nil {
 		p.observeRelay(ctx, host, port, win.path, result)
 	}
+}
+
+// serveFixedExit retains routing, authorization and family checks without
+// reading application bytes or claiming CONNECT success before upstream dial.
+func (p *Proxy) serveFixedExit(ctx context.Context, client net.Conn, host, port string) {
+	began := time.Now()
+	win, err := p.plain(ctx, host, port, nil)
+	if err != nil {
+		_, _ = client.Write([]byte{5, 1, 0, 1, 0, 0, 0, 0, 0, 0})
+		if ctx.Err() == nil {
+			p.emit(ctx, Event{Host: host, Port: port, Site: siteKey(host), Err: err.Error()})
+		}
+		return
+	}
+	defer win.release()
+	stop := context.AfterFunc(ctx, win.release)
+	defer stop()
+	if _, err := client.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0}); err != nil {
+		return
+	}
+	p.emit(ctx, Event{Host: host, Port: port, Site: siteKey(host), Path: win.path, Took: time.Since(began), TCPOnly: true})
+	pipe(client, win.conn)
 }
 
 // serveNativeLocal leaves protocol detection, FakeDNS, fragmentation and
@@ -1288,20 +1316,40 @@ func (p *Proxy) attempt(ctx context.Context, u *upstreamState, host, port string
 // to answer is kept. Only the application's own first flight is repeated, to
 // machines it was already sending it to.
 func (p *Proxy) plain(ctx context.Context, host, port string, flight []byte) (winner, error) {
-	w, err := p.plainAttempt(ctx, host, port, flight)
-	if err == nil || ctx.Err() != nil || p.cfg.EnsureExit == nil || p.HasVerifiedExit() {
-		return w, err
+	// Connect before sending application data. Unknown protocols may carry
+	// non-idempotent operations: never replay after any attempted write.
+	w, err := p.plainAttempt(ctx, host, port)
+	if err != nil && ctx.Err() == nil && p.cfg.EnsureExit != nil && !p.HasVerifiedExit() {
+		exitCtx, stop := context.WithTimeout(ctx, 45*time.Second)
+		err = p.cfg.EnsureExit(exitCtx)
+		stop()
+		if err == nil {
+			w, err = p.plainAttempt(ctx, host, port)
+		}
 	}
-	exitCtx, stop := context.WithTimeout(ctx, 45*time.Second)
-	err = p.cfg.EnsureExit(exitCtx)
-	stop()
 	if err != nil {
 		return winner{}, err
 	}
-	return p.plainAttempt(ctx, host, port, flight)
+	if len(flight) > 0 {
+		stop := context.AfterFunc(ctx, w.release)
+		_ = w.conn.SetWriteDeadline(time.Now().Add(p.cfg.FirstByteTimeout))
+		n, writeErr := w.conn.Write(flight)
+		_ = w.conn.SetWriteDeadline(time.Time{})
+		if !stop() || ctx.Err() != nil || writeErr != nil || n != len(flight) {
+			w.release()
+			if ctx.Err() != nil {
+				return winner{}, ctx.Err()
+			}
+			if writeErr == nil {
+				writeErr = io.ErrShortWrite
+			}
+			return winner{}, writeErr
+		}
+	}
+	return w, nil
 }
 
-func (p *Proxy) plainAttempt(ctx context.Context, host, port string, flight []byte) (winner, error) {
+func (p *Proxy) plainAttempt(ctx context.Context, host, port string) (winner, error) {
 	all := p.order(host, port)
 	var cands []*upstreamState
 	for _, u := range all {
@@ -1339,19 +1387,10 @@ func (p *Proxy) plainAttempt(ctx context.Context, host, port string, flight []by
 			}
 		}
 	}
-	if len(cands) > 1 && len(flight) > 0 && net.ParseIP(host) != nil && p.rememberedName(host, port) == "" {
-		return p.racePlain(ctx, cands, host, port, flight)
-	}
 	var lastErr error
 	for _, u := range cands {
 		began := time.Now()
 		conn, err := p.dial(ctx, u, host, port)
-		if err == nil && len(flight) > 0 {
-			if _, werr := conn.Write(flight); werr != nil {
-				_ = conn.Close()
-				conn, err = nil, werr
-			}
-		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return winner{}, ctx.Err()
@@ -1366,116 +1405,6 @@ func (p *Proxy) plainAttempt(ctx context.Context, host, port string, flight []by
 			continue
 		}
 		return winner{conn: conn, path: u.Name}, nil
-	}
-	if lastErr == nil {
-		lastErr = errors.New("no upstream")
-	}
-	return winner{}, lastErr
-}
-
-// racePlain offers the first flight to every candidate, the best first and the
-// others after a short delay or as soon as it fails, and keeps the first one
-// that sends bytes back.
-func (p *Proxy) racePlain(parent context.Context, cands []*upstreamState, host, port string, flight []byte) (winner, error) {
-	ctx, cancel := context.WithCancel(parent)
-	defer cancel()
-	type res struct {
-		u     *upstreamState
-		conn  net.Conn
-		first []byte
-		took  time.Duration
-		err   error
-	}
-	results := make(chan res, len(cands))
-	next, pending := 0, 0
-	launch := func(n int) {
-		for ; n != 0 && next < len(cands); n-- {
-			u := cands[next]
-			next++
-			pending++
-			go func() {
-				began := time.Now()
-				conn, err := p.dial(ctx, u, host, port)
-				if err != nil {
-					results <- res{u: u, err: withKind(classifyConnect(err), err), took: time.Since(began)}
-					return
-				}
-				stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-				_ = conn.SetDeadline(time.Now().Add(p.cfg.FirstByteTimeout))
-				if _, err := conn.Write(flight); err != nil {
-					stop()
-					_ = conn.Close()
-					results <- res{u: u, err: err, took: time.Since(began)}
-					return
-				}
-				buf := make([]byte, 4096)
-				n, err := conn.Read(buf)
-				if n == 0 {
-					stop()
-					_ = conn.Close()
-					if err == nil {
-						err = errors.New("no answer")
-					}
-					results <- res{u: u, err: withKind(classifyAfterHello(err, 0, 0), fmt.Errorf("no answer: %w", err)), took: time.Since(began)}
-					return
-				}
-				if !stop() {
-					_ = conn.Close()
-					results <- res{u: u, err: context.Canceled}
-					return
-				}
-				_ = conn.SetDeadline(time.Time{})
-				results <- res{u: u, conn: conn, first: buf[:n], took: time.Since(began)}
-			}()
-		}
-	}
-	launch(1)
-	timer := time.NewTimer(600 * time.Millisecond)
-	defer timer.Stop()
-	var lastErr error
-	for pending > 0 || next < len(cands) {
-		select {
-		case <-parent.Done():
-			go func(left int) {
-				for ; left > 0; left-- {
-					if r := <-results; r.conn != nil {
-						_ = r.conn.Close()
-					}
-				}
-			}(pending)
-			return winner{}, parent.Err()
-		case <-timer.C:
-			launch(1)
-			if next < len(cands) {
-				timer.Reset(600 * time.Millisecond)
-			}
-		case r := <-results:
-			pending--
-			if r.err != nil {
-				if parent.Err() == nil {
-					p.recordFailure(r.u, host, port, r.err, r.took)
-				}
-				lastErr = fmt.Errorf("%s: %w", r.u.Name, r.err)
-				launch(1) // the one in front failed: the next goes now
-				continue
-			}
-			if !p.record(r.u, host, port, true, r.took) {
-				_ = r.conn.Close()
-				lastErr = errors.New("foreign exit changed while connecting")
-				launch(1)
-				continue
-			}
-			p.logf("%s:%s answered through %s in %dms", host, port, r.u.Name, r.took.Milliseconds())
-			cancel()
-			go func(left int) {
-				for ; left > 0; left-- {
-					if x := <-results; x.conn != nil {
-						_ = x.conn.Close()
-					}
-				}
-			}(pending)
-			return winner{conn: r.conn, first: r.first, path: r.u.Name}, nil
-		}
 	}
 	if lastErr == nil {
 		lastErr = errors.New("no upstream")
@@ -1668,6 +1597,10 @@ func socksCommand(c net.Conn) (command byte, host, port string, err error) {
 		if _, err = io.ReadFull(c, l); err != nil {
 			return
 		}
+		if l[0] == 0 {
+			_, _ = c.Write([]byte{5, 8, 0, 1, 0, 0, 0, 0, 0, 0})
+			return 0, "", "", errors.New("empty SOCKS hostname")
+		}
 		b := make([]byte, l[0])
 		if _, err = io.ReadFull(c, b); err != nil {
 			return
@@ -1681,7 +1614,12 @@ func socksCommand(c net.Conn) (command byte, host, port string, err error) {
 	if _, err = io.ReadFull(c, pb); err != nil {
 		return
 	}
-	return command, host, strconv.Itoa(int(binary.BigEndian.Uint16(pb))), nil
+	number := binary.BigEndian.Uint16(pb)
+	if command == 1 && number == 0 {
+		_, _ = c.Write([]byte{5, 1, 0, 1, 0, 0, 0, 0, 0, 0})
+		return 0, "", "", errors.New("invalid SOCKS CONNECT port")
+	}
+	return command, host, strconv.Itoa(int(number)), nil
 }
 
 // socksConnect is the client side: it sends the host as a name so the

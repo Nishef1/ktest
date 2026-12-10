@@ -45,6 +45,9 @@ func TestConfigureMatchesCLIForAllModes(t *testing.T) {
 		if required := cfg.ExitRequired != nil && cfg.ExitRequired("chatgpt.com"); required != (id == "aether" || id == "windscribe-aether") {
 			t.Fatalf("mode %s: ExitRequired=%v", id, required)
 		}
+		if cfg.FixedExit != (id == "aether" || id == "psiphon" || id == "tor") {
+			t.Fatalf("mode %s: unexpected fixed exit setting", id)
+		}
 		if id == "fast" && cfg.Stagger != 125*time.Millisecond {
 			t.Fatal("Fast CLI stagger differs on Android")
 		}

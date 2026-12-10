@@ -697,40 +697,66 @@ func TestLatePathIsALastResortNotACompetitor(t *testing.T) {
 	}
 }
 
-func TestNonTLSFirstFlightIsOfferedToTheExitWhenTheDirectRouteOpensButStaysSilent(t *testing.T) {
-	// A filter that lets the TCP handshake through and drops the protocol's
-	// first bytes: the connection opens and nothing ever comes back.
-	silent, err := net.Listen("tcp", "127.0.0.1:0")
+func TestNonTLSFirstFlightIsNeverReplayedWhenDirectRouteStaysSilent(t *testing.T) {
+	silent, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { silent.Close() })
+	defer silent.Close()
+	payload := []byte("non-idempotent request")
+	received := make(chan string, 1)
 	go func() {
-		for {
-			c, err := silent.Accept()
-			if err != nil {
-				return
-			}
-			go func() { io.Copy(io.Discard, c) }()
+		c, err := silent.Accept()
+		if err != nil {
+			return
 		}
+		defer c.Close()
+		b := make([]byte, len(payload))
+		if _, err := io.ReadFull(c, b); err == nil {
+			received <- string(b)
+		}
+		_, _ = io.Copy(io.Discard, c)
 	}()
-	dest := destination(t)
 	var hits atomic.Int32
-	p, addr := startProxy(t, []Upstream{{Name: "plain", Rank: 0}})
-	if err := p.Add(Upstream{Name: "exit", Addr: fakeSocks(t, dest, true, &hits), Rank: 5, Exit: true}); err != nil {
+	dest := destination(t)
+	p, err := New(Config{Upstreams: []Upstream{
+		{Name: "plain", Rank: 0},
+		{Name: "exit", Addr: fakeSocks(t, dest, true, &hits), Rank: 5, Exit: true},
+	}})
+	if err != nil {
 		t.Fatal(err)
 	}
 	host, port, _ := net.SplitHostPort(silent.Addr().String())
-	for i := 0; i < 2; i++ {
-		if got := viaProxy(t, addr, host, port, []byte("mtproto-init")); !bytes.Equal(got, serverHello) {
-			t.Fatalf("attempt %d: got %x", i, got)
+	w, err := p.plain(context.Background(), host, port, payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.release()
+	select {
+	case got := <-received:
+		if got != string(payload) || w.path != "plain" || hits.Load() != 0 {
+			t.Fatalf("payload replayed or routed incorrectly: %q %s %d", got, w.path, hits.Load())
 		}
+	case <-time.After(time.Second):
+		t.Fatal("original path did not receive the request")
 	}
-	if hits.Load() != 2 {
-		t.Fatalf("the exit carried %d of 2 connections", hits.Load())
+}
+
+func TestFixedExitReportsConnectFailureBeforeSuccess(t *testing.T) {
+	dead, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if w := p.Winners()[net.JoinHostPort(host, port)]; w != "exit" {
-		t.Fatalf("remembered %q for %s, want exit", w, host)
+	addr := dead.Addr().String()
+	dead.Close()
+	_, proxy, _ := packetProxy(t, Config{
+		FixedExit: true,
+		ExitOnly: func(string) bool { return true },
+		Upstreams: []Upstream{{Name: "exit", Addr: addr, Exit: true, AIEligible: true}},
+	})
+	if c, err := DialVia(context.Background(), proxy, "example.com", "443", time.Second); err == nil {
+		c.Close()
+		t.Fatal("fixed exit acknowledged an unreachable upstream")
 	}
 }
 

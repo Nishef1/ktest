@@ -168,6 +168,20 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 		} else {
 			outgoing = buffer[:n]
 		}
+		// A dead upstream control socket ends its UDP association. Reopen
+		// for new application datagrams, never replay an attempted write.
+		if exit != nil {
+			select {
+			case <-exit.done:
+				exit.close()
+				exit = nil
+			default:
+			}
+		}
+		if exit != nil && !p.udpExitAllowed(exit.route, destination) {
+			exit.close()
+			exit = nil
+		}
 		if exit == nil {
 			exit, err = p.openUDPExit(ctx, destination, dstPort)
 			if err != nil {
@@ -182,6 +196,8 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 			jobs.Add(1)
 			go func() {
 				defer jobs.Done()
+				defer current.control.Close()
+				defer current.socket.Close()
 				received := coreActivityFor(current.control)
 				buf := make([]byte, 65535)
 				for {
@@ -208,7 +224,10 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 		if sent := coreSentFor(exit.control); sent != nil {
 			sent.Store(time.Now().UnixNano())
 		}
-		_, _ = exit.socket.Write(outgoing)
+		if _, err := exit.socket.Write(outgoing); err != nil {
+			exit.close()
+			exit = nil
+		}
 	}
 }
 

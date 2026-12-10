@@ -111,7 +111,9 @@ func Configure(id string, cfg *smartproxy.Config) {
 		// Windscribe through Aether has no direct path at all: its OpenVPN
 		// rides the WARP carrier, which Windscribe then wraps.
 		cfg.ExitRequired = func(string) bool { return true }
+		cfg.FixedExit = id == "aether"
 	case "psiphon", "tor":
 		cfg.ExitOnly = func(string) bool { return true }
+		cfg.FixedExit = true
 	}
 }

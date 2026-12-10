@@ -131,6 +131,31 @@ func TestUDPForeignRelayPreservesIPv6AndStopsWhenExitRemoved(t *testing.T) {
 	}
 }
 
+func TestUDPAssociationRecoversAfterUpstreamRemoval(t *testing.T) {
+	_, first, stopFirst := packetProxy(t, Config{Upstreams: PlainUpstreams(),
+		ExchangeDNS: func(_ context.Context, b []byte) ([]byte, error) { return b, nil },
+	})
+	_, second, _ := packetProxy(t, Config{Upstreams: PlainUpstreams(),
+		ExchangeDNS: func(_ context.Context, b []byte) ([]byte, error) { return b, nil },
+	})
+	p, address, _ := packetProxy(t, Config{
+		RecoverPinnedExit: true,
+		Upstreams: []Upstream{{Name: "first", Addr: first, Exit: true, AIEligible: true}},
+	})
+	e := associate(t, address)
+	packet, _ := udpPacket("1.1.1.1", "53", []byte("first"))
+	_, _ = e.socket.Write(packet)
+	receiveUDP(t, e, packet)
+	stopFirst()
+	p.Remove("first")
+	if err := p.Add(Upstream{Name: "second", Addr: second, Exit: true, AIEligible: true}); err != nil {
+		t.Fatal(err)
+	}
+	packet, _ = udpPacket("1.1.1.1", "53", []byte("second"))
+	_, _ = e.socket.Write(packet)
+	receiveUDP(t, e, packet)
+}
+
 func TestUDPAssociationClosesWithTCPControl(t *testing.T) {
 	started := make(chan struct{}, 1)
 	finished := make(chan struct{}, 1)
