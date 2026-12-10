@@ -610,3 +610,66 @@ func TestMediaFrontingPausesAfterRepeatedEmptyResponses(t *testing.T) {
 		t.Fatal("a healthy cache must keep its fronting while another is paused")
 	}
 }
+
+func TestCAEnforcesExclusionsValidityAndLeafLimit(t *testing.T) {
+	ca := testCA(t)
+	ca.cert.ExcludedDNSDomains = []string{"private.youtube.com"}
+	if ca.Permits("private.youtube.com") || ca.Permits("child.private.youtube.com") {
+		t.Fatal("excluded hostname accepted")
+	}
+	ca.cert.NotAfter = time.Now().Add(time.Hour)
+	l, err := ca.Leaf("www.youtube.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := x509.ParseCertificate(l.Certificate[0])
+	if err != nil || parsed.NotAfter.After(ca.cert.NotAfter) {
+		t.Fatalf("leaf outlives issuer: %v", err)
+	}
+	cached := ca.leaves["www.youtube.com"]
+	for i := range 2047 {
+		ca.leaves[fmt.Sprintf("%d.youtube.com", i)] = cached
+	}
+	cached.expires = time.Now().Add(48 * time.Hour)
+	if _, err := ca.Leaf("new.youtube.com"); err != nil {
+		t.Fatal(err)
+	}
+	if len(ca.leaves) > 2048 {
+		t.Fatalf("leaf cache exceeded hard limit: %d", len(ca.leaves))
+	}
+	ca.cert.NotAfter = time.Now().Add(-time.Second)
+	if _, err := ca.Leaf("www.youtube.com"); err == nil {
+		t.Fatal("expired issuer returned a cached leaf")
+	}
+	if New(Config{CA: ca}).handles("www.youtube.com") {
+		t.Fatal("expired CA remains eligible for MITM")
+	}
+}
+
+func TestFrontRejectsMismatchedRoutedHostnameBeforeDial(t *testing.T) {
+	ca := testCA(t)
+	client, server := net.Pipe()
+	defer client.Close()
+	defer server.Close()
+	go func() {
+		_ = tls.Client(client, &tls.Config{ServerName: "www.instagram.com", MinVersion: tls.VersionTLS12}).Handshake()
+	}()
+	_ = server.SetReadDeadline(time.Now().Add(time.Second))
+	header := make([]byte, 5)
+	if _, err := io.ReadFull(server, header); err != nil {
+		t.Fatal(err)
+	}
+	body := make([]byte, int(header[3])<<8|int(header[4]))
+	if _, err := io.ReadFull(server, body); err != nil {
+		t.Fatal(err)
+	}
+	var dialed atomic.Bool
+	f := New(Config{CA: ca, dial: func(context.Context, string) (net.Conn, error) {
+		dialed.Store(true)
+		return nil, fmt.Errorf("unexpected dial")
+	}})
+	sess, err := f.prepare(context.Background(), "www.youtube.com", "443", append(header, body...))
+	if err == nil || sess != nil || !strings.Contains(err.Error(), "does not match") || dialed.Load() {
+		t.Fatalf("mismatched SNI not rejected before dial: %v, %v", sess, err)
+	}
+}
