@@ -141,7 +141,7 @@ func NewTrusted(o TrustedOptions) Resolver {
 				return nil, 0, err
 			}
 			if derr == nil && len(got) > 0 {
-				return got, 5 * time.Minute, nil
+				return got, 0, nil
 			}
 			if derr != nil {
 				logf("%s: encrypted DNS failed: %v", host, derr)
