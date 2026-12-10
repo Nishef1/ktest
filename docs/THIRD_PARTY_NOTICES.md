@@ -21,10 +21,10 @@ TUN may temporarily change system routes or DNS behavior. Windows requires Admin
 
 ## Android native preparation
 
-Android uses the official HEV 2.20.0 AAR from
-https://github.com/heiher/hev-socks5-tunnel/releases/tag/2.20.0
-(sha256:ae8a2e96b80b4eccccd037805a4bb4a278090c89dbcae8bc6fcb7634e9a255b9),
-matching PattNG P74's HEV submodule SHA 75dbc1e9ace6c70d3d1b94df7c283efe1de7effc.
+Android uses the official HEV 2.21.0 AAR from
+https://github.com/heiher/hev-socks5-tunnel/releases/tag/2.21.0
+(sha256:1bbdf035cf1185bcff63a3c8396b4949cff8cf385023d3f4d16dff786902ad34),
+matching PattNG P81's HEV submodule SHA 74a76b9eca60f34b72f333f8664d353a0c9adf20.
 HEV is an unchanged MIT-licensed packet adapter and backup for Xray TUN;
 the APK ships its license at assets/third_party/HEV-MIT.txt and displays
 the version in open-source notices. It does not select destination routes.
