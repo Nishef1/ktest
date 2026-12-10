@@ -341,7 +341,20 @@ func (p *Proxy) recordOutcome(u *upstreamState, host, port string, kind FailureK
 	}
 	p.creditLocked(m, u, host)
 	if m.winner == u.Name && !time.Now().Before(s.coolUntil) {
-		p.hints[destinationKey(siteKey(host), port)] = memo{name: u.Name, at: time.Now()}
+		key := destinationKey(siteKey(host), port)
+		if _, exists := p.hints[key]; !exists && len(p.hints) >= 4096 {
+			keys := make([]string, 0, len(p.hints))
+			for k := range p.hints {
+				keys = append(keys, k)
+			}
+			sort.Slice(keys, func(i, j int) bool {
+				return p.hints[keys[i]].at.Before(p.hints[keys[j]].at)
+			})
+			for _, k := range keys[:len(keys)-4096+256] {
+				delete(p.hints, k)
+			}
+		}
+		p.hints[key] = memo{name: u.Name, at: time.Now()}
 	}
 	return true
 }
