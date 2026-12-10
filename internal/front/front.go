@@ -258,7 +258,7 @@ func (f *Fronter) handles(host string) bool {
 		return false
 	}
 	fam := Lookup(f.cfg.Families, host)
-	return fam != nil && f.cfg.CA.Permits(host) && f.Disabled() == ""
+	return fam != nil && f.cfg.CA.ValidAt(time.Now()) && f.cfg.CA.Permits(host) && f.Disabled() == ""
 }
 
 // Disabled is non-empty once ktest has given up fronting, with the reason.
@@ -361,8 +361,8 @@ func (f *Fronter) prepare(ctx context.Context, host, port string, flight []byte)
 	if reason := f.Disabled(); reason != "" {
 		return nil, errors.New(reason)
 	}
-	if f.cfg.CA == nil {
-		return nil, errors.New("no CA")
+	if f.cfg.CA == nil || !f.cfg.CA.ValidAt(time.Now()) {
+		return nil, errors.New("no currently valid CA")
 	}
 	if port != "443" {
 		return nil, errors.New("only port 443")
@@ -372,7 +372,12 @@ func (f *Fronter) prepare(ctx context.Context, host, port string, flight []byte)
 		return nil, errors.New("unreadable ClientHello")
 	}
 	name := normalize(sni)
-	if name == "" || net.ParseIP(name) != nil {
+	// The router already recovered eligible IP destinations from SNI. A
+	// different name here would bypass its exact-host consent and exit policy.
+	if name != "" && name != normalize(host) {
+		return nil, errors.New("ClientHello does not match the permitted fronting target")
+	}
+	if name == "" {
 		name = normalize(host)
 	}
 	fams := LookupAll(f.cfg.Families, name)
