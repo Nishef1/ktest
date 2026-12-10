@@ -1,6 +1,3 @@
-// Package httpproxy exposes a loopback-only HTTP proxy for software (such as
-// Windscribe) that supports an upstream HTTP proxy but not a SOCKS5 proxy.
-// TLS remains end-to-end between the application and its destination.
 package httpproxy
 
 import (
@@ -19,10 +16,6 @@ import (
 	"github.com/Nishef1/ktest/internal/sockswire"
 )
 
-// Server bridges HTTP CONNECT or absolute-form HTTP requests into a local
-// SOCKS5 CONNECT server. It does not change system DNS, routes or certificates.
-// Dial, when supplied, replaces the generic SOCKS5 bridge. Windscribe uses it
-// to restrict HTTP CONNECT to local anti-DPI paths. HTTP 200 only confirms TCP.
 type Server struct {
 	Upstream string
 	Dial     func(context.Context, string, string) (net.Conn, error)
@@ -130,8 +123,6 @@ func relay(client net.Conn, buffered *bufio.ReadWriter, upstream net.Conn) {
 		_ = client.Close()
 		_ = upstream.Close()
 	} else {
-		// Bound both reads and writes after a half-close. A blocked write
-		// would otherwise keep the relay alive beyond the existing grace.
 		deadline := time.Now().Add(30 * time.Second)
 		_ = client.SetDeadline(deadline)
 		_ = upstream.SetDeadline(deadline)
@@ -140,10 +131,12 @@ func relay(client net.Conn, buffered *bufio.ReadWriter, upstream net.Conn) {
 }
 
 func removeHopHeaders(h http.Header) {
-	for _, field := range strings.Split(h.Get("Connection"), ",") {
-		h.Del(strings.TrimSpace(field))
+	for _, value := range h.Values("Connection") {
+		for field := range strings.SplitSeq(value, ",") {
+			h.Del(strings.TrimSpace(field))
+		}
 	}
-	for _, field := range []string{"Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization", "TE", "Trailer", "Transfer-Encoding", "Upgrade"} {
+	for _, field := range []string{"Connection", "Proxy-Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization", "TE", "Trailer", "Transfer-Encoding", "Upgrade"} {
 		h.Del(field)
 	}
 }
@@ -166,8 +159,6 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			upstream.Close()
 			return
 		}
-		// net/http no longer owns hijacked CONNECT sockets. Tie both legs to
-		// the serving context so leaving a mode also stops its active tunnels.
 		stop := context.AfterFunc(r.Context(), func() { _ = client.Close(); _ = upstream.Close() })
 		defer stop()
 		if _, err = buffered.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n"); err == nil {
@@ -181,7 +172,6 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		relay(client, buffered, upstream)
 		return
 	}
-	// Support absolute-form HTTP requests for clients with non-CONNECT API calls.
 	if r.URL == nil || !r.URL.IsAbs() || (r.URL.Scheme != "http" && r.URL.Scheme != "https") {
 		http.Error(w, "absolute URL or CONNECT required", http.StatusMethodNotAllowed)
 		return
@@ -205,9 +195,6 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	defer transport.CloseIdleConnections()
 	req := r.Clone(r.Context())
 	req.RequestURI = ""
-	req.Header = r.Header.Clone()
-	req.Header.Del("Proxy-Authorization")
-	req.Header.Del("Proxy-Connection")
 	removeHopHeaders(req.Header)
 	resp, err := transport.RoundTrip(req)
 	if err != nil {
@@ -225,7 +212,6 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, resp.Body)
 }
 
-// ProxyURL helps integration tests and optional HTTP-aware clients.
 func ProxyURL(addr string) (*url.URL, error) {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
