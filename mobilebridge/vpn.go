@@ -108,7 +108,7 @@ func vpnCandidateAvailable() bool {
 	return xrayReady || hevReady
 }
 
-func startHevFallbackLocked() bool {
+func startHevLocked(name string) bool {
 	if packetAdapter == nil || !packetAdapter.SupportsUDP() || !packetAdapter.SupportsIPv6() {
 		return false
 	}
@@ -117,7 +117,7 @@ func startHevFallbackLocked() bool {
 		return false
 	}
 	activePacketAdapter = packetAdapter
-	activeAdapterName = "HEV (automatic fallback)"
+	activeAdapterName = name
 	return true
 }
 
@@ -148,7 +148,7 @@ func recoverStoppedPacketAdapterLocked() bool {
 		}
 		xrayTun.Stop()
 		xrayFallbackReason = reason
-		if !startHevFallbackLocked() {
+		if !startHevLocked("HEV (automatic fallback)") {
 			activePacketAdapter = nil
 			activeAdapterName = ""
 			xrayFallbackReason += "; HEV fallback failed to start"
@@ -169,7 +169,7 @@ func recoverStoppedPacketAdapterLocked() bool {
 			xrayError = xrayTun.LastError()
 			xrayTun.Stop()
 		}
-		if startHevFallbackLocked() {
+		if startHevLocked("HEV (automatic fallback)") {
 			xrayFallbackReason = reason + "; Xray retry failed"
 			if xrayError != "" {
 				xrayFallbackReason += ": " + xrayError
@@ -299,12 +299,12 @@ func AttachVpnTun(fd int) error {
 	}
 	vpnMu.Lock()
 	defer vpnMu.Unlock()
+	if vpnActive {
+		return errors.New("Android VPN dataplane is already running")
+	}
 	state := vpnReportLocked()
 	if !state.Available {
 		return errors.New(state.Reason)
-	}
-	if vpnActive {
-		return errors.New("Android VPN dataplane is already running")
 	}
 	proxyMu.Lock()
 	if activeProxy == nil {
@@ -329,8 +329,7 @@ func AttachVpnTun(fd int) error {
 	xrayFallbackReason = ""
 	hevAttempted := preferHEV && packetAdapter != nil && packetAdapter.SupportsUDP() && packetAdapter.SupportsIPv6()
 	if hevAttempted {
-		if startHevFallbackLocked() {
-			activeAdapterName = "HEV (Serverless)"
+		if startHevLocked("HEV (Serverless)") {
 			vpnActive = true
 			return nil
 		}
@@ -362,21 +361,15 @@ func AttachVpnTun(fd int) error {
 		if hevAttempted {
 			return fmt.Errorf("Serverless packet adapters did not become healthy: %s", xrayFallbackReason)
 		}
-		if packetAdapter == nil || !packetAdapter.SupportsUDP() || !packetAdapter.SupportsIPv6() ||
-			!packetAdapter.Start(fd, endpoint) || !packetAdapter.IsRunning() {
-			if packetAdapter != nil {
-				packetAdapter.Stop()
-			}
+		name := "HEV"
+		if xrayFallbackReason != "" {
+			name = "HEV (automatic fallback)"
+		}
+		if !startHevLocked(name) {
 			if xrayFallbackReason != "" {
 				return fmt.Errorf("Xray TUN failed (%s); HEV fallback did not become healthy", xrayFallbackReason)
 			}
 			return errors.New("Android packet adapter did not become healthy")
-		}
-		activePacketAdapter = packetAdapter
-		if xrayFallbackReason != "" {
-			activeAdapterName = "HEV (automatic fallback)"
-		} else {
-			activeAdapterName = "HEV"
 		}
 	}
 	vpnActive = true
@@ -396,8 +389,6 @@ func stopVpnTunLocked() {
 	}
 
 	driver := activePacketAdapter
-	fallback := packetAdapter
-	xray := xrayTun
 	vpnActive = false
 	activePacketAdapter = nil
 	activeAdapterName = ""
@@ -408,11 +399,5 @@ func stopVpnTunLocked() {
 
 	if driver != nil {
 		driver.Stop()
-	}
-	if xray != nil && xray != driver {
-		xray.Stop()
-	}
-	if fallback != nil && fallback != driver {
-		fallback.Stop()
 	}
 }

@@ -4,7 +4,6 @@ package mobilebridge
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -85,8 +84,6 @@ type xrayTunPacketAdapter struct {
 	running    bool
 	cancel     context.CancelFunc
 	done       chan struct{}
-	tunFile    *os.File
-	configPath string
 	lastError  string
 }
 
@@ -158,10 +155,8 @@ func (a *xrayTunPacketAdapter) Start(fd int, socksAddress string) bool {
 	if err != nil {
 		return fail(err)
 	}
-	var plan struct {
-		MTU int `json:"mtu"`
-	}
-	if err := json.Unmarshal([]byte(VpnTunPlan()), &plan); err != nil || plan.MTU < 1280 {
+	mtu := defaultTunPlan.MTU
+	if mtu < 1280 || mtu > 9000 {
 		return fail(errors.New("Go-owned Android TUN plan is invalid"))
 	}
 	proxyMu.Lock()
@@ -178,11 +173,11 @@ func (a *xrayTunPacketAdapter) Start(fd int, socksAddress string) bool {
 	proxyMu.Unlock()
 	var config []byte
 	if nativeProfile {
-		config, err = xraycfg.TunConfigForNativeProfile(port, plan.MTU, family)
+		config, err = xraycfg.TunConfigForNativeProfile(port, mtu, family)
 	} else if split {
-		config, err = xraycfg.TunConfigForSplit(port, plan.MTU, family)
+		config, err = xraycfg.TunConfigForSplit(port, mtu, family)
 	} else {
-		config, err = xraycfg.TunConfigForFamily(port, plan.MTU, family)
+		config, err = xraycfg.TunConfigForFamily(port, mtu, family)
 	}
 	if err != nil {
 		return fail(err)
@@ -235,7 +230,7 @@ func (a *xrayTunPacketAdapter) Start(fd int, socksAddress string) bool {
 	done := make(chan struct{})
 
 	a.mu.Lock()
-	a.cancel, a.done, a.tunFile, a.configPath = cancel, done, tunFile, configPath
+	a.cancel, a.done = cancel, done
 	a.running = true // provisional until the child exits or the startup grace elapses
 	a.starting = false
 	a.mu.Unlock()
@@ -276,7 +271,7 @@ func (a *xrayTunPacketAdapter) Stop() {
 	}
 	a.mu.Lock()
 	if a.done == done {
-		a.cancel, a.done, a.tunFile, a.configPath = nil, nil, nil, ""
+		a.cancel, a.done = nil, nil
 		a.running, a.starting = false, false
 	}
 	a.mu.Unlock()

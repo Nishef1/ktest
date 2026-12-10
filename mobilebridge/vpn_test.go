@@ -213,6 +213,10 @@ func TestVpnPrefersXrayTUNWhenHealthy(t *testing.T) {
 	if !report.Active || report.PacketAdapter != "Xray TUN" || xray.starts != 1 || hev.starts != 0 {
 		t.Fatalf("Xray was not selected as the primary packet engine: report=%+v xray=%+v hev=%+v", report, xray, hev)
 	}
+	StopVpnTun()
+	if xray.stops != 1 || hev.stops != 0 {
+		t.Fatalf("stopped inactive adapter: Xray=%d HEV=%d", xray.stops, hev.stops)
+	}
 }
 
 func TestVpnFallsBackToHEVWhenXrayCannotStart(t *testing.T) {
@@ -237,6 +241,10 @@ func TestVpnFallsBackToHEVWhenXrayCannotStart(t *testing.T) {
 		report.FallbackReason != "unsupported test ABI" || hev.starts != 1 {
 		t.Fatalf("HEV fallback was not automatic or observable: report=%+v xray=%+v hev=%+v", report, xray, hev)
 	}
+	StopVpnTun()
+	if xray.stops != 1 || hev.stops != 1 {
+		t.Fatalf("adapter cleanup repeated or missing: Xray=%d HEV=%d", xray.stops, hev.stops)
+	}
 }
 
 func TestVpnAutomaticallyFallsBackWhenXrayExits(t *testing.T) {
@@ -255,6 +263,9 @@ func TestVpnAutomaticallyFallsBackWhenXrayExits(t *testing.T) {
 	}
 	xray.running = false
 	xray.lastError = "test process exited"
+	if err := AttachVpnTun(6); err == nil || xray.stops != 0 || hev.starts != 0 {
+		t.Fatalf("duplicate attach triggered recovery: err=%v Xray=%+v HEV=%+v", err, xray, hev)
+	}
 	var report vpnReport
 	if err := json.Unmarshal([]byte(VpnStatus()), &report); err != nil {
 		t.Fatal(err)
