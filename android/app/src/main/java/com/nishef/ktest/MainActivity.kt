@@ -177,7 +177,7 @@ private fun KTestApp(appState: KTestActivityState) {
         it.requestedCoverage
     } ?: coverage
     val manualTesting = routePlan.manualBusy
-    val scanBusy = tools.cdnStarting || tools.cdnStatus.optBoolean("running")
+    val scanBusy = tools.cdnMonitoring || tools.cdnStarting || tools.cdnStatus.optBoolean("running")
     val offline = !settings.connectionTaskBusy && !tools.networkTaskBusy && !scanBusy && !routeTargets.busy && !running && !connecting && !disconnecting && !connectAfterConsent && !routePlan.busy &&
         !serviceTransitioning && canStartNativeSession(proxySnapshot, vpnSnapshot)
     val routeStatusReady = routePlan.report != null && routePlan.readError == null
@@ -189,7 +189,7 @@ private fun KTestApp(appState: KTestActivityState) {
         proxySnapshot.cleanupPending || vpnSnapshot.cleanupPending
     // Recheck actual state at invocation, not only a potentially stale enabled flag.
     val canStartOffline: () -> Boolean = {
-        !settings.connectionTaskBusy && !tools.networkTaskBusy && !tools.cdnStarting &&
+        !settings.connectionTaskBusy && !tools.networkTaskBusy && !tools.cdnStarting && !tools.cdnMonitoring &&
             !tools.cdnStatus.optBoolean("running") && !routePlan.busy && !routeTargets.busy &&
             !connecting && !disconnecting && !connectAfterConsent &&
             canStartNativeSession(ProxyService.snapshot.value, KTestVpnService.snapshot.value)
@@ -350,10 +350,10 @@ private fun KTestApp(appState: KTestActivityState) {
     // commands. Read only the diagnostic that is actually still running;
     // a completed or idle diagnostic does not need periodic disk/JNI reads.
     key(tab, serviceConnectionState, routePlan.starting, routePlan.canceling,
-        routePlan.changedProfileAt, tools.cdnStarting) {
+        routePlan.changedProfileAt, tools.cdnStarting, tools.cdnMonitoring) {
         WhileVisible {
             var readRoute = !routePlan.starting && !routePlan.canceling
-            var readCdn = !tools.cdnStarting
+            var readCdn = !tools.cdnStarting && !tools.cdnMonitoring
             var routeRetry = true
             var cdnRetry = true
             while (isActive && (readRoute || readCdn)) {
@@ -378,7 +378,7 @@ private fun KTestApp(appState: KTestActivityState) {
                 if (readCdn) {
                     try {
                         val report = withContext(Dispatchers.IO) { JSONObject(Mobilebridge.cdnScanStatus()) }
-                        if (!tools.cdnStarting) {
+                        if (!tools.cdnStarting && !tools.cdnMonitoring) {
                             if (tools.cdnStatus.toString() != report.toString()) tools.cdnStatus = report
                             tools.cdnStatusLoaded = true
                             tools.cdnStatusError = null
