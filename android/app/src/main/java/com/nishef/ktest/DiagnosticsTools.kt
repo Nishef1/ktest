@@ -579,7 +579,17 @@ private fun CDNScanTool(s: ToolsState, scope: CoroutineScope, onCopy: (String) -
         Note(if (running) "Stopping…" else "Stopped; completed checks are retained.", Tone.Warn)
     }
     if (!busy && found > 0 && status.optBoolean("cache_saved")) {
-        Note("Verified candidates saved for this provider, network and IP family. Compatible connections can reuse them; actual target access is still checked separately.", Tone.Good)
+        val expiry = status.optLong("cache_expires_at")
+        val remaining = expiry - System.currentTimeMillis() / 1000
+        KeyValue("Saved candidates", status.optJSONArray("verified_http")?.length()?.toString() ?: "Not reported")
+        if (expiry > 0) {
+            KeyValue("Reuse window", if (remaining <= 0) "Expired" else
+                "Until " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,
+                    java.text.DateFormat.SHORT).format(java.util.Date(expiry * 1000)))
+        }
+        Note(if (expiry > 0 && remaining <= 0) "This scan's saved candidates have expired."
+            else "Saved at scan completion. Reuse requires the same network and a compatible profile; target access is checked separately.",
+            if (expiry > 0 && remaining <= 0) Tone.Warn else Tone.Info)
     }
     SecondaryButton(if (s.cdnExportBusy) "Saving CSV…" else "Export all scan results (.csv)", {
         s.cdnExportBusy = true; s.cdnError = null; s.cdnExportMessage = null
