@@ -3,6 +3,7 @@ package com.nishef.ktest.vpnprobe;
 import android.app.Activity;
 import android.content.Context;
 import android.net.ConnectivityManager;
+import android.net.InetAddresses;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.net.RouteInfo;
@@ -86,7 +87,7 @@ public final class MainActivity extends Activity {
 
     private void runChecks() {
         runButton.setEnabled(false);
-        output.setText("Testing DNS, HTTPS, IPv6 (when routed), and arbitrary UDP...");
+        output.setText("Testing DNS, HTTPS, both IP families, and arbitrary UDP...");
         worker.execute(() -> {
             StringBuilder report = new StringBuilder();
             report.append("KTest VPN traffic acceptance\n");
@@ -116,24 +117,36 @@ public final class MainActivity extends Activity {
             ProbeResult google = https("https://www.google.com/generate_204");
             report.append("HTTPS / Google 204: ").append(google.summary).append("\n");
 
-            if (hasIpv6DefaultRoute()) {
-                ProbeResult ipv6 = https("https://ipv6.icanhazip.com/");
-                report.append("IPv6 HTTPS: ").append(ipv6.summary).append("\n");
-                if (ipv6.body != null && !ipv6.body.trim().isEmpty()) {
-                    report.append("  IPv6 egress: ").append(ipv6.body.trim()).append("\n");
-                }
-            } else {
-                report.append("IPv6 HTTPS: SKIP (the active VPN has no IPv6 default route)\n");
-            }
+            report.append("Active network IPv6 default route: ")
+                .append(hasIpv6DefaultRoute() ? "YES" : "NO / unknown").append("\n");
+            report.append("IPv4 HTTPS egress: ").append(familyEgress("https://ipv4.icanhazip.com/", false)).append("\n");
+            report.append("IPv6 HTTPS egress: ").append(familyEgress("https://ipv6.icanhazip.com/", true)).append("\n");
 
             report.append("UDP / STUN: ").append(stun()).append("\n");
-            report.append("\nInterpretation: a PASS proves this app completed that request through its active Android network path. A failure can also be destination- or ISP-specific; repeat against another network before attributing it to the packet adapter. DNS/HTTPS success does not prove every UDP application works.");
+            report.append("Active Android VPN at end: ").append(isVpnActive() ? "YES" : "NO / unknown").append("\n");
+            report.append("\nInterpretation: compare both egress checks with the selected destination family and a known direct-network baseline. A successful forbidden-family check requires investigation; a failure alone does not prove blocking or absence of leaks. Verify with packet capture, including network handover. HTTP and STUN success are not complete VPN acceptance.");
             String finalReport = report.toString();
             main.post(() -> {
                 output.setText(finalReport);
                 runButton.setEnabled(true);
             });
         });
+    }
+
+    private String familyEgress(String url, boolean ipv6) {
+        ProbeResult result = https(url);
+        if (!result.ok || result.body == null) return "UNVERIFIED (" + result.summary + ")";
+        try {
+            InetAddress ip = InetAddresses.parseNumericAddress(result.body.trim());
+            if ((ip instanceof Inet6Address) != ipv6 || ip.isAnyLocalAddress() ||
+                ip.isLoopbackAddress() || ip.isLinkLocalAddress() ||
+                ip.isSiteLocalAddress() || ip.isMulticastAddress()) {
+                return "UNVERIFIED (unexpected address or family)";
+            }
+            return "REACHABLE (" + ip.getHostAddress() + ")";
+        } catch (IllegalArgumentException e) {
+            return "UNVERIFIED (invalid IP response)";
+        }
     }
 
     private ProbeResult https(String rawUrl) {
@@ -146,7 +159,7 @@ public final class MainActivity extends Activity {
             int status = connection.getResponseCode();
             InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
             String body = stream == null ? "" : readBounded(stream, 8192);
-            boolean ok = status >= 200 && status < 400;
+            boolean ok = status >= 200 && status < 300;
             return new ProbeResult((ok ? "PASS" : "FAIL") + " (HTTP " + status + ")",
                 body, ok);
         } catch (Exception e) {
