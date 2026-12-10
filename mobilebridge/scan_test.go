@@ -387,7 +387,11 @@ func TestCDNCancellationDoesNotHideCacheWriteFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(storage, "verified-cloudflare.json"), 0700); err != nil {
+	name := "verified-cloudflare"
+	if network := cdnCacheNetwork(); network != "" {
+		name += "-" + network
+	}
+	if err := os.Mkdir(filepath.Join(storage, name+"-ipv4.json"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	var calls atomic.Int32
