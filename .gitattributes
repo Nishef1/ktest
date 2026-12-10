@@ -3,3 +3,7 @@
 *.exe binary
 *.dll binary
 *.dat binary
+
+# Upstream rule database is checksum-pinned; preserve bytes on Windows too.
+internal/splitpreset/iran-domains.txt -text
+internal/splitpreset/iran-domains.sha256 -text

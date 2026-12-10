@@ -8,9 +8,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -18,6 +18,7 @@ import (
 const cacheName = "iran-direct-rules.json"
 
 var updateMu sync.Mutex
+var cacheMu sync.Mutex // serialize local reads and publication, not network I/O
 
 type cacheFile struct {
 	Data string `json:"data"`
@@ -26,6 +27,8 @@ type cacheFile struct {
 
 func LoadIranCache(dir string) error {
 	// Cache publication is atomic; readers must never wait for a network fetch.
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
 	if dir == "" {
 		return errors.New("Iran rules directory is empty")
 	}
@@ -89,7 +92,7 @@ const (
 
 type checkState struct {
 	At time.Time `json:"at"`
-	OK bool `json:"ok"`
+	OK bool      `json:"ok"`
 }
 
 func readCheck(dir string) checkState {
@@ -177,9 +180,13 @@ func AutoRefresh(ctx context.Context, dir, socks string) {
 			}
 		}
 		_, _ = refresh(ctx, dir, socks, false)
-		// Also bound retries if metadata cannot be written or another update
-		// holds the lock. No busy loop or repeated connection-start requests.
-		timer := time.NewTimer(retryInterval)
+		// Respect persisted success/failure cadence, with a bounded fallback
+		// when metadata is unavailable or another updater holds the lock.
+		delay = checkDelay(readCheck(dir), time.Now())
+		if delay <= 0 {
+			delay = retryInterval
+		}
+		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -216,10 +223,18 @@ func refreshFrom(ctx context.Context, dir string, client *http.Client, sources [
 		if err != nil {
 			return "", err
 		}
-		if err := writeAtomic(dir, cacheName, raw); err != nil {
+		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		current.Store(d)
+		cacheMu.Lock()
+		err = writeAtomic(dir, cacheName, raw)
+		if err == nil {
+			current.Store(d)
+		}
+		cacheMu.Unlock()
+		if err != nil {
+			return "", err
+		}
 		return d.Summary(), nil
 	}
 	return "", fmt.Errorf("Iran rules unchanged: %w", last)

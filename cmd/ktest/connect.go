@@ -199,7 +199,7 @@ func validateConnectOptions(o connectOptions) error {
 	if err := systemtun.ValidateBypass(splitBypass(o.bypassApps), splitBypass(o.bypassDomains), splitBypass(o.bypassCIDRs)); err != nil {
 		return err
 	}
-	if (o.bypassApps != "" || o.bypassDomains != "" || o.bypassCIDRs != "" || o.disableLANBypass || o.strictDNS || o.iranDirect) && (!o.tun || o.mode.isWindscribe() || runtime.GOOS != "windows") {
+	if (o.bypassApps != "" || o.bypassDomains != "" || o.bypassCIDRs != "" || o.disableLANBypass || o.strictDNS) && (!o.tun || o.mode.isWindscribe() || runtime.GOOS != "windows") {
 		return errors.New("split bypass requires KTest Windows TUN coverage")
 	}
 	if o.strictDNS && o.noDoH {

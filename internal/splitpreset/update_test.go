@@ -63,3 +63,15 @@ func TestAutomaticIranUpdateStopsOnCancellation(t *testing.T) {
 		t.Fatal("canceled updater did not stop")
 	}
 }
+
+func TestAutomaticIranUpdateSkipsFreshCheck(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeAtomic(dir, checkName, []byte(`{"at":"`+time.Now().UTC().Format(time.RFC3339Nano)+`","ok":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if _, err := refresh(ctx, dir, "127.0.0.1:1", false); err != nil {
+		t.Fatal("fresh check should not dial the proxy", err)
+	}
+}
