@@ -22,7 +22,7 @@ adds an early timeout for unreplied UDP sessions, disables TCP Nagle on both
 relay sides, fixes small-write stalls and hardens adapter shutdown;
 the Xray TUN adapter remains primary and HEV remains the automatic fallback.
 Aether v2.4.0 and ByeDPI v0.17.3 remain their latest reviewed releases.
-Windows now bundles Serverless-for-Iran v65 A/B/OOB profiles with Xray v26.11.23;
+Windows now bundles Serverless-for-Iran v68 A/B/OOB profiles with Xray v26.12.8;
 `ktest revive` and the main-menu **Serverless** option run them only on request.
 Android offers the same three explicitly selected profiles behind its separate
 proxy-only Serverless mode. It packages GeoIP/GeoSite from the verified Xray ZIP,
