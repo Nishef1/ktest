@@ -16,20 +16,16 @@ import (
 	"github.com/Nishef1/ktest/internal/tlsshape"
 )
 
-// The Android "F&F and MASQUE SNI" settings: auto (measured per network) or
-// a fixed value each. Read when a connection builds its Aether profiles.
 var (
 	aetherTLSMu   sync.Mutex
 	aetherTLSOpts = tlsshape.Options{Fingerprint: tlsshape.Auto, SNI: tlsshape.Auto, Fragment: tlsshape.Auto}
 )
 
-// ValidateAetherTLS checks a draft without modifying the active core.
 func ValidateAetherTLS(fingerprint, masqueSNI, fragment string) error {
 	_, err := tlsshape.ParseOptions(fingerprint, masqueSNI, fragment)
 	return err
 }
 
-// SetAetherTLS sets the options for a future offline measurement.
 func SetAetherTLS(fingerprint, masqueSNI, fragment string) error {
 	o, err := tlsshape.ParseOptions(fingerprint, masqueSNI, fragment)
 	if err != nil {
@@ -77,9 +73,6 @@ func tlsCalibrationConfig(privateDir string) tlsshape.Config {
 	}
 }
 
-// mobileTLSShape is the shape of a connection's profiles. With measure, a
-// missing or stale calibration of this network is made (bounded); without,
-// only a saved one is used.
 func mobileTLSShape(ctx context.Context, privateDir string, measure bool) (tlsshape.Options, *tlsshape.Result) {
 	o := currentAetherTLS()
 	path, key := tlsCalibrationPath(privateDir), tlsNetworkKey()
@@ -97,13 +90,10 @@ func mobileTLSShape(ctx context.Context, privateDir string, measure bool) (tlssh
 	return o, nil
 }
 
-// shapeProfiles applies the session's F&F and MASQUE name (before carriers).
 func shapeProfiles(profiles []aether.Profile, o tlsshape.Options, r *tlsshape.Result) []aether.Profile {
 	return tlsshape.Apply(profiles, o, r)
 }
 
-// A network that blocks every MASQUE gateway must not pay the entire
-// calibration budget again on every Connect. Explicit Measure remains available.
 var autoTLSMu sync.Mutex
 var autoTLSRecent = map[string]time.Time{}
 
@@ -114,7 +104,15 @@ func allowAutoTLSProbe(network, options string, now time.Time) bool {
 	key := network + ":" + options
 	autoTLSMu.Lock()
 	defer autoTLSMu.Unlock()
-	if when, found := autoTLSRecent[key]; found && now.Sub(when) < 10*time.Minute {
+	for k, when := range autoTLSRecent {
+		if now.Sub(when) >= 10*time.Minute || when.After(now) {
+			delete(autoTLSRecent, k)
+		}
+	}
+	if _, found := autoTLSRecent[key]; found {
+		return false
+	}
+	if len(autoTLSRecent) >= 128 {
 		return false
 	}
 	autoTLSRecent[key] = now
@@ -124,8 +122,6 @@ func allowAutoTLSProbe(network, options string, now time.Time) bool {
 var calibrateMu sync.Mutex
 var manualTLSActive atomic.Bool
 
-// Reserve the same offline admission gate as route tests and native comparisons.
-// Do not hold proxyStartMu during network I/O: competing operations fail fast.
 func beginManualTLSCalibration() (func(), error) {
 	if !calibrateMu.TryLock() {
 		return nil, errors.New("a measurement is already running")
@@ -146,9 +142,6 @@ func beginManualTLSCalibration() (func(), error) {
 	}, nil
 }
 
-// CalibrateAetherTLS measures this network now (the "Measure" button) and
-// returns a summary. It dials WARP's gateways directly, so it refuses to run
-// while the proxy or VPN is up, where it would measure the tunnel instead.
 func CalibrateAetherTLS(privateDir string) (string, error) {
 	release, err := beginManualTLSCalibration()
 	if err != nil {
@@ -172,14 +165,10 @@ func CalibrateAetherTLS(privateDir string) (string, error) {
 	return summarizeCalibration(r), nil
 }
 
-// AetherTLSResults returns only this network's fresh saved results, never
-// launches a core or sends a new probe.
 func AetherTLSResults(privateDir string) string {
 	return aetherTLSResultsForOptions(privateDir, currentAetherTLS())
 }
 
-// AetherTLSResultsForOptions reads saved results for explicit preferences,
-// rather than relying on whichever settings were last applied to the bridge.
 func AetherTLSResultsForOptions(privateDir, fingerprint, sni, fragment string) (string, error) {
 	o, err := tlsshape.ParseOptions(fingerprint, sni, fragment)
 	if err != nil {
