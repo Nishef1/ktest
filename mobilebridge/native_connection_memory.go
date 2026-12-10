@@ -71,6 +71,27 @@ func preferSharedOuterProfiles(profiles []aether.Profile, dir, key string) []aet
 	return profiles
 }
 
+// A comparison measures an actual profile, not its scan duration. Match the
+// same canonical profile across quick/full variants without bypassing selection.
+func preferMeasuredNative(profiles []aether.Profile, dir, key string) []aether.Profile {
+	if key == "" {
+		return profiles
+	}
+	hint, ok := freshNativeHint(dir, key+"|measured-v1")
+	if !ok {
+		return profiles
+	}
+	for i, p := range profiles {
+		if tlsshape.HistoryKey(memoryProfile(p, false, false)) == hint.ID {
+			out := append([]aether.Profile(nil), profiles...)
+			copy(out[1:i+1], out[:i])
+			out[0] = p
+			return out
+		}
+	}
+	return profiles
+}
+
 func preferRememberedChain(attempts []ladderAttempt, dir, outerKey, chainKey string) []ladderAttempt {
 	for _, entry := range []struct {
 		key   string
