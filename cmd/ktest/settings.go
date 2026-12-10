@@ -127,6 +127,11 @@ func optionsForMode(o connectOptions, mode ConnectionMode) connectOptions {
 	if mode == ModeWindscribeAether {
 		o.ws.cdnHost, o.ws.cdnSNI, o.ws.cdnEdges = "", "", ""
 	}
+	if !o.tun {
+		// Keep the saved rules, but do not claim coverage in proxy-only mode.
+		o.bypassApps, o.bypassDomains, o.bypassCIDRs = "", "", ""
+		o.disableLANBypass, o.strictDNS = false, false
+	}
 	if mode == ModePsiphon && !strings.HasPrefix(o.aetherMethod, "psiphon") {
 		o.aetherMethod = "auto"
 	}

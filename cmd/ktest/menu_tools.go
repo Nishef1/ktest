@@ -26,6 +26,7 @@ func (t *terminal) chooseCoverage(in *input) bool {
 		t.ui.Println(proxy)
 		t.ui.Println(tun)
 		t.ui.menuOption("3", "Destination IP family", familyLabel(t.options.destinationFamily))
+		t.ui.menuOption("4", "Split tunneling", "Apps, domains, IP prefixes and DNS protection")
 		t.ui.Printf("\n")
 		t.ui.Note("TUN needs Windows Administrator; LAN and helper processes are exempt.")
 		t.ui.Note("Most UDP is blocked, except in Aether (UDP rides WARP). TUN is not a persistent VPN kill switch.")
@@ -44,6 +45,8 @@ func (t *terminal) chooseCoverage(in *input) bool {
 			t.options.tun = false
 		case "3":
 			return t.chooseDestinationFamily(in)
+		case "4":
+			return t.chooseSplitRouting(in)
 		case "2":
 			if runtime.GOOS != "windows" {
 				message = "TUN currently supports Windows only"
@@ -51,7 +54,7 @@ func (t *terminal) chooseCoverage(in *input) bool {
 			}
 			t.options.tun = true
 		default:
-			message = "Select 1, 2, 3, or 0"
+			message = "Select 1, 2, 3, 4, or 0"
 			continue
 		}
 		if t.rememberConnect("tun", strconv.FormatBool(t.options.tun)) {

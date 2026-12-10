@@ -198,6 +198,9 @@ func validateConnectOptions(o connectOptions) error {
 	if (o.bypassApps != "" || o.bypassDomains != "" || o.bypassCIDRs != "" || o.disableLANBypass || o.strictDNS) && (!o.tun || o.mode.isWindscribe() || runtime.GOOS != "windows") {
 		return errors.New("split bypass requires KTest Windows TUN coverage")
 	}
+	if o.strictDNS && o.noDoH {
+		return errors.New("strict DNS requires encrypted packet DNS; remove -no-doh")
+	}
 	if !smartproxy.ValidDestinationFamily(o.destinationFamily) {
 		return errors.New("-ip-family must be both, ipv4 or ipv6")
 	}
@@ -1232,7 +1235,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		coverage = "TUN inactive · local proxy listener only"
 		if verdict != toneFail {
 			tunAttempts++
-			tn = startTunnelWithBypass(ctx, o.base, lport, o.verbose, o.mode.tunUDP(), t, o.destinationFamily, o.bypassApps, o.bypassDomains, o.bypassCIDRs, o.disableLANBypass, o.strictDNS)
+			tn = startTunnelWithBypass(ctx, o.base, lport, o.verbose, o.mode.tunUDP(), t, o.destinationFamily, o.bypassApps, o.bypassDomains, o.bypassCIDRs, o.disableLANBypass, o.strictDNS, o.noDoH)
 			defer tn.stop(t)
 			if ctx.Err() != nil {
 				return 0
@@ -1406,7 +1409,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 				!time.Now().Before(tunRetryAt) && tunAttempts < 3 {
 				tunAttempts++
 				t.ClearPinnedBox()
-				candidate := startTunnelWithBypass(ctx, o.base, lport, o.verbose, o.mode.tunUDP(), t, o.destinationFamily, o.bypassApps, o.bypassDomains, o.bypassCIDRs, o.disableLANBypass, o.strictDNS)
+				candidate := startTunnelWithBypass(ctx, o.base, lport, o.verbose, o.mode.tunUDP(), t, o.destinationFamily, o.bypassApps, o.bypassDomains, o.bypassCIDRs, o.disableLANBypass, o.strictDNS, o.noDoH)
 				if candidate != nil {
 					tn = candidate
 					tunPending = false

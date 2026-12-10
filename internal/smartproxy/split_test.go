@@ -36,6 +36,10 @@ func TestSplitPolicyDoesNotInferSharedIPOrReuseUnknownFake(t *testing.T) {
 			t.Fatal("mapping not restored")
 		}
 		fresh, _ := NewSplitPolicy("other.ir", "", false)
+		other, err := fresh.fake("other.ir", v6)
+		if err != nil || other == ip {
+			t.Fatal("cross-session identity collision", err)
+		}
 		if _, _, direct, reject := fresh.target(ip.String()); direct || !reject {
 			t.Fatal("stale synthetic destination reused")
 		}

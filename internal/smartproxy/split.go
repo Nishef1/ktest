@@ -15,6 +15,15 @@ import (
 
 var splitFake4 = netip.MustParsePrefix("198.19.0.0/16")
 var splitFake6 = netip.MustParsePrefix("2001:2:0:ffff::/64")
+var splitPoison = netip.MustParsePrefix("10.10.34.0/24")
+
+// Reserve identities across reconnects within the process. A stale address
+// cannot be reassigned to another name while an Android DNS cache holds it.
+var splitIdentities = struct {
+	sync.Mutex
+	byName map[string]netip.Addr
+	used   map[netip.Addr]bool
+}{byName: map[string]netip.Addr{}, used: map[netip.Addr]bool{}}
 
 // SplitPolicy is owned by one Android VPN session. Only explicit rules can
 // open a direct socket. Real shared CDN addresses are never learned as bypasses.
@@ -95,7 +104,7 @@ func splitFake(ip netip.Addr) bool {
 func splitSafeIP(ip netip.Addr) bool {
 	ip = ip.Unmap()
 	return ip.IsValid() && !ip.IsLoopback() && !ip.IsUnspecified() && !ip.IsMulticast() &&
-		!splitFake(ip) && !netip.MustParsePrefix("10.10.34.0/24").Contains(ip)
+		!splitFake(ip) && !splitPoison.Contains(ip)
 }
 
 // target returns a direct target and the address family. Unknown synthetic
@@ -149,6 +158,15 @@ func (p *SplitPolicy) fake(name string, v6 bool) (netip.Addr, error) {
 	if len(p.byIP) >= 4096 {
 		return netip.Addr{}, errors.New("split DNS mapping capacity exhausted")
 	}
+	splitIdentities.Lock()
+	defer splitIdentities.Unlock()
+	if ip, ok := splitIdentities.byName[key]; ok {
+		p.byName[key], p.byIP[ip] = ip, name
+		return ip, nil
+	}
+	if len(splitIdentities.used) >= 32768 {
+		return netip.Addr{}, errors.New("process split DNS identity capacity exhausted")
+	}
 	for i := 0; i < 64; i++ {
 		var bytes [16]byte
 		if _, err := rand.Read(bytes[:]); err != nil {
@@ -161,7 +179,8 @@ func (p *SplitPolicy) fake(name string, v6 bool) (netip.Addr, error) {
 		} else {
 			ip = netip.AddrFrom4([4]byte{198, 19, bytes[0], bytes[1]})
 		}
-		if _, exists := p.byIP[ip]; !exists {
+		if !splitIdentities.used[ip] {
+			splitIdentities.used[ip], splitIdentities.byName[key] = true, ip
 			p.byName[key], p.byIP[ip] = ip, name
 			return ip, nil
 		}
@@ -182,7 +201,7 @@ func (p *SplitPolicy) exchange(next func(context.Context, []byte) ([]byte, error
 		name := strings.ToLower(strings.Join(labels, "."))
 		typ := binary.BigEndian.Uint16(query[end-4 : end-2])
 		class := binary.BigEndian.Uint16(query[end-2 : end])
-		if class != 1 || !p.matchesName(name) || (typ != 1 && typ != 28 && typ != 64 && typ != 65) {
+		if class != 1 || !p.matchesName(name) || (typ != 1 && typ != 28) {
 			if next == nil {
 				return nil, errors.New("packet DNS unavailable")
 			}
@@ -191,11 +210,6 @@ func (p *SplitPolicy) exchange(next func(context.Context, []byte) ([]byte, error
 		response := append([]byte(nil), query[:end]...)
 		response[2], response[3] = 0x80|query[2]&1, 0x80
 		clear(response[6:12])
-		// HTTPS/SVCB hints could cause the client to skip the synthetic address.
-		// NODATA for opted-in names only; never alter other names or their ECH.
-		if typ == 64 || typ == 65 {
-			return response, nil
-		}
 		ip, err := p.fake(name, typ == 28)
 		if err != nil {
 			return nil, err

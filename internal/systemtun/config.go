@@ -74,6 +74,7 @@ type Options struct {
 	BypassCIDRs        []string
 	DisableLANBypass   bool
 	StrictDNS          bool
+	PlainDNS           bool // explicit -no-doh compatibility; never used by strict DNS
 	// UDP sends non-DNS UDP (QUIC, games, calls) to the proxy's SOCKS5 UDP
 	// ASSOCIATE instead of rejecting it. Only for modes whose every
 	// destination rides an exit that relays UDP (Aether: verified 2026-10-21,
@@ -100,6 +101,9 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 		return nil, errors.New("invalid destination family")
 	}
 	singleFamily := o.DestinationFamily == "ipv4" || o.DestinationFamily == "ipv6"
+	if o.PlainDNS && (o.StrictDNS || singleFamily) {
+		return nil, errors.New("strict DNS requires encrypted packet DNS")
+	}
 	if o.SocksPort < 1 || o.SocksPort > 65535 {
 		return nil, errors.New("invalid local SOCKS port")
 	}
@@ -186,6 +190,9 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 	// packet DNS path, rather than the Windows system resolver.
 	dnsServers = append(dnsServers, map[string]any{"type": "tcp", "tag": "ktest-dns", "server": "1.1.1.1", "server_port": 53, "detour": "ktest"})
 	dnsFinal := "ktest-dns"
+	if o.PlainDNS {
+		dnsFinal = "local"
+	}
 	if singleFamily {
 		blockedQuery := "AAAA"
 		if o.DestinationFamily == "ipv6" {
@@ -208,7 +215,7 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 			ktest,
 			map[string]any{"type": "direct", "tag": "physical", "bind_interface": o.PhysicalNIC},
 		},
-		"route": map[string]any{"rules": rules, "final": "ktest", "auto_detect_interface": true, "default_domain_resolver": "ktest-dns"},
+		"route": map[string]any{"rules": rules, "final": "ktest", "auto_detect_interface": true, "default_domain_resolver": dnsFinal},
 	}
 	return json.MarshalIndent(root, "", "  ")
 }

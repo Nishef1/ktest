@@ -14,12 +14,13 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import mobilebridge.Mobilebridge
 
 internal data class VpnAppPolicy(val include: Boolean, val packages: Set<String>)
 
 internal fun vpnAppPolicy(mode: String, selected: Set<String>, self: String): VpnAppPolicy {
     require(mode in setOf("all", "exclude", "include")) { "Invalid app routing mode" }
-    val apps = selected - self
+    val apps = if (mode == "all") emptySet() else selected - self
     require(apps.all { it.matches(Regex("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")) }) { "Invalid app package name" }
     return when (mode) {
         "all" -> VpnAppPolicy(false, setOf(self))
@@ -44,6 +45,7 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
     var cidrs by remember(saved.splitCIDRs) { mutableStateOf(saved.splitCIDRs) }
     var lan by remember(saved.splitLAN) { mutableStateOf(saved.splitLAN) }
     var listError by remember { mutableStateOf<String?>(null) }
+    var saveError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(open) {
         if (open) try {
             listError = null
@@ -90,11 +92,18 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
             }
             Note("Domain rules require ordinary VPN DNS or a named SOCKS destination. Serverless retains its own DNS: clear domain/IP rules before using that mode.")
             SecondaryButton("Save split routing", {
-                if (canStart()) preferences.edit().putString("split_mode", mode)
-                    .putString("split_packages", selected.sorted().joinToString("\n"))
-                    .putString("split_domains", domains).putString("split_cidrs", cidrs)
-                    .putBoolean("split_lan", lan).apply()
+                if (canStart()) {
+                    saveError = runCatching {
+                        vpnAppPolicy(mode, selected, context.packageName)
+                        Mobilebridge.validateSplitRouting(domains, cidrs, lan)
+                        preferences.edit().putString("split_mode", mode)
+                            .putString("split_packages", selected.sorted().joinToString("\n"))
+                            .putString("split_domains", domains).putString("split_cidrs", cidrs)
+                            .putBoolean("split_lan", lan).apply()
+                    }.exceptionOrNull()?.message
+                }
             }, Modifier.fillMaxWidth(), enabled = editable && (mode != "include" || selected.isNotEmpty()))
+            saveError?.let { Note(it, Tone.Warn) }
             Note("VPN mode only. Changes apply on the next manual connection. Bypassed apps use your ordinary Internet and DNS; apps sharing an Android UID cannot be isolated from one another.")
         }
     }

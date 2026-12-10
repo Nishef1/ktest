@@ -17,6 +17,12 @@ import (
 var pendingSplitDomains, pendingSplitCIDRs string
 var pendingSplitLAN bool // protected by proxyStartMu
 
+// ValidateSplitRouting is a pure settings check; it does not mutate the core.
+func ValidateSplitRouting(domains, cidrs string, lan bool) error {
+	_, err := smartproxy.NewSplitPolicy(domains, cidrs, lan)
+	return err
+}
+
 func ConfigureConnection(family, dns, fingerprint, sni, fragment, region string, viaAether bool, socks, http int) error {
 	return ConfigureConnectionSplit(family, dns, fingerprint, sni, fragment, region, viaAether, socks, http, "", "", false)
 }
