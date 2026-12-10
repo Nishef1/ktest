@@ -124,11 +124,11 @@ func startCDNScan(provider string, budget, goal int, privateDir string, discover
 	}
 	scanState = cdnScan{Running: true, Budget: budget, Goal: goal, Provider: provider, Family: family, Unlimited: budget == 0,
 		VerifiedHTTP: []string{}, Results: []cdnScanResult{}, Note: note}
-	go runCDNScan(ctx, cancel, provider, family, budget, goal, dir, file, writer, discover, runner)
+	go runCDNScan(ctx, cancel, provider, family, budget, goal, dir, cdnCacheNetwork(), file, writer, discover, runner)
 	return nil
 }
 
-func runCDNScan(ctx context.Context, cancel context.CancelFunc, provider, family string, budget, goal int, dir string, file *os.File, writer *csv.Writer, discover cdnScanSource, runner edges.Runner) {
+func runCDNScan(ctx context.Context, cancel context.CancelFunc, provider, family string, budget, goal int, dir, network string, file *os.File, writer *csv.Writer, discover cdnScanSource, runner edges.Runner) {
 	defer cancel()
 	if file != nil {
 		defer func() { file.Close(); os.Remove(file.Name()) }()
@@ -213,7 +213,10 @@ func runCDNScan(ctx context.Context, cancel context.CancelFunc, provider, family
 		failure = "could not complete private scan export"
 	}
 	if dir != "" && len(best) > 0 && !writeFailed {
-		if saveVerifiedCDNEdges(dir, edges.VerifiedCache{Provider: provider, Network: cdnCacheNetwork(), Source: preset.Source, VerifiedAt: time.Now().UTC(), Results: best}) != nil {
+		if cdnCacheNetwork() != network {
+			cacheFailed = true
+			failure = "network changed during scan; results exported but not saved for connection"
+		} else if saveVerifiedCDNEdges(dir, edges.VerifiedCache{Provider: provider, Network: network, Source: preset.Source, VerifiedAt: time.Now().UTC(), Results: best}) != nil {
 			cacheFailed = true
 			failure = "scan finished but verified provider edges could not be saved"
 		}
