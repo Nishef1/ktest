@@ -62,3 +62,25 @@ repeat on IPv4-only, IPv6-only, and dual-stack networks.
 Run `go test ./internal/smartproxy ./internal/systemtun ./internal/xraycfg`
 and `go test -race ./internal/smartproxy` in addition to platform builds.
 Unit tests and local socket tests do not replace device packet capture.
+
+## Iran Direct and startup path
+
+Iran Direct is off by default and uses the same offline rule list in both
+clients: the .ir suffix plus selected non-.ir Iranian services. See
+`internal/splitpreset/iran.go`. Sources for reviewing the starter list:
+https://github.com/bootmortis/iran-hosted-domains and
+https://www.ressis.net/essential-websites-during-internet-outages/ .
+This is not a live hosting/geolocation database, nor a blanket Iran IP rule.
+Do not automatically import shared CDN ranges. Serverless does not apply this
+preset; its original upstream routing remains authoritative. Manual rules
+remain separate and can be cleared independently.
+
+Windows exposes the preset through Coverage → Split tunneling or
+`-iran-direct` (with `-tun`). Android applies it on the next VPN session.
+
+On Windows, exit-only modes skip the unrelated system/Google DNS diagnostic
+that imported Xray profiles need. Native exit verification is unchanged.
+On Android, the initial external-IP diagnostic now runs once after session
+activation; TUN attachment and native readiness still gate coverage.
+The UI stays limited until external-IP proof succeeds. Session generation
+and the exit-check mutex prevent stale or duplicate proof updates.

@@ -446,7 +446,7 @@ class ProxyService : Service() {
                             if (wanted) {
                                 // Set network identity before native profile selection and TLS-cache lookup.
                                 prepareUnderlyingNetwork(this@ProxyService)
-                                options.applyToBridge(family, vpn)
+                                options.applyToBridge(family, vpn, mode)
                                 if (!wanted || generation != sessionGeneration) throw CancellationException("Connection canceled before native startup")
                                 if (mode == "serverless") {
                                     // Upstream Serverless has its own DNS/outbound rules.
@@ -498,18 +498,11 @@ class ProxyService : Service() {
                         }
                         recordStage("core_start")
                         if (wanted && generation == sessionGeneration) {
-                            // Warm the upstream before installing a system VPN route.
-                            // Do not report Connected until a real HTTPS request
-                            // through the local SOCKS proxy has returned an IP.
-                            if (mode != "serverless") {
-                                connectionState = "verifying"
-                                verifyPublicExit(generation)
-                                recordStage("exit_verification")
-                            }
-                            // Serverless uses a local profile. Public-IP checks
-                            // are optional and never delay the TUN.
+                            // Native startup has already proved the selected carrier;
+                            // the public-IP display probe is diagnostic, not TUN admission.
+                            // Activate coverage before spending time on that probe.
                             if (!wanted || generation != sessionGeneration || networkInvalidated) {
-                                throw CancellationException("Connection changed during exit verification")
+                                throw CancellationException("Connection changed before VPN activation")
                             }
                             // A live local proxy does not prove a device-wide VPN. Wait
                             // until VpnService actually establishes HEV and attaches its
@@ -553,10 +546,12 @@ class ProxyService : Service() {
                                 check(!vpn || KTestVpnService.state == "tun_running_unverified") {
                                     "VPN stopped before session activation"
                                 }
-                                // Publish lifecycle and confirmed session inputs atomically.
+                                // Publish usable coverage separately from external-IP proof.
+                                // Reserve the single initial check before showing the UI.
                                 mutableSnapshot.update {
                                     it.copy(connectedAt = SystemClock.elapsedRealtime(),
                                         connectionState = if (it.verifiedExitIP.isNotBlank()) "connected" else "limited",
+                                        exitCheckInProgress = mode != "serverless",
                                         activeSettings = ActiveConnectionSettings(
                                             options, mode, method, vpn, family, observed, requestedCoverage, upstream))
                                 }
@@ -566,6 +561,23 @@ class ProxyService : Service() {
                                 )
                             }
                             recordStage("session_published")
+                            if (mode != "serverless") launch {
+                                val probeBegan = SystemClock.elapsedRealtime()
+                                try {
+                                    val verified = verifyPublicExit(generation, manual = true)
+                                    withContext(Dispatchers.Main) {
+                                        if (!wanted || generation != sessionGeneration || networkInvalidated ||
+                                            connectionState !in setOf("connected", "limited") ||
+                                            (vpn && KTestVpnService.state != "tun_running_unverified")) return@withContext
+                                        connectionState = if (verified) "connected" else "limited"
+                                        getSystemService(NotificationManager::class.java).notify(
+                                            NOTIFICATION_ID, notification(title, verified, limited = !verified))
+                                    }
+                                } finally {
+                                    if (generation == sessionGeneration) exitCheckInProgress = false
+                                    android.util.Log.i("KTestStartup", "mode=$mode stage=post_activation_exit_check elapsedMs=${SystemClock.elapsedRealtime() - probeBegan}")
+                                }
+                            }
                         }
                         while (wanted && isActive) {
                             if (!Mobilebridge.proxyRunning()) {

@@ -661,39 +661,48 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 			return 0
 		}
 	}
-	// 1. The network, before any core starts.
-	step := t.Progress("Checking the network", 2)
-	ip, poisoned, derr := systemDNS(ctx, "www.youtube.com")
-	step.Set(1, "system DNS")
+	// Imported Xray profiles use this probe to configure their DNS path.
+	// Native exit-only modes never start these profiles, and already verify
+	// their real carrier. Do not gate their startup on unrelated public DNS.
 	var dns dnscheck.Result
-	if preflight != nil {
+	if o.mode.allowsXray() {
+		step := t.Progress("Checking the network", 2)
+		ip, poisoned, derr := systemDNS(ctx, "www.youtube.com")
+		step.Set(1, "system DNS")
+		if preflight != nil {
+			dns = *preflight
+		} else {
+			dns = dnscheck.CheckGoogleDNS(ctx)
+		}
+		step.Set(2, "")
+		if ctx.Err() != nil {
+			return 0
+		}
+		k := toneOK
+		if poisoned || derr != nil || (!dns.UDP && !dns.TCP) {
+			k = toneWarn
+		}
+		step.Finish(k, "")
+		switch {
+		case poisoned:
+			if o.noDoH {
+				t.Note("system DNS appears intercepted: www.youtube.com → %s (private/block-page address); -no-doh keeps it in use", ip)
+			} else {
+				t.Note("system DNS appears intercepted: www.youtube.com → %s (private/block-page address); ktest resolves sites over encrypted DNS instead", ip)
+			}
+		case derr != nil:
+			t.Note("system DNS did not answer for www.youtube.com")
+		default:
+			t.Note("system DNS looks sane: www.youtube.com → %s", ip)
+		}
+		if !dns.UDP && !dns.TCP {
+			t.Note("public resolver 8.8.8.8 is unreachable (UDP and TCP), so it is not relied on")
+		}
+	} else if preflight != nil {
 		dns = *preflight
-	} else {
-		dns = dnscheck.CheckGoogleDNS(ctx)
 	}
-	step.Set(2, "")
 	if ctx.Err() != nil {
 		return 0
-	}
-	k := toneOK
-	if poisoned || derr != nil || (!dns.UDP && !dns.TCP) {
-		k = toneWarn
-	}
-	step.Finish(k, "")
-	switch {
-	case poisoned:
-		if o.noDoH {
-			t.Note("system DNS appears intercepted: www.youtube.com → %s (private/block-page address); -no-doh keeps it in use", ip)
-		} else {
-			t.Note("system DNS appears intercepted: www.youtube.com → %s (private/block-page address); ktest resolves sites over encrypted DNS instead", ip)
-		}
-	case derr != nil:
-		t.Note("system DNS did not answer for www.youtube.com")
-	default:
-		t.Note("system DNS looks sane: www.youtube.com → %s", ip)
-	}
-	if !dns.UDP && !dns.TCP {
-		t.Note("public resolver 8.8.8.8 is unreachable (UDP and TCP), so it is not relied on")
 	}
 
 	// The listen address is needed at the end; find out now, not after the cores

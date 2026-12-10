@@ -64,10 +64,10 @@ internal data class ConnectionOptions(
 
     /** Used only before starting an offline measurement or connection. Do not
      * silently overwrite saved values or inherit stale native globals on error. */
-    fun applyToBridge(family: String, vpn: Boolean = false) {
+    fun applyToBridge(family: String, vpn: Boolean = false, mode: String = "") {
         Mobilebridge.configureConnectionSplit(family, dns, fingerprint, sni, fragmentation,
             psiphonRegion, nativeViaAether, socksPort.toLong(), httpPort.toLong(),
-            if (vpn) Mobilebridge.iranDirectDomains(splitDomains, iranDirect) else "",
+            if (vpn) Mobilebridge.iranDirectDomains(splitDomains, iranDirect && mode != "serverless") else "",
             if (vpn) splitCIDRs else "", vpn && splitLAN)
     }
 

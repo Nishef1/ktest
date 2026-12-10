@@ -174,3 +174,20 @@ func TestSplitDirectTCPUDPAndUnknownDestinationIsolation(t *testing.T) {
 		t.Fatal("unknown synthetic TCP destination accepted")
 	}
 }
+
+func TestIranTLDMatchesOnlyLabelBoundary(t *testing.T) {
+	p, err := NewSplitPolicy("*.ir", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"bank.ir", "www.bank.ir"} {
+		if !p.matchesName(name) {
+			t.Fatal("missing Iranian domain", name)
+		}
+	}
+	for _, name := range []string{"ir", "notir", "bank.ir.example", "bankira.com"} {
+		if p.matchesName(name) {
+			t.Fatal("overbroad match", name)
+		}
+	}
+}

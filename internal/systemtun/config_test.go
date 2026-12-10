@@ -331,3 +331,28 @@ func TestSplitSuffixLANAndStrictDNS(t *testing.T) {
 		t.Fatal("missing boundary-scoped suffix")
 	}
 }
+
+func TestIranTLDUsesBoundarySuffix(t *testing.T) {
+	data, err := BuildSystemConfig(Options{SocksPort: 10808, PhysicalNIC: "Ethernet",
+		DirectProcesses: []string{"ktest.exe"}, BypassDomains: []string{"*.ir"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root struct {
+		Route struct {
+			Rules []map[string]any
+		}
+	}
+	if err := json.Unmarshal(data, &root); err != nil {
+		t.Fatal(err)
+	}
+	for _, rule := range root.Route.Rules {
+		if names, ok := rule["domain_suffix"].([]any); ok && len(names) == 1 && names[0] == ".ir" {
+			if rule["outbound"] != "physical" {
+				t.Fatal("Iran suffix is not direct")
+			}
+			return
+		}
+	}
+	t.Fatal("missing Iran suffix")
+}
