@@ -17,8 +17,7 @@ import (
 	"github.com/Nishef1/ktest/internal/smartproxy"
 )
 
-// ProbeResult distinguishes a DNS reply from a DNS resolver that can actually
-// reach a verified HTTPS endpoint. A working DNS socket alone is not Internet.
+
 type ProbeResult struct {
 	Server         string   `json:"server"`
 	UDP            bool     `json:"udp"`
@@ -32,9 +31,8 @@ type ProbeResult struct {
 	Error          string   `json:"error,omitempty"`
 }
 
-// NormalizeServer accepts an IP literal, optionally followed by a port.
-// Hostnames are intentionally rejected so the resolver being tested does not
-// depend on the system DNS that may itself be filtered or poisoned.
+
+
 func NormalizeServer(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || len(raw) > 256 {
@@ -59,8 +57,7 @@ func NormalizeServer(raw string) (string, error) {
 	return net.JoinHostPort(ip.String(), strconv.Itoa(portNumber)), nil
 }
 
-// ParseServerList accepts one IP (or IP:port) per line, and also commas or
-// semicolons. It bounds user input and removes duplicate endpoints.
+
 func ParseServerList(raw string) ([]string, error) {
 	if len(raw) > 4096 {
 		return nil, errors.New("DNS list is too long (maximum 4096 characters)")
@@ -102,8 +99,8 @@ func resolverForServer(server, forcedNetwork string, dial smartproxy.DialFunc) (
 		StrictErrors: true,
 		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			if dial != nil {
-				// SOCKS CONNECT is TCP-only. DNS-over-TCP preserves the
-				// selected resolver without leaking a UDP query outside the exit.
+
+
 				return dial(ctx, "tcp", address)
 			}
 			if forcedNetwork != "" {
@@ -117,8 +114,7 @@ func resolverForServer(server, forcedNetwork string, dial smartproxy.DialFunc) (
 	}, nil
 }
 
-// ProbeServer performs actual A-record queries over UDP and TCP, then verifies
-// a TLS handshake against the returned addresses using the real hostname.
+
 func ProbeServer(parent context.Context, raw string) ProbeResult {
 	server, err := NormalizeServer(raw)
 	result := ProbeResult{Server: server}
@@ -260,9 +256,8 @@ func ProbeServer(parent context.Context, raw string) ProbeResult {
 	return result
 }
 
-// NewCustomWireDNS relays complete DNS wire messages to an explicitly selected
-// resolver. Plain UDP/TCP is used only after the user selects an IP resolver;
-// when dial is supplied, all queries use TCP through that dialer (e.g. SOCKS).
+
+
 func NewCustomWireDNS(raw string, dial smartproxy.DialFunc) (func(context.Context, []byte) ([]byte, error), error) {
 	server, err := NormalizeServer(raw)
 	if err != nil {
@@ -309,7 +304,7 @@ func exchangeWireUDP(ctx context.Context, server string, query []byte, questionE
 	if err != nil {
 		return nil, err
 	}
-	response := append([]byte(nil), buffer[:n]...)
+	response := buffer[:n]
 	if err := validateWireDNSResponse(query, response, questionEnd); err != nil {
 		return nil, err
 	}
@@ -338,7 +333,7 @@ func exchangeWireTCP(ctx context.Context, server string, query []byte, questionE
 		return nil, err
 	}
 	n := int(binary.BigEndian.Uint16(size[:]))
-	if n < 17 || n > 65535 {
+	if n < 17 {
 		return nil, errors.New("invalid DNS-over-TCP response length")
 	}
 	response := make([]byte, n)
