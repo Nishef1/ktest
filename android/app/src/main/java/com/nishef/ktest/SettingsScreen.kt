@@ -58,8 +58,6 @@ internal class SettingsState(preferences: android.content.SharedPreferences) {
 
 private data class Notice(val name: String, val detail: String, val license: String, val url: String)
 
-// Distribution notices for the unmodified native executables shipped in the APK.
-// Keep in sync with docs/THIRD_PARTY_NOTICES.md and internal/aether/android-cores.json.
 private val notices = listOf(
     Notice("ByeDPI v0.17.3", "hufrea · local anti-DPI strategies shared with desktop", "MIT",
         "https://github.com/hufrea/byedpi/tree/v0.17.3"),
@@ -73,8 +71,8 @@ private val notices = listOf(
         "https://github.com/CluvexStudio/psiphon-tunnel-core/tree/83aa73b9b982e7421e00117f5b0c5aceb5dda452"),
     Notice("lyrebird", "Tor Project pluggable transports @ fc105a0", "BSD",
         "https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/lyrebird/-/tree/fc105a03c0e0acc2479301c361c012ffed359c43"),
-    Notice("hev-socks5-tunnel 2.20.0", "heiher upstream · same revision pinned by PattNG P74", "MIT",
-        "https://github.com/heiher/hev-socks5-tunnel/releases/tag/2.20.0"),
+    Notice("hev-socks5-tunnel 2.21.0", "heiher upstream · revision used by PattNG P81", "MIT",
+        "https://github.com/heiher/hev-socks5-tunnel/releases/tag/2.21.0"),
     Notice("KTest", "Go connection core and this app", "Source", "https://github.com/Nishef1/ktest")
 )
 
@@ -91,8 +89,6 @@ internal fun SettingsScreen(
     val privateDir = remember(context) { context.filesDir.canonicalPath }
     val preferences = remember(context) { context.getSharedPreferences("ktest_android", android.content.Context.MODE_PRIVATE) }
 
-    // Storage Access Framework only exports the public certificate. The CA
-    // private key must never enter an Intent, shared file or clipboard.
     val exportCert = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/x-x509-ca-cert")
     ) { uri ->
@@ -199,7 +195,6 @@ internal fun SettingsScreen(
                             "Choose ports from 1024 to 65535."
                         socks == http -> "SOCKS5 and HTTP ports must be different."
                         else -> runCatching {
-                            // The service applies the validated saved ports before starting the core.
                             preferences.edit().putInt("listener_socks_port", socks)
                                 .putInt("listener_http_port", http).apply()
                             savedSocksPort = socks.toString()
@@ -582,7 +577,6 @@ private fun PrivacyRow(icon: ImageVector, title: String, body: String) {
     }
 }
 
-/** The KTest mark: a gradient tile with the power glyph, used in header and settings. */
 @Composable
 internal fun AppMark(size: androidx.compose.ui.unit.Dp = 36.dp) {
     Box(
@@ -590,7 +584,6 @@ internal fun AppMark(size: androidx.compose.ui.unit.Dp = 36.dp) {
         contentAlignment = Alignment.Center
     ) { Icon(KIcons.Power, null, tint = K.bg, modifier = Modifier.size(size * 0.56f)) }
 }
-
 
 @Composable
 private fun ManualDnsPanel(saved: String, editable: Boolean, canStart: () -> Boolean, onSave: (String) -> Unit) {
