@@ -131,8 +131,9 @@ internal fun ToolsScreen(s: ToolsState, scope: CoroutineScope, onCopy: (String) 
         }
         SectionLabel("Route discovery")
         ToolCard(s, "cdn", KIcons.Search, "CDN scan", "Find responsive provider edges",
-            busy = s.cdnStarting || s.rangesBusy || s.cdnStatus.optBoolean("running"),
-            failed = s.cdnError != null || s.cdnStatusError != null) {
+            busy = s.cdnMonitoring || s.cdnStarting || s.rangesBusy || s.cdnStatus.optBoolean("running"),
+            hasResult = s.cdnStatus.optBoolean("cache_saved") || s.cdnStatus.optLong("attempted") > 0,
+            failed = s.cdnError != null || s.cdnStatusError != null || s.cdnStatus.optString("error").isNotBlank()) {
             CDNScanTool(s, scope, onCopy, scanAllowed, canStart)
         }
         ToolCard(s, "front", KIcons.Route, "Fronting test", "Compare fronting routes",
@@ -533,9 +534,7 @@ private fun CDNScanTool(s: ToolsState, scope: CoroutineScope, onCopy: (String) -
                 } finally {
                     withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
                         synchronized(gate) {
-                            if (started && JSONObject(Mobilebridge.cdnScanStatus()).optBoolean("running")) {
-                                Mobilebridge.invalidateCDNScanNetwork()
-                            }
+                            if (started) runCatching { Mobilebridge.invalidateCDNScanNetwork() }
                             started = false
                         }
                         watcher?.let { runCatching { cm.unregisterNetworkCallback(it) } }
