@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -483,7 +484,7 @@ func (p *Proxy) Remove(name string) {
 			if u.Exit {
 				p.exitGeneration++
 			}
-			p.ups = append(p.ups[:i], p.ups[i+1:]...)
+			p.ups = slices.Delete(p.ups, i, i+1)
 			break
 		}
 	}
