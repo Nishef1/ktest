@@ -304,7 +304,7 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		if i == 1 && warm && allowECH {
 			// The remembered route did not connect. Discover independent ECH
 			// once, as a fallback, without repeating existing candidates.
-			ech, ip = discoverNativeECH(ctx)
+			ech, ip := discoverNativeECH(ctx)
 			if ech != "" {
 				if extra, err := nativeAutoCandidatesWithECHAndPrivateDir(o.carrier != "", ech, ip, o.privateDir); err == nil {
 					extra = eligibleOuterProfiles(extra, currentOuterIPv6())

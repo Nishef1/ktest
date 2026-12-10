@@ -92,6 +92,8 @@ type connectOptions struct {
 	bypassApps          string
 	bypassDomains       string
 	bypassCIDRs         string
+	disableLANBypass    bool
+	strictDNS           bool
 	base                string
 	mode                ConnectionMode
 	listen              string
@@ -176,8 +178,10 @@ func connectFlagSet(o *connectOptions) *flag.FlagSet {
 	fs.StringVar(&o.exitSocks, "exit-socks", o.exitSocks, "optional loopback SOCKS5 exit (Tor, Psiphon or authorized Worker), TCP only")
 	fs.BoolVar(&o.tun, "tun", o.tun, "route the whole system through ktest (Windows; asks for Administrator)")
 	fs.StringVar(&o.bypassApps, "bypass-apps", o.bypassApps, "Windows TUN: comma-separated absolute executable paths")
-	fs.StringVar(&o.bypassDomains, "bypass-domains", o.bypassDomains, "Windows TUN: comma-separated exact lowercase domains")
+	fs.StringVar(&o.bypassDomains, "bypass-domains", o.bypassDomains, "Windows TUN: comma-separated lowercase domains; *.example.org for subdomains")
 	fs.StringVar(&o.bypassCIDRs, "bypass-cidrs", o.bypassCIDRs, "Windows TUN: comma-separated canonical CIDRs")
+	fs.BoolVar(&o.disableLANBypass, "no-bypass-lan", o.disableLANBypass, "disable the existing direct LAN exemption in Windows TUN")
+	fs.BoolVar(&o.strictDNS, "strict-dns", o.strictDNS, "session-only Windows DNS leak protection (may affect core bootstrap)")
 	fs.BoolVar(&o.cert, "cert", o.cert, "set up or renew the local certificate for domain fronting first (Windows asks you to confirm)")
 	fs.BoolVar(&o.forceFront, "front", o.forceFront, "use domain fronting even when the system does not report the ktest CA as trusted (Firefox with its own store)")
 	fs.DurationVar(&o.stagger, "stagger", o.stagger, "maximum preferred-path head start before the small fallback wave")
@@ -191,7 +195,7 @@ func validateConnectOptions(o connectOptions) error {
 	if err := systemtun.ValidateBypass(splitBypass(o.bypassApps), splitBypass(o.bypassDomains), splitBypass(o.bypassCIDRs)); err != nil {
 		return err
 	}
-	if (o.bypassApps != "" || o.bypassDomains != "" || o.bypassCIDRs != "") && (!o.tun || o.mode.isWindscribe() || runtime.GOOS != "windows") {
+	if (o.bypassApps != "" || o.bypassDomains != "" || o.bypassCIDRs != "" || o.disableLANBypass || o.strictDNS) && (!o.tun || o.mode.isWindscribe() || runtime.GOOS != "windows") {
 		return errors.New("split bypass requires KTest Windows TUN coverage")
 	}
 	if !smartproxy.ValidDestinationFamily(o.destinationFamily) {
@@ -1228,7 +1232,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		coverage = "TUN inactive · local proxy listener only"
 		if verdict != toneFail {
 			tunAttempts++
-			tn = startTunnelWithBypass(ctx, o.base, lport, o.verbose, o.mode.tunUDP(), t, o.destinationFamily, o.bypassApps, o.bypassDomains, o.bypassCIDRs)
+			tn = startTunnelWithBypass(ctx, o.base, lport, o.verbose, o.mode.tunUDP(), t, o.destinationFamily, o.bypassApps, o.bypassDomains, o.bypassCIDRs, o.disableLANBypass, o.strictDNS)
 			defer tn.stop(t)
 			if ctx.Err() != nil {
 				return 0
@@ -1402,7 +1406,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 				!time.Now().Before(tunRetryAt) && tunAttempts < 3 {
 				tunAttempts++
 				t.ClearPinnedBox()
-				candidate := startTunnelWithBypass(ctx, o.base, lport, o.verbose, o.mode.tunUDP(), t, o.destinationFamily, o.bypassApps, o.bypassDomains, o.bypassCIDRs)
+				candidate := startTunnelWithBypass(ctx, o.base, lport, o.verbose, o.mode.tunUDP(), t, o.destinationFamily, o.bypassApps, o.bypassDomains, o.bypassCIDRs, o.disableLANBypass, o.strictDNS)
 				if candidate != nil {
 					tn = candidate
 					tunPending = false

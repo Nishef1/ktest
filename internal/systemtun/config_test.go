@@ -83,7 +83,7 @@ func TestSystemConfigKeepsOwnProcessesOutOfTheTunnelAndMapsNamesBack(t *testing.
 	if block < 0 || private < 0 || block > private {
 		t.Fatalf("block-page range must precede the private rule (block %d, private %d)", block, private)
 	}
-	if root.Route.Final != "ktest" || root.DNS.Final != "local" {
+	if root.Route.Final != "ktest" || root.DNS.Final != "ktest-dns" {
 		t.Fatalf("final routes: %s", buf)
 	}
 	fake := false
@@ -296,5 +296,38 @@ func TestExplicitSplitBypassRules(t *testing.T) {
 	}
 	if ValidateBypass(nil, nil, []string{"0.0.0.0/0"}) == nil {
 		t.Fatal("accepted default route")
+	}
+}
+
+func TestSplitSuffixLANAndStrictDNS(t *testing.T) {
+	data, err := BuildSystemConfig(Options{SocksPort: 10808, PhysicalNIC: "Ethernet",
+		DirectProcesses: []string{"ktest.exe"}, BypassDomains: []string{"*.bank.example"},
+		DisableLANBypass: true, StrictDNS: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root struct {
+		Inbounds []map[string]any
+		Route    struct {
+			Rules []map[string]any
+		}
+	}
+	if err := json.Unmarshal(data, &root); err != nil {
+		t.Fatal(err)
+	}
+	if root.Inbounds[0]["strict_route"] != true {
+		t.Fatal("strict DNS not enabled")
+	}
+	found := false
+	for _, rule := range root.Route.Rules {
+		if rule["ip_is_private"] == true {
+			t.Fatal("unexpected LAN exemption")
+		}
+		if names, ok := rule["domain_suffix"].([]any); ok && len(names) == 1 && names[0] == ".bank.example" {
+			found = rule["outbound"] == "physical"
+		}
+	}
+	if !found {
+		t.Fatal("missing boundary-scoped suffix")
 	}
 }

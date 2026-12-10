@@ -116,6 +116,8 @@ func optionsForMode(o connectOptions, mode ConnectionMode) connectOptions {
 	}
 	if mode.isWindscribe() {
 		o.tun = false
+		o.bypassApps, o.bypassDomains, o.bypassCIDRs = "", "", ""
+		o.disableLANBypass, o.strictDNS = false, false
 	} else {
 		o.ws.cdnHost, o.ws.cdnSNI, o.ws.cdnEdges = "", "", ""
 	}

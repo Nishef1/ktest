@@ -72,6 +72,8 @@ type Options struct {
 	BypassProcessPaths []string
 	BypassDomains      []string
 	BypassCIDRs        []string
+	DisableLANBypass   bool
+	StrictDNS          bool
 	// UDP sends non-DNS UDP (QUIC, games, calls) to the proxy's SOCKS5 UDP
 	// ASSOCIATE instead of rejecting it. Only for modes whose every
 	// destination rides an exit that relays UDP (Aether: verified 2026-10-21,
@@ -132,8 +134,20 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 	}
 	// Only explicit user rules can select the physical outbound. DNS interception
 	// and the poisoned-address guard above remain higher priority.
-	if len(o.BypassDomains) > 0 {
-		rules = append(rules, map[string]any{"domain": o.BypassDomains, "action": "route", "outbound": "physical"})
+	var exact, suffix []string
+	for _, domain := range o.BypassDomains {
+		if strings.HasPrefix(domain, "*.") {
+			// Leading dot matches descendants, not unrelated lookalikes.
+			suffix = append(suffix, strings.TrimPrefix(domain, "*"))
+		} else {
+			exact = append(exact, domain)
+		}
+	}
+	if len(exact) > 0 {
+		rules = append(rules, map[string]any{"domain": exact, "action": "route", "outbound": "physical"})
+	}
+	if len(suffix) > 0 {
+		rules = append(rules, map[string]any{"domain_suffix": suffix, "action": "route", "outbound": "physical"})
 	}
 	if len(o.BypassProcessPaths) > 0 {
 		rules = append(rules, map[string]any{"process_path": o.BypassProcessPaths, "action": "route", "outbound": "physical"})
@@ -145,7 +159,9 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 	if len(o.BypassCIDRs) > 0 {
 		rules = append(rules, map[string]any{"ip_cidr": o.BypassCIDRs, "action": "route", "outbound": "physical"})
 	}
-	rules = append(rules, map[string]any{"ip_is_private": true, "action": "route", "outbound": "physical"})
+	if !o.DisableLANBypass {
+		rules = append(rules, map[string]any{"ip_is_private": true, "action": "route", "outbound": "physical"})
+	}
 	if singleFamily {
 		blockedVersion := 6
 		if o.DestinationFamily == "ipv6" {
@@ -166,17 +182,16 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 		map[string]any{"type": "fakeip", "tag": "fake", "inet4_range": "198.18.0.0/15", "inet6_range": "2001:2::/48"},
 	}
 	dnsRules := []any{}
-	dnsFinal := "local"
+	// A/AAAA are synthetic; all other captured queries must use the existing
+	// packet DNS path, rather than the Windows system resolver.
+	dnsServers = append(dnsServers, map[string]any{"type": "tcp", "tag": "ktest-dns", "server": "1.1.1.1", "server_port": 53, "detour": "ktest"})
+	dnsFinal := "ktest-dns"
 	if singleFamily {
 		blockedQuery := "AAAA"
 		if o.DestinationFamily == "ipv6" {
 			blockedQuery = "A"
 		}
 		dnsRules = append(dnsRules, map[string]any{"query_type": []string{blockedQuery}, "action": "predefined", "rcode": "NOERROR"})
-		// This numeric DNS target is intercepted by the Go SOCKS DNS
-		// handler (port 53), which performs encrypted packet DNS.
-		dnsServers = append(dnsServers, map[string]any{"type": "tcp", "tag": "ktest-dns", "server": "1.1.1.1", "server_port": 53, "detour": "ktest"})
-		dnsFinal = "ktest-dns"
 	}
 	dnsRules = append(dnsRules, map[string]any{"query_type": []string{"A", "AAAA"}, "action": "route", "server": "fake"})
 	root := map[string]any{
@@ -185,18 +200,15 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 		"inbounds": []any{map[string]any{
 			"type": "tun", "tag": "ktest-tun", "interface_name": "ktest-tun",
 			"address": []string{"172.19.0.1/30", "fdfe:dcba:9876::1/126"},
-			// strict_route is deliberately disabled for compatibility with the
-			// physical-interface-bound bootstrap resolver. Consequently this
-			// mode does NOT guarantee DNS leak protection on multihomed Windows.
-			// Do not assume a leaked/poisoned response can always be recovered
-			// from TLS SNI (ECH, IP-only and non-TLS traffic have no usable SNI).
-			"auto_route": true, "strict_route": singleFamily, "dns_mode": "hijack", "stack": "gvisor",
+			// Strict route installs session-scoped WFP DNS protection. Keep it
+			// opt-in for dual-stack until native bootstrap compatibility is proven.
+			"auto_route": true, "strict_route": singleFamily || o.StrictDNS, "dns_mode": "hijack", "stack": "gvisor",
 		}},
 		"outbounds": []any{
 			ktest,
 			map[string]any{"type": "direct", "tag": "physical", "bind_interface": o.PhysicalNIC},
 		},
-		"route": map[string]any{"rules": rules, "final": "ktest", "auto_detect_interface": true, "default_domain_resolver": "local"},
+		"route": map[string]any{"rules": rules, "final": "ktest", "auto_detect_interface": true, "default_domain_resolver": "ktest-dns"},
 	}
 	return json.MarshalIndent(root, "", "  ")
 }
@@ -205,12 +217,13 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 // paths and canonical CIDRs only. Never expand DNS names into shared CDN IPs.
 func ValidateBypass(paths, domains, cidrs []string) error {
 	for _, path := range paths {
-		if len(path) < 7 || path[1] != ':' || path[2] != '\\' ||
+		if len(path) < 7 || !(path[0] >= 'A' && path[0] <= 'Z' || path[0] >= 'a' && path[0] <= 'z') || path[1] != ':' || path[2] != '\\' ||
 			!strings.HasSuffix(strings.ToLower(path), ".exe") || strings.ContainsAny(path, "*?\r\n") {
 			return fmt.Errorf("bypass process requires an absolute Windows executable path: %q", path)
 		}
 	}
 	for _, domain := range domains {
+		domain = strings.TrimPrefix(domain, "*.")
 		if len(domain) > 253 || !strings.Contains(domain, ".") || domain != strings.ToLower(domain) {
 			return fmt.Errorf("bypass requires an exact lowercase DNS name: %q", domain)
 		}
