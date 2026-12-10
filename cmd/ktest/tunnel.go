@@ -231,24 +231,38 @@ func systemRouteProbe(ctx context.Context) []routeResult {
 		return []routeResult{{url: "curl.exe", detail: "not found, cannot test the system route"}}
 	}
 	urls := []string{"https://www.google.com/generate_204", "https://www.youtube.com/generate_204"}
+	// One valid system-route proof is sufficient. Cancel the slower sibling
+	// immediately, but join both workers so no curl process survives startup.
+	probeCtx, stop := context.WithCancel(ctx)
+	defer stop()
 	out := make([]routeResult, len(urls))
 	var wg sync.WaitGroup
 	for i, u := range urls {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			cctx, cancel := context.WithTimeout(probeCtx, 20*time.Second)
 			defer cancel()
 			for attempt := 0; attempt < 2; attempt++ {
 				b, err := exec.CommandContext(cctx, curl, "--noproxy", "*", "-s", "-o", "NUL", "-m", "9", "--ssl-no-revoke", "-w", "%{http_code}|%{local_ip}", u).CombinedOutput()
 				r := parseSystemRouteResult(u, string(b), err)
 				out[i] = r
-				if r.ok || cctx.Err() != nil {
+				if r.ok {
+					stop()
+					return
+				}
+				if cctx.Err() != nil {
+					if ctx.Err() == nil && probeCtx.Err() != nil {
+						out[i].detail = "not needed after another system route verified"
+					}
 					return
 				}
 				if attempt == 0 {
 					select {
 					case <-cctx.Done():
+						if ctx.Err() == nil && probeCtx.Err() != nil {
+							out[i].detail = "not needed after another system route verified"
+						}
 						return
 					case <-time.After(250 * time.Millisecond):
 					}
