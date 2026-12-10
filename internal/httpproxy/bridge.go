@@ -7,7 +7,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -16,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Nishef1/ktest/internal/sockswire"
 )
 
 // Server bridges HTTP CONNECT or absolute-form HTTP requests into a local
@@ -110,77 +111,7 @@ func (s *Server) socksDial(ctx context.Context, target string) (net.Conn, error)
 	if s.Dial != nil {
 		return s.Dial(ctx, host, strconv.Itoa(port))
 	}
-	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", s.Upstream)
-	if err != nil {
-		return nil, err
-	}
-	good := false
-	defer func() {
-		if !good {
-			_ = conn.Close()
-		}
-	}()
-	stopHandshake := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stopHandshake()
-	_ = conn.SetDeadline(time.Now().Add(8 * time.Second))
-	if _, err = conn.Write([]byte{5, 1, 0}); err != nil {
-		return nil, err
-	}
-	greeting := make([]byte, 2)
-	if _, err = io.ReadFull(conn, greeting); err != nil {
-		return nil, err
-	}
-	if greeting[0] != 5 || greeting[1] != 0 {
-		return nil, errors.New("SOCKS5 authentication unavailable")
-	}
-	req := []byte{5, 1, 0}
-	if ip := net.ParseIP(host); ip != nil {
-		if v4 := ip.To4(); v4 != nil {
-			req = append(req, 1)
-			req = append(req, v4...)
-		} else {
-			req = append(req, 4)
-			req = append(req, ip.To16()...)
-		}
-	} else {
-		req = append(req, 3, byte(len(host)))
-		req = append(req, host...)
-	}
-	req = append(req, byte(port>>8), byte(port))
-	if _, err = conn.Write(req); err != nil {
-		return nil, err
-	}
-	reply := make([]byte, 4)
-	if _, err = io.ReadFull(conn, reply); err != nil {
-		return nil, err
-	}
-	if reply[0] != 5 || reply[1] != 0 {
-		return nil, fmt.Errorf("SOCKS5 CONNECT rejected (code %d)", reply[1])
-	}
-	length := 0
-	switch reply[3] {
-	case 1:
-		length = 4
-	case 4:
-		length = 16
-	case 3:
-		b := []byte{0}
-		if _, err = io.ReadFull(conn, b); err != nil {
-			return nil, err
-		}
-		length = int(b[0])
-	default:
-		return nil, errors.New("bad SOCKS5 address type")
-	}
-	if _, err = io.CopyN(io.Discard, conn, int64(length+2)); err != nil {
-		return nil, err
-	}
-	if !stopHandshake() || ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	_ = conn.SetDeadline(time.Time{})
-	good = true
-	return conn, nil
+	return sockswire.Dial(ctx, s.Upstream, host, strconv.Itoa(port), 8*time.Second)
 }
 
 func closeWrite(c net.Conn) {

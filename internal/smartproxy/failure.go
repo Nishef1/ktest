@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/Nishef1/ktest/internal/sockswire"
 )
 
 // FailureKind is what an attempt's failure says about the filter in front of
@@ -66,11 +68,7 @@ func withKind(kind FailureKind, err error) error {
 	return &failureError{kind, err}
 }
 
-type socksReplyError struct{ code byte }
-
-func (e socksReplyError) Error() string {
-	return fmt.Sprintf("upstream CONNECT failed (reply %d)", e.code)
-}
+type socksReplyError = sockswire.ReplyError
 
 func isTimeout(err error) bool {
 	var ne net.Error
@@ -108,7 +106,7 @@ func classifyConnect(err error) FailureKind {
 	case errors.Is(err, ErrPoisoned):
 		return KindDNSPoison
 	case errors.As(err, &se):
-		if se.code >= 3 && se.code <= 6 { // network/host unreachable, refused, TTL expired
+		if se.Code >= 3 && se.Code <= 6 { // network/host unreachable, refused, TTL expired
 			return KindIPBlock
 		}
 		return KindOther

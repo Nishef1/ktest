@@ -27,8 +27,8 @@ func TestFailureClassificationByStage(t *testing.T) {
 	}{
 		{&net.OpError{Op: "dial", Err: timeoutErr{}}, KindIPBlock},
 		{errors.New("connectex: No connection could be made because the target machine actively refused it."), KindIPBlock},
-		{socksReplyError{4}, KindIPBlock},
-		{socksReplyError{1}, KindOther},
+		{socksReplyError{Code: 4}, KindIPBlock},
+		{socksReplyError{Code: 1}, KindOther},
 		{fmt.Errorf("lookup: %w", ErrPoisoned), KindDNSPoison},
 		{withKind(KindOther, errors.New("local core refused")), KindOther},
 		{context.Canceled, KindNone},
