@@ -101,6 +101,11 @@ func preferMeasuredNative(profiles []aether.Profile, dir, key string) []aether.P
 	if !ok {
 		return profiles
 	}
+	// A subsequent successful Connect already revalidated or fell back from
+	// the measured route. Do not replay an older benchmark ahead of it.
+	if live, ok := freshNativeHint(dir, key); ok && live.Checked.After(hint.Checked) {
+		return profiles
+	}
 	for i, p := range profiles {
 		if tlsshape.HistoryKey(measuredNativeProfile(p)) == hint.ID {
 			out := append([]aether.Profile(nil), profiles...)
