@@ -261,23 +261,45 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	// Calibration is explicit. On a warm connection, try the known route
 	// before spending any traffic on optional discovery.
 	memoryKey := sharedOuterHistoryKey(o)
-	_, warm := freshNativeHint(o.privateDir, memoryKey)
-	ech, ip := "", ""
-	allowECH := nativeSelectionUsesECH(o.method)
-	if !warm && allowECH {
-		ech, ip = discoverNativeECH(ctx)
-	}
-	profiles, err := nativeAutoCandidatesWithECHAndPrivateDir(o.carrier != "", ech, ip, o.privateDir)
-	if err != nil {
-		return nil, observedExit{}, err
-	}
-	profiles = eligibleOuterProfiles(profiles, currentOuterIPv6())
-	profiles, err = nativeProfilesForSelection(profiles, o.method, o.carrier != "")
-	if err != nil {
-		return nil, observedExit{}, err
-	}
 	hintKey := nativeTLSHistoryKey(o)
-	attempts := nativeAutoAttemptProfiles(profiles)
+	outerHint, outerKnown := freshNativeHint(o.privateDir, memoryKey)
+	exactHint, exactKnown := freshNativeHint(o.privateDir, hintKey)
+	allowECH := nativeSelectionUsesECH(o.method)
+	// A history record is not a warm route unless it matches a currently
+	// eligible profile. In particular an ECH winner needs fresh discovery
+	// data before it can be reconstructed from the current inventory.
+	build := func(ech, ip string) ([]aether.Profile, error) {
+		profiles, err := nativeAutoCandidatesWithECHAndPrivateDir(o.carrier != "", ech, ip, o.privateDir)
+		if err != nil {
+			return nil, err
+		}
+		profiles = eligibleOuterProfiles(profiles, currentOuterIPv6())
+		profiles, err = nativeProfilesForSelection(profiles, o.method, o.carrier != "")
+		if err != nil {
+			return nil, err
+		}
+		return nativeAutoAttemptProfiles(profiles), nil
+	}
+	attempts, err := build("", "")
+	if err != nil {
+		return nil, observedExit{}, err
+	}
+	warm := false
+	for _, p := range attempts {
+		if (outerKnown && tlsshape.HistoryKey(memoryProfile(p, false, true)) == outerHint.ID) ||
+			(exactKnown && tlsshape.HistoryKey(p) == exactHint.ID) {
+			warm = true
+			break
+		}
+	}
+	if !warm && allowECH {
+		ech, ip := discoverNativeECH(ctx)
+		if ech != "" {
+			if discovered, err := build(ech, ip); err == nil {
+				attempts = discovered
+			}
+		}
+	}
 	// A fully matched route outranks a shared outer hint from another mode.
 	attempts = preferSharedOuterProfiles(attempts, o.privateDir, memoryKey)
 	attempts = preferNativeTLSHistory(attempts, o.privateDir, hintKey)
@@ -285,7 +307,7 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	var lastErr error
 	o.identityChecks = make(map[string]error)
 	o.profileHelp = &nativeProfileHelp{}
-	for i := 0; i < len(attempts); i++ {
+	for i := 0; i < len(attempts) || (i == 1 && warm && allowECH); i++ {
 		if i == 1 && warm && allowECH {
 			// The remembered route did not connect. Discover independent ECH
 			// once, as a fallback, without repeating existing candidates.
@@ -307,6 +329,9 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 					}
 				}
 			}
+		}
+		if i >= len(attempts) {
+			break
 		}
 		profile := attempts[i]
 		if err := ctx.Err(); err != nil {
