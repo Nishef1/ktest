@@ -33,8 +33,6 @@ func TestManualRouteDiagnosticsDoNotReuseFreshProfile(t *testing.T) {
 	if err := routeplan.Save(dir, profile); err != nil {
 		t.Fatal(err)
 	}
-	// An explicit manual test must not substitute old observations, even when
-	// its new work is canceled before the first measurement.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	got, err := runRouteDiagnostics(ctx, &config, dir)
@@ -84,11 +82,8 @@ func TestManualRouteTestAndScansAreRejectedDuringActiveSession(t *testing.T) {
 		t.Fatal("manual test changed a live session")
 	}
 
-	if err := StartCDNScanToFile("cloudflare", 10, t.TempDir()); err == nil {
+	if err := StartCDNScanToFileFamily("cloudflare", "ipv4", 10, t.TempDir()); err == nil {
 		t.Fatal("CDN scan ignored the connected-session guard")
-	}
-	if err := StartCDNScanForProvider("cloudflare", 10, 1); err == nil {
-		t.Fatal("legacy CDN scan entrypoint ignored the connected-session guard")
 	}
 }
 
@@ -115,8 +110,6 @@ func TestRouteProbeTLSVerifiesExistingPublicCAWithoutItsPrivateKey(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The diagnostic trust pool must use the existing public certificate alone.
-	// The fixture retains the in-memory signer only to serve its local TLS leaf.
 	if err := os.Remove(filepath.Join(caDir, front.KeyFile)); err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +156,6 @@ func TestRouteProbeTLSVerifiesExistingPublicCAWithoutItsPrivateKey(t *testing.T)
 			}
 		})
 	}
-	// Trusting this CA must not bypass verification of the requested hostname.
 	config := routeProbeTLS(upstream, dir)
 	config.ServerName = "outside.example"
 	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 2 * time.Second}, "tcp", server.Listener.Addr().String(), config)
@@ -246,8 +238,6 @@ func TestRouteProfileKeyChangesWithExistingPublicCA(t *testing.T) {
 	}
 	plain := smartproxy.Config{Upstreams: []smartproxy.Upstream{{Name: "ordinary"}}}
 	plainBefore := routeProfileKey(targets, plain, dir)
-	// Simulate a different public trust anchor in this isolated fixture. No
-	// production CA-generation/replacement API is invoked by the diagnostic.
 	newPublic, err := os.ReadFile(filepath.Join(other, androidFrontCADirectory, front.CertFile))
 	if err != nil {
 		t.Fatal(err)
