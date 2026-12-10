@@ -7,6 +7,7 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"time"
 )
 
 type AndroidVpnPacketAdapter interface {
@@ -56,6 +57,8 @@ type vpnReport struct {
 	ProxyRunning           bool   `json:"proxy_running"`
 	PacketAdapterInstalled bool   `json:"packet_adapter_installed"`
 	PacketAdapter          string `json:"packet_adapter,omitempty"`
+	PacketSelection        string `json:"packet_selection,omitempty"`
+	MTU                    int    `json:"mtu,omitempty"`
 	FallbackReason         string `json:"fallback_reason,omitempty"`
 	XrayError              string `json:"xray_error,omitempty"`
 	UDPReady               bool   `json:"udp_ready"`
@@ -75,6 +78,14 @@ var vpnSOCKSEndpoint string
 var xrayFallbackReason string
 var vpnRecoveryAttempts int
 var vpnActive bool
+var vpnPacketSelection string
+
+type vpnFallbackKey struct {
+	network, mode, family, profile string
+	split                          bool
+}
+
+var vpnRecentFallbacks = map[vpnFallbackKey]time.Time{}
 
 var coreSOCKSUDPReady = true
 var coreIPv6VPNReady = true
@@ -141,6 +152,7 @@ func recoverStoppedPacketAdapterLocked() bool {
 		return false
 	}
 	vpnRecoveryAttempts++
+	vpnPacketSelection = "Automatic recovery"
 
 	switch {
 	case xrayTun != nil && failed == xrayTun:
@@ -248,6 +260,8 @@ func vpnReportWithRecoveryLocked(recoverAdapter bool) vpnReport {
 			if runningAdapter {
 				state.Active = true
 				state.PacketAdapter = activeAdapterName
+				state.PacketSelection = vpnPacketSelection
+				state.MTU = defaultTunPlan.MTU
 				state.FallbackReason = xrayFallbackReason
 				state.Reason = "Packet adapter is running; per-connection route selection remains owned by Go."
 				if serverlessDirect {
@@ -329,6 +343,10 @@ func AttachVpnTun(fd int) error {
 		return errors.New("Go connection core stopped before TUN attachment")
 	}
 	endpoint, preferHEV, err := vpnPacketEndpoint(activeProxy)
+	key := vpnFallbackKey{network: currentRouteNetworkToken(), mode: activeProxy.mode, family: activeProxy.family, split: activeProxy.split}
+	if err == nil && preferHEV {
+		key.profile = activeProxy.localCores.upstreams[0].Name
+	}
 	proxyMu.Unlock()
 	if err != nil {
 		return err
@@ -344,53 +362,81 @@ func AttachVpnTun(fd int) error {
 	activePacketAdapter = nil
 	activeAdapterName = ""
 	xrayFallbackReason = ""
-	hevAttempted := preferHEV && packetAdapterReady(packetAdapter)
-	if hevAttempted {
-		if startHevLocked("HEV (Serverless)") {
-			vpnActive = true
-			return nil
+	now := time.Now()
+	for k, expires := range vpnRecentFallbacks {
+		if !now.Before(expires) {
+			delete(vpnRecentFallbacks, k)
 		}
-		vpnRecoveryAttempts++
-		xrayFallbackReason = "HEV Serverless startup failed"
 	}
-	if packetAdapterReady(xrayTun) {
-		if xrayTun.Start(fd, endpoint) && xrayTun.IsRunning() {
-			activePacketAdapter = xrayTun
-			activeAdapterName = "Xray TUN"
-			if hevAttempted {
-				activeAdapterName = "Xray TUN (automatic fallback)"
+	learn := key.network != "" && (preferHEV || key.split || key.family == "ipv4" || key.family == "ipv6") &&
+		packetAdapterReady(packetAdapter) && packetAdapterReady(xrayTun)
+	_, remembered := vpnRecentFallbacks[key]
+	warm := learn && remembered
+	hevFirst := preferHEV != warm
+	vpnPacketSelection = "Profile default"
+	if warm {
+		vpnPacketSelection = "Recent startup fallback"
+	}
+	for _, useHEV := range []bool{hevFirst, !hevFirst} {
+		name := "Xray TUN"
+		if useHEV {
+			if !packetAdapterReady(packetAdapter) {
+				continue
 			}
+			name = "HEV"
+			if preferHEV {
+				name = "HEV (Serverless)"
+			}
+		} else if !packetAdapterReady(xrayTun) {
+			continue
+		}
+		if xrayFallbackReason != "" {
+			if useHEV {
+				name = "HEV (automatic fallback)"
+			} else {
+				name = "Xray TUN (automatic fallback)"
+			}
+		}
+		started := false
+		reason := ""
+		if useHEV {
+			started = startHevLocked(name)
+			reason = "HEV startup failed"
+			if preferHEV {
+				reason = "HEV Serverless startup failed"
+			}
+		} else if xrayTun.Start(fd, endpoint) && xrayTun.IsRunning() {
+			activePacketAdapter, activeAdapterName = xrayTun, name
+			started = true
 		} else {
-			vpnRecoveryAttempts++ // Count the initial Xray failure in the bounded recovery budget.
-			reason := xrayTun.LastError()
+			reason = xrayTun.LastError()
 			if reason == "" {
 				reason = "Xray TUN did not become healthy"
 			}
-			if xrayFallbackReason != "" {
-				xrayFallbackReason += "; " + reason
-			} else {
-				xrayFallbackReason = reason
-			}
 			xrayTun.Stop()
 		}
-	}
-	if activePacketAdapter == nil {
-		if hevAttempted {
-			return fmt.Errorf("Serverless packet adapters did not become healthy: %s", xrayFallbackReason)
-		}
-		name := "HEV"
-		if xrayFallbackReason != "" {
-			name = "HEV (automatic fallback)"
-		}
-		if !startHevLocked(name) {
+		if started {
 			if xrayFallbackReason != "" {
-				return fmt.Errorf("Xray TUN failed (%s); HEV fallback did not become healthy", xrayFallbackReason)
+				vpnPacketSelection = "Automatic startup fallback"
+				if learn && !warm && useHEV != preferHEV && len(vpnRecentFallbacks) < 32 {
+					vpnRecentFallbacks[key] = now.Add(10 * time.Minute)
+				}
+			} else if !warm && useHEV != preferHEV {
+				vpnPacketSelection = "Only compatible engine"
 			}
-			return errors.New("Android packet adapter did not become healthy")
+			vpnActive = true
+			return nil
 		}
+		if warm {
+			delete(vpnRecentFallbacks, key)
+		}
+		vpnRecoveryAttempts++
+		if xrayFallbackReason != "" {
+			xrayFallbackReason += "; "
+		}
+		xrayFallbackReason += reason
 	}
-	vpnActive = true
-	return nil
+	return fmt.Errorf("Android packet adapters did not become healthy: %s", xrayFallbackReason)
 }
 
 func StopVpnTun() {
@@ -411,6 +457,7 @@ func stopVpnTunLocked() {
 	activeAdapterName = ""
 	vpnTunFD = -1
 	vpnSOCKSEndpoint = ""
+	vpnPacketSelection = ""
 	xrayFallbackReason = ""
 	vpnRecoveryAttempts = 0
 

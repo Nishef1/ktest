@@ -99,6 +99,7 @@ func resetVpnTestState() {
 	vpnMu.Lock()
 	coreSOCKSUDPReady = true
 	coreIPv6VPNReady = true
+	clear(vpnRecentFallbacks)
 	vpnMu.Unlock()
 }
 
@@ -244,6 +245,71 @@ func TestVpnFallsBackToHEVWhenXrayCannotStart(t *testing.T) {
 	StopVpnTun()
 	if xray.stops != 1 || hev.stops != 1 {
 		t.Fatalf("adapter cleanup repeated or missing: Xray=%d HEV=%d", xray.stops, hev.stops)
+	}
+}
+
+func TestVpnRemembersCompatibleStartupFallbackOnlyForSameNetwork(t *testing.T) {
+	resetVpnTestState()
+	defer resetVpnTestState()
+	previous := currentRouteNetworkToken()
+	defer func() {
+		routeNetworkMu.Lock()
+		routeNetworkToken = previous
+		routeNetworkMu.Unlock()
+	}()
+	if err := SetRouteNetworkToken("wifi:test-adapter"); err != nil {
+		t.Fatal(err)
+	}
+	xray := &fakeXrayTun{failStart: true}
+	hev := &fakePacketAdapter{}
+	xrayTun = xray
+	SetAndroidVpnPacketAdapter(hev)
+	if _, err := StartProxy("balanced"); err != nil {
+		t.Fatal(err)
+	}
+	defer StopProxy()
+	proxyMu.Lock()
+	activeProxy.split = true
+	proxyMu.Unlock()
+	if err := AttachVpnTun(5); err != nil {
+		t.Fatal(err)
+	}
+	StopVpnTun()
+	if err := AttachVpnTun(5); err != nil {
+		t.Fatal(err)
+	}
+	var report vpnReport
+	if err := json.Unmarshal([]byte(VpnStatus()), &report); err != nil {
+		t.Fatal(err)
+	}
+	if xray.starts != 1 || hev.starts != 2 || report.PacketSelection != "Recent startup fallback" || report.MTU != defaultTunPlan.MTU {
+		t.Fatalf("recent compatible fallback not reused: %+v", report)
+	}
+	StopVpnTun()
+	xray.failStart = false
+	if err := SetRouteNetworkToken("cellular:test-adapter"); err != nil {
+		t.Fatal(err)
+	}
+	if err := AttachVpnTun(5); err != nil {
+		t.Fatal(err)
+	}
+	if xray.starts != 2 || hev.starts != 2 {
+		t.Fatal("fallback escaped its network scope")
+	}
+	StopVpnTun()
+	if err := SetRouteNetworkToken("wifi:test-adapter"); err != nil {
+		t.Fatal(err)
+	}
+	vpnMu.Lock()
+	for key := range vpnRecentFallbacks {
+		vpnRecentFallbacks[key] = time.Now().Add(-time.Second)
+	}
+	vpnMu.Unlock()
+	if err := AttachVpnTun(5); err != nil {
+		t.Fatal(err)
+	}
+	if xray.starts != 3 || hev.starts != 2 {
+		t.Fatal("expired fallback prevented the default engine from being retried")
 	}
 }
 
