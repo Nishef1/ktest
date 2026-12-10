@@ -532,6 +532,7 @@ private fun KTestApp(appState: KTestActivityState) {
                                 }
                             },
                             coverage = effectiveCoverage, vpnActive = vpnState == "tun_running_unverified",
+                            vpnReport = vpnCapability, ipv6RouteInstalled = vpnSnapshot.ipv6RouteInstalled,
                             destinationFamily = proxySnapshot.activeSettings?.family ?: destinationFamily,
                             onDestinationFamily = { value ->
                                 if (offline) {
@@ -606,7 +607,7 @@ private fun KTestApp(appState: KTestActivityState) {
                                     catch (_: Exception) { status = JSONObject() }
                                 }
                             },
-                            vpn = vpnCapability, vpnServiceState = vpnState,
+                            vpn = vpnCapability, vpnServiceState = vpnState, ipv6RouteInstalled = vpnSnapshot.ipv6RouteInstalled,
                             vpnError = vpnSnapshot.lastError,
                             openUrl = openUrl
                         )
@@ -637,9 +638,9 @@ private fun Header(state: LinkState, proxy: ProxyServiceSnapshot, vpn: VpnServic
         when (state) {
             LinkState.Active -> {
                 val label = activeConnectionLabel(proxy, vpn)
-                StatusPill(label, if (label == "Connected") K.mint else K.amber)
+                StatusPill(label, if (label in setOf("Connected", "VPN active")) K.mint else K.amber)
             }
-            LinkState.Connecting -> StatusPill("Connecting", K.cyan)
+            LinkState.Connecting -> StatusPill(if (proxy.connectionState == "recovering") "Recovering" else "Connecting", K.cyan)
             LinkState.Disconnecting -> StatusPill("Disconnecting", K.amber)
             LinkState.Unavailable -> StatusPill("Unavailable", K.amber)
             LinkState.Idle -> StatusPill("Offline", K.muted)

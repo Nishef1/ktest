@@ -42,6 +42,7 @@ internal fun activeConnectionLabel(proxy: ProxyServiceSnapshot, vpn: VpnServiceS
     proxy.activeSettings?.vpn == true && vpn.state != "tun_running_unverified" -> "VPN inactive"
     proxy.activeSettings?.mode == "serverless" && proxy.connectionState in setOf("connected", "limited") -> "Serverless ready"
     proxy.connectionState != "connected" || proxy.verifiedExitIP.isBlank() -> "Unverified"
+    proxy.activeSettings?.vpn == true -> "VPN active"
     else -> "Connected"
 }
 

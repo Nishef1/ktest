@@ -30,6 +30,10 @@ func TestConnectionStatusStates(t *testing.T) {
 	if err := p.Add(smartproxy.Upstream{Name: "Exit: test", Exit: true, AIEligible: true}); err != nil {
 		t.Fatal(err)
 	}
+	if v := s.view(start.Add(25 * time.Second)); v.key != "proxy-only" || v.tone != toneWarn ||
+		!strings.Contains(strings.Join(v.lines, "\n"), "TUN inactive") {
+		t.Fatalf("proxy-only coverage = %+v", v)
+	}
 	s.tunOn = func() bool { return true }
 	s.render(start.Add(30 * time.Second))
 	v := s.view(start.Add(90 * time.Second))

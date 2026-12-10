@@ -87,6 +87,10 @@ func (s *connectionStatus) view(now time.Time) statusView {
 		}
 		exitLine = "Foreign exit: " + exitLine
 	}
+	if s.tunWant && !tunOn && v.key == "connected" {
+		v.key, v.tone, v.title = "proxy-only", toneWarn, "PROXY READY - TUN INACTIVE"
+		status = t.Yellow("Proxy route ready; whole-PC coverage is not active")
+	}
 	if t.unicode {
 		v.title = map[tone]string{toneOK: "● ", toneWarn: "◌ ", toneFail: "✕ "}[v.tone] + v.title
 	}
@@ -98,6 +102,8 @@ func (s *connectionStatus) view(now time.Time) statusView {
 			apps = "TCP and UDP apps need no setup"
 		}
 		v.lines = append(v.lines, "Use      "+t.Green("Whole PC")+" (TUN on) · "+apps)
+	case v.key == "proxy-only":
+		v.lines = append(v.lines, "Use      TUN inactive; configure apps manually: SOCKS5 "+s.socks)
 	case s.tunWant && v.key != "connected":
 		v.lines = append(v.lines, "Use      Whole PC (TUN) starts automatically once connected")
 	default:
@@ -188,6 +194,7 @@ func (s *connectionStatus) render(now time.Time) {
 		if message == "" {
 			message = map[string]string{
 				"connected":  "Connected",
+				"proxy-only": "Proxy route ready; whole-PC TUN inactive",
 				"connecting": "Connection lost; searching for another exit",
 				"failing":    "Still not connected; the search continues",
 			}[v.key]
@@ -196,7 +203,7 @@ func (s *connectionStatus) render(now time.Time) {
 	}
 	if changed {
 		s.last = v.key
-		title := map[string]string{"connected": "connected", "connecting": "connecting…", "failing": "NOT connected"}[v.key]
+		title := map[string]string{"connected": "connected", "proxy-only": "proxy ready · TUN inactive", "connecting": "connecting…", "failing": "NOT connected"}[v.key]
 		if v.message != "" {
 			title = v.title
 		}

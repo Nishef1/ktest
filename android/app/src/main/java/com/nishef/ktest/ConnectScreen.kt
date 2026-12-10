@@ -97,7 +97,7 @@ internal fun ConnectScreen(
     routePlan: RoutePlanState, connectBlocked: Boolean, scanBusy: Boolean, canTestRoutes: Boolean,
     onTestRoutes: () -> Unit, onCancelRouteTest: () -> Unit,
     routeReport: JSONObject?, checkingRoute: Boolean, onCheckRoute: () -> Unit,
-    coverage: String, vpnActive: Boolean, onCoverage: (String) -> Unit,
+    coverage: String, vpnActive: Boolean, vpnReport: JSONObject, ipv6RouteInstalled: Boolean, onCoverage: (String) -> Unit,
     destinationFamily: String, onDestinationFamily: (String) -> Unit,
     onMode: (String) -> Unit, onPower: () -> Unit, onCopy: (String) -> Unit
 ) {
@@ -115,6 +115,16 @@ internal fun ConnectScreen(
         }
         if (scanBusy) Note("A CDN scan is running. Stop it in Tools before connecting or testing routes.", Tone.Warn)
         if (state == LinkState.Active) {
+            if (coverage != "proxy" && vpnActive) {
+                Panel {
+                    SectionLabel("Active VPN")
+                    KeyValue("Packet engine", vpnReport.optString("packet_adapter").ifBlank { "Not reported" })
+                    KeyValue("IPv6 route", if (ipv6RouteInstalled) "Installed" else "Not installed")
+                    vpnReport.optInt("mtu").takeIf { it > 0 }?.let { KeyValue("MTU", it.toString()) }
+                    vpnReport.optString("packet_selection").takeIf { it.isNotBlank() }?.let { KeyValue("Selection", it) }
+                    vpnReport.optString("fallback_reason").takeIf { it.isNotBlank() }?.let { Note(it, Tone.Warn) }
+                }
+            }
             EndpointsPanel(status, routeReport, checkingRoute, onCheckRoute, onCopy)
         }
         // Connection details are below the core controls.
@@ -163,6 +173,7 @@ private fun Hero(
                     !coverageHealthy -> "VPN inactive"
                     mode.id == "serverless" -> "Serverless ready"
                     !exitConfirmed -> "Route ready · IP unverified"
+                    coverage != "proxy" -> "VPN active"
                     else -> "Connected"
                 }
                 LinkState.Connecting -> "Connecting…"
@@ -210,7 +221,7 @@ private fun Hero(
                 modifier = Modifier.padding(horizontal = 24.dp))
             LinkState.Idle -> Text(
                 if (manualTesting) "Offline manual test · no VPN started"
-                else "${mode.title} · " + when (coverage) { "vpn" -> "VPN for all apps"; "both" -> "VPN + local proxy"; else -> "proxy apps only" },
+                else "${mode.title} · " + when (coverage) { "vpn" -> "VPN coverage"; "both" -> "VPN + local proxy"; else -> "proxy apps only" },
                 color = K.muted, fontSize = 13.sp, textAlign = TextAlign.Center
             )
         }
@@ -380,7 +391,7 @@ private fun CoverageCard(coverage: String, onCoverage: (String) -> Unit, enabled
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text("Coverage", color = K.muted, fontSize = 12.sp)
-                Text(when (coverage) { "vpn" -> "VPN · whole device"; "both" -> "VPN + proxy"; else -> "Proxy apps only" },
+                Text(when (coverage) { "vpn" -> "VPN · selected apps"; "both" -> "VPN + proxy"; else -> "Proxy apps only" },
                     color = K.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             }
             if (vpn) Tag("Beta", K.cyan)
@@ -388,7 +399,7 @@ private fun CoverageCard(coverage: String, onCoverage: (String) -> Unit, enabled
         Segmented(listOf("vpn" to "VPN", "proxy" to "Proxy"), normalizeCoverage(coverage), onCoverage, enabled = enabled)
         Text(
             when (coverage) {
-                "vpn" -> "Android routes other apps through the selected mode, excluding KTest itself. Local SOCKS5/HTTP listeners remain available. VPN permission is requested on first use. Unsupported UDP flows are blocked, not sent directly."
+                "vpn" -> "Android routes apps according to your split-app settings, excluding KTest itself. Local SOCKS5/HTTP listeners remain available. VPN permission is requested on first use. Unsupported UDP flows are blocked, not sent directly."
                 "both" -> "Android routes other apps through the VPN (excluding KTest itself), while SOCKS5/HTTP remain available to apps you explicitly configure."
                 else -> "Only apps you point at the local SOCKS5 or HTTP address use KTest."
             },

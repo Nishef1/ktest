@@ -82,7 +82,7 @@ internal fun SettingsScreen(
     routeTargets: RouteTargetsState, targetsEditable: Boolean, canStart: () -> Boolean, manualTesting: Boolean, onTargetsChanged: () -> Unit,
     active: ActiveConnectionSettings?, coreStatus: JSONObject, serviceState: String,
     onRefreshCore: () -> Unit,
-    vpn: JSONObject, vpnServiceState: String, vpnError: String?,
+    vpn: JSONObject, vpnServiceState: String, ipv6RouteInstalled: Boolean, vpnError: String?,
     openUrl: (String) -> Unit
 ) {
     val context = LocalContext.current.applicationContext
@@ -218,24 +218,28 @@ internal fun SettingsScreen(
                 Column(Modifier.weight(1f)) {
                     Text("System-wide VPN", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text(when (vpnServiceState) {
-                        "tun_running_unverified" -> "Packet adapter running · Internet not yet verified"
+                        "tun_running_unverified" -> "Packet adapter running · device traffic not independently verified"
+                        "starting", "preparing" -> "Starting packet adapter"
+                        "stopping" -> "Stopping packet adapter"
                         "failed" -> "Adapter failed"
                         "revoked" -> "Permission revoked"
-                        else -> if (vpn.optBoolean("available")) "Packet adapter available" else "Not available yet"
+                        else -> "Checked when connecting"
                     }, color = K.muted, fontSize = 12.sp)
                 }
-                Tag(if (vpn.optBoolean("available")) "Beta" else "Locked", if (vpn.optBoolean("available")) K.mint else K.faint)
+                Tag(if (vpnServiceState == "tun_running_unverified") "Active" else "Beta",
+                    if (vpnServiceState == "tun_running_unverified") K.mint else K.faint)
             }
             Text(
-                if (vpn.optBoolean("available")) "Packet forwarding prerequisites are available. Android will ask for consent."
-                else vpn.optString("reason", "Waiting for validated packet routing support (UDP, DNS and IPv6)."),
+                if (vpnServiceState == "tun_running_unverified") vpn.optString("reason", "Packet adapter running.")
+                else "Android checks packet forwarding prerequisites and requests VPN consent when needed.",
                 color = K.muted, fontSize = 12.sp, lineHeight = 17.sp
             )
-            vpn.optString("packet_adapter").takeIf { it.isNotBlank() }?.let {
-                KeyValue("Packet engine", it, mono = true)
-            }
-            vpn.optString("fallback_reason").takeIf { it.isNotBlank() }?.let {
-                Note("Automatic packet-adapter recovery: $it", Tone.Warn)
+            if (vpnServiceState == "tun_running_unverified") {
+                KeyValue("Packet engine", vpn.optString("packet_adapter").ifBlank { "Not reported" }, mono = true)
+                KeyValue("IPv6 route", if (ipv6RouteInstalled) "Installed" else "Not installed")
+                vpn.optInt("mtu").takeIf { it > 0 }?.let { KeyValue("MTU", it.toString()) }
+                vpn.optString("packet_selection").takeIf { it.isNotBlank() }?.let { KeyValue("Selection", it) }
+                vpn.optString("fallback_reason").takeIf { it.isNotBlank() }?.let { Note(it, Tone.Warn) }
             }
             vpnError?.let { Note(it, Tone.Danger) }
             Note("Choose System-wide VPN on Connect before starting a connection. Start and stop the entire connection there.")

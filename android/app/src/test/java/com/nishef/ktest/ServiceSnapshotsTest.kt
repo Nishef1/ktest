@@ -54,7 +54,7 @@ class ServiceSnapshotsTest {
         val proxy = ProxyServiceSnapshot(connectionState = "connected",
             verifiedExitIP = "192.0.2.1", activeSettings = settings)
         assertEquals("VPN inactive", activeConnectionLabel(proxy, VpnServiceSnapshot()))
-        assertEquals("Connected", activeConnectionLabel(proxy,
+        assertEquals("VPN active", activeConnectionLabel(proxy,
             VpnServiceSnapshot(state = "tun_running_unverified")))
     }
 
