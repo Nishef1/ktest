@@ -9,7 +9,7 @@ Official Xray: https://github.com/XTLS/Xray-core/releases
 
 ## Prepare once, while downloads are reachable
 
-1. Obtain the latest official Xray executable for the operating system, plus the matching \`geoip.dat\` and \`geosite.dat\` assets. This control program and Xray remain separate native binaries. The current v65 subscription requires patterniha/Xray-core >= 26.11.23; its minimum is checked before launch.
+1. Obtain the latest official Xray executable for the operating system, plus the matching \`geoip.dat\` and \`geosite.dat\` assets. This control program and Xray remain separate native binaries. The current v68 subscription requires patterniha/Xray-core >= 26.11.23; its minimum is checked before launch.
 2. Save the upstream plain JSON subscription file locally as \`Serverless-for-Iran.json\`:
    https://raw.githubusercontent.com/patterniha/Serverless-for-Iran/refs/heads/main/Subscription/Serverless-for-Iran.json
 3. Keep both locally for offline relaunch; \`ktest revive\` does **not** fetch or update the profile at startup.
