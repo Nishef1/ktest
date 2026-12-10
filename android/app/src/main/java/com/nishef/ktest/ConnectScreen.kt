@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -477,7 +478,17 @@ private fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRefr
     // Bumped whenever the real (non-VPN) default network changes, so the
     // "Before" address follows Wi-Fi/cellular switches without restarting the app.
     var networkKey by remember { mutableIntStateOf(0) }
-    DisposableEffect(cm) {
+    LifecycleStartEffect(cm) {
+        val current = cm.activeNetwork
+        if (current == null || cm.getNetworkCapabilities(current)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) != true) {
+            val handle = current?.networkHandle ?: -1L
+            if (currentHandle != handle) {
+                currentHandle = handle
+                cached = null
+                lastDirectIp = null
+                networkKey++
+            }
+        }
         val cb = object : android.net.ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
                 if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) return
@@ -500,62 +511,64 @@ private fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRefr
         val registered = runCatching {
             cm.registerDefaultNetworkCallback(cb, android.os.Handler(android.os.Looper.getMainLooper()))
         }.isSuccess
-        onDispose { if (registered) runCatching { cm.unregisterNetworkCallback(cb) } }
+        onStopOrDispose { if (registered) runCatching { cm.unregisterNetworkCallback(cb) } }
     }
     // One automatic lookup per app process, only while offline. Network
     // changes invalidate the display but do not trigger additional lookups.
     // Cancel the UI request on connection start; never publish a stale direct IP.
-    LaunchedEffect(refresh, displayFamily, connected, canRefresh) {
-        if (refresh == 0) {
-            if (connected) {
-                initialDirectIpCheck.set(true)
-                return@LaunchedEffect
-            }
-            if (!canRefresh || ProxyService.connectionState !in setOf("disconnected", "failed") ||
-                !initialDirectIpCheck.compareAndSet(false, true)) return@LaunchedEffect
-        } else {
-            if (refresh == handledRefresh || !canRefresh) return@LaunchedEffect
-            handledRefresh = refresh
-        }
-        if (connected) {
-            try {
-                context.startService(android.content.Intent(context, ProxyService::class.java).apply {
-                    action = ProxyService.ACTION_VERIFY_EXIT
-                })
-            } catch (e: Exception) {
-                directError = e.message ?: "Unable to request exit verification"
-            }
-            return@LaunchedEffect
-        }
-        if (!canRefresh || ProxyService.connectionState !in setOf("disconnected", "failed")) return@LaunchedEffect
-        val checkedNetwork = networkKey
-        val checkedHandle = cm.activeNetwork?.networkHandle ?: -1L
-        if (checkedHandle < 0L) {
-            directError = "No active network"
-            return@LaunchedEffect
-        }
-        busyDirect = true
-        directError = null
-        try {
-            val result = runCatching {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    JSONObject(Mobilebridge.publicIPForFamily(false, displayFamily))
+    key(refresh, displayFamily, connected, canRefresh) {
+        WhileVisible {
+            if (refresh == 0) {
+                if (connected) {
+                    initialDirectIpCheck.set(true)
+                    return@WhileVisible
                 }
-            }
-            kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            if (checkedNetwork != networkKey || cm.activeNetwork?.networkHandle != checkedHandle ||
-                ProxyService.connectionState !in setOf("disconnected", "failed")) return@LaunchedEffect
-            val ok = result.getOrNull()
-            if (ok != null && ok.optString("ip").isNotBlank()) {
-                val snapshot = DirectIpSnapshot(checkedHandle, displayFamily, ok)
-                currentHandle = checkedHandle
-                cached = snapshot
-                lastDirectIp = snapshot
+                if (!canRefresh || ProxyService.connectionState !in setOf("disconnected", "failed") ||
+                    !initialDirectIpCheck.compareAndSet(false, true)) return@WhileVisible
             } else {
-                directError = result.exceptionOrNull()?.message ?: "Could not read the current public IP"
+                if (refresh == handledRefresh || !canRefresh) return@WhileVisible
+                handledRefresh = refresh
             }
-        } finally {
-            busyDirect = false
+            if (connected) {
+                try {
+                    context.startService(android.content.Intent(context, ProxyService::class.java).apply {
+                        action = ProxyService.ACTION_VERIFY_EXIT
+                    })
+                } catch (e: Exception) {
+                    directError = e.message ?: "Unable to request exit verification"
+                }
+                return@WhileVisible
+            }
+            if (!canRefresh || ProxyService.connectionState !in setOf("disconnected", "failed")) return@WhileVisible
+            val checkedNetwork = networkKey
+            val checkedHandle = cm.activeNetwork?.networkHandle ?: -1L
+            if (checkedHandle < 0L) {
+                directError = "No active network"
+                return@WhileVisible
+            }
+            busyDirect = true
+            directError = null
+            try {
+                val result = runCatching {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        JSONObject(Mobilebridge.publicIPForFamily(false, displayFamily))
+                    }
+                }
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (checkedNetwork != networkKey || cm.activeNetwork?.networkHandle != checkedHandle ||
+                    ProxyService.connectionState !in setOf("disconnected", "failed")) return@WhileVisible
+                val ok = result.getOrNull()
+                if (ok != null && ok.optString("ip").isNotBlank()) {
+                    val snapshot = DirectIpSnapshot(checkedHandle, displayFamily, ok)
+                    currentHandle = checkedHandle
+                    cached = snapshot
+                    lastDirectIp = snapshot
+                } else {
+                    directError = result.exceptionOrNull()?.message ?: "Could not read the current public IP"
+                }
+            } finally {
+                busyDirect = false
+            }
         }
     }
     val checkedExit = if (connected) verifiedExit else null

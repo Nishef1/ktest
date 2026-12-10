@@ -487,7 +487,7 @@ class ProxyService : Service() {
                                 }
                                 getSystemService(NotificationManager::class.java).notify(
                                     NOTIFICATION_ID,
-                                    notification(title, verifiedExitIP.isNotBlank(), limited = verifiedExitIP.isBlank())
+                                    notification(title)
                                 )
                             }
                             recordStage("session_published")
@@ -504,7 +504,7 @@ class ProxyService : Service() {
                                             (vpn && KTestVpnService.state != "tun_running_unverified")) return@withContext
                                         connectionState = if (verified) "connected" else "limited"
                                         getSystemService(NotificationManager::class.java).notify(
-                                            NOTIFICATION_ID, notification(title, verified, limited = !verified))
+                                            NOTIFICATION_ID, notification(title))
                                     }
                                 } finally {
                                     if (generation == sessionGeneration) exitCheckInProgress = false
@@ -596,8 +596,7 @@ class ProxyService : Service() {
                     val title = activeRequest?.getStringExtra(EXTRA_TITLE) ?: "KTest"
                     getSystemService(NotificationManager::class.java).notify(
                         NOTIFICATION_ID,
-                        notification(title, connectionState == "connected" && verifiedExitIP.isNotBlank(),
-                            limited = connectionState == "limited")
+                        notification(title)
                     )
                 }
             }
@@ -622,7 +621,7 @@ class ProxyService : Service() {
                                 connectionState = if (verified) "connected" else "limited"
                                 getSystemService(NotificationManager::class.java).notify(
                                     NOTIFICATION_ID,
-                                    notification(title, verified, limited = !verified)
+                                    notification(title)
                                 )
                             }
                         } finally {
@@ -843,7 +842,7 @@ class ProxyService : Service() {
         }
     }
 
-    private fun notification(title: String, active: Boolean = false, limited: Boolean = false): Notification {
+    private fun notification(title: String): Notification {
         val current = snapshot.value
         val activeLabel = activeConnectionLabel(current, KTestVpnService.snapshot.value)
         val healthy = current.connectionState in setOf("connected", "limited") &&

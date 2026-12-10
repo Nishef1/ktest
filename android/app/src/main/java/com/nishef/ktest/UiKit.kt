@@ -221,24 +221,29 @@ internal fun Segmented(
     enabled: Boolean = true
 ) {
     val shape = RoundedCornerShape(14.dp)
-    Row(
+    Column(
         Modifier.fillMaxWidth().selectableGroup().clip(shape).background(K.bg).border(1.dp, K.stroke, shape).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        for ((value, label) in options) {
-            val active = value == selected
-            val bg by animateColorAsState(if (active) K.surfaceHigh else Color.Transparent, label = "seg")
-            Box(
-                Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(bg)
-                    .then(if (active) Modifier.border(1.dp, K.strokeStrong, RoundedCornerShape(10.dp)) else Modifier)
-                    .selectable(selected = active, enabled = enabled, role = Role.RadioButton) { onSelect(value) }
-                    .padding(horizontal = 4.dp, vertical = 9.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(label, fontSize = 13.sp,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    color = when { !enabled -> K.faint; active -> K.mint; else -> K.muted })
+        val rows = if (options.size == 4) options.chunked(2) else listOf(options)
+        for (row in rows) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for ((value, label) in row) {
+                    val active = value == selected
+                    val bg by animateColorAsState(if (active) K.surfaceHigh else Color.Transparent, label = "seg")
+                    Box(
+                        Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(bg)
+                            .then(if (active) Modifier.border(1.dp, K.strokeStrong, RoundedCornerShape(10.dp)) else Modifier)
+                            .selectable(selected = active, enabled = enabled, role = Role.RadioButton) { onSelect(value) }
+                            .padding(horizontal = 4.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(label, fontSize = 13.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            color = when { !enabled -> K.faint; active -> K.mint; else -> K.muted })
+                    }
+                }
             }
         }
     }
