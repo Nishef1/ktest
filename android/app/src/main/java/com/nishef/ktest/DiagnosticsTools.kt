@@ -130,7 +130,7 @@ internal fun ToolsScreen(s: ToolsState, scope: CoroutineScope, onCopy: (String) 
         }
         SectionLabel("Route discovery")
         ToolCard(s, "cdn", KIcons.Search, "CDN scan", "Find responsive provider edges",
-            busy = s.cdnStarting || s.rangesBusy || s.cdnStatus.optString("state") == "running",
+            busy = s.cdnStarting || s.rangesBusy || s.cdnStatus.optBoolean("running"),
             failed = s.cdnError != null || s.cdnStatusError != null) {
             CDNScanTool(s, scope, onCopy, scanAllowed, canStart)
         }
@@ -172,6 +172,7 @@ private fun ToolCard(
                     busy -> Text("Running", color = K.cyan, fontSize = 12.sp)
                     failed -> Text("Check error", color = K.amber, fontSize = 12.sp)
                     hasResult -> Text("Result available", color = K.muted, fontSize = 12.sp)
+                    else -> Unit
                 }
             }
             if (busy) {
