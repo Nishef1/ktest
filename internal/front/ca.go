@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -150,7 +151,7 @@ func Load(dir string) (*CA, error) {
 	if !ok || !pub.Equal(&key.PublicKey) {
 		return nil, errors.New("the CA key does not belong to the CA certificate")
 	}
-	if !cert.IsCA || len(cert.PermittedDNSDomains) == 0 {
+	if !cert.IsCA || !cert.BasicConstraintsValid || !cert.PermittedDNSDomainsCritical || len(cert.PermittedDNSDomains) == 0 || cert.KeyUsage&x509.KeyUsageCertSign == 0 {
 		return nil, errors.New("the CA is not name-constrained; refusing to use it (delete the folder and create a new one)")
 	}
 	return &CA{Dir: dir, cert: cert, der: cb.Bytes, key: key, leaves: map[string]*leaf{}}, nil
@@ -185,8 +186,23 @@ func (c *CA) Permitted() []string { return append([]string(nil), c.cert.Permitte
 // the user creates a new CA.
 func (c *CA) Permits(host string) bool {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if host == "" || net.ParseIP(host) != nil {
+		return false
+	}
+	match := func(domain string) bool {
+		domain = strings.ToLower(domain)
+		if strings.HasPrefix(domain, ".") {
+			return strings.HasSuffix(host, domain)
+		}
+		return host == domain || strings.HasSuffix(host, "."+domain)
+	}
+	for _, d := range c.cert.ExcludedDNSDomains {
+		if match(d) {
+			return false
+		}
+	}
 	for _, d := range c.cert.PermittedDNSDomains {
-		if host == d || strings.HasSuffix(host, "."+d) {
+		if match(d) {
 			return true
 		}
 	}
@@ -201,7 +217,11 @@ func (c *CA) Leaf(host string) (*tls.Certificate, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if l, ok := c.leaves[host]; ok && time.Until(l.expires) > 12*time.Hour {
+	now := time.Now()
+	if !c.ValidAt(now) {
+		return nil, errors.New("local CA is not currently valid")
+	}
+	if l, ok := c.leaves[host]; ok && l.expires.Sub(now) > 12*time.Hour && !l.expires.After(c.cert.NotAfter) {
 		return l.cert, nil
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -212,13 +232,12 @@ func (c *CA) Leaf(host string) (*tls.Certificate, error) {
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
 		Subject:      pkix.Name{CommonName: host},
 		DNSNames:     []string{host},
-		NotBefore:    now.Add(-time.Hour),
-		NotAfter:     now.Add(72 * time.Hour),
+		NotBefore:    maxTime(now.Add(-time.Hour), c.cert.NotBefore),
+		NotAfter:     minTime(now.Add(72*time.Hour), c.cert.NotAfter),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
@@ -230,8 +249,17 @@ func (c *CA) Leaf(host string) (*tls.Certificate, error) {
 	c.leaves[host] = &leaf{cert: cert, expires: tmpl.NotAfter}
 	if len(c.leaves) > 2048 {
 		for h, l := range c.leaves {
-			if time.Until(l.expires) < 24*time.Hour {
+			if h != host && l.expires.Sub(now) < 24*time.Hour {
 				delete(c.leaves, h)
+			}
+		}
+		// Fresh hostnames can exceed the limit even when none have expired.
+		if len(c.leaves) > 2048 {
+			for h := range c.leaves {
+				if h != host {
+					delete(c.leaves, h)
+					break
+				}
 			}
 		}
 	}
@@ -259,6 +287,20 @@ func (c *CA) Pool() *x509.CertPool {
 	p := x509.NewCertPool()
 	p.AddCert(c.cert)
 	return p
+}
+
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
 }
 
 func randomSerial() (*big.Int, error) {
