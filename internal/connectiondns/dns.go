@@ -1,5 +1,3 @@
-// Package connectiondns holds the DNS bootstrap shared by KTest's CLI and
-// Android. It uses the existing Go DoH, trusted resolver, and ECH components.
 package connectiondns
 
 import (
@@ -13,8 +11,6 @@ import (
 	"github.com/Nishef1/ktest/internal/smartproxy"
 )
 
-// ECHEndpoint is the exact Cloudflare encrypted-ClientHello DNS bootstrap
-// formerly declared in the terminal-only front diagnostics.
 func ECHEndpoint() smartproxy.DoHEndpoint {
 	f := front.New(front.Config{})
 	return smartproxy.DoHEndpoint{
@@ -25,22 +21,14 @@ func ECHEndpoint() smartproxy.DoHEndpoint {
 	}
 }
 
-// MobileResolvers uses the same trusted resolver implementation as the CLI.
-// Aether's verified external exit is strict: both HTTPS DNS and ordinary
-// lookups must avoid Android's system resolver. Balanced/Fast can use the
-// normal desktop system-first fallback policy for nonprotected destinations.
 func MobileResolvers(mode, exitSOCKS string) (smartproxy.Resolver, smartproxy.Resolver, error) {
 	return MobileResolversWithCustom(mode, exitSOCKS, "")
 }
 
-// MobileResolversWithCustom uses a selected resolver directly in local modes
-// and exclusively through the verified exit in strict modes.
 func MobileResolversWithCustom(mode, exitSOCKS, customDNS string) (smartproxy.Resolver, smartproxy.Resolver, error) {
 	return MobileResolversPolicy(mode, exitSOCKS, customDNS, false)
 }
 
-// MobileResolversPolicy can require encrypted, numerically bootstrapped
-// DNS even in a local-first mode, without changing the underlying carrier.
 func MobileResolversPolicy(mode, exitSOCKS, customDNS string, encryptedOnly bool) (smartproxy.Resolver, smartproxy.Resolver, error) {
 	strict := mode == "aether" || mode == "psiphon" || mode == "tor"
 	serverless := mode == "serverless"
@@ -55,9 +43,6 @@ func MobileResolversPolicy(mode, exitSOCKS, customDNS string, encryptedOnly bool
 		return nil, nil, errors.New("strict exit-only DNS requires an external verified SOCKS5 path")
 	}
 	if serverless {
-		// The pinned profile intercepts port 53 and owns the DNS strategy.
-		// It intentionally blocks several public DoH destinations, so a
-		// second Go DoH resolver inside it would defeat that strategy.
 		dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return smartproxy.DialVia(ctx, exitSOCKS, "1.1.1.1", "53", 8*time.Second)
 		}
@@ -106,8 +91,6 @@ func MobileResolversPolicy(mode, exitSOCKS, customDNS string, encryptedOnly bool
 	return a, aaaa, nil
 }
 
-// mobileResolverEndpoints keeps the supplied exit authoritative. An endpoint
-// with a custom TLS dialer would otherwise ignore the SOCKS DialContext.
 func mobileResolverEndpoints(throughExit, encryptedOnly bool) []smartproxy.DoHEndpoint {
 	var endpoints []smartproxy.DoHEndpoint
 	for _, ep := range smartproxy.DefaultDoH {
@@ -125,18 +108,13 @@ func mobileResolverEndpoints(throughExit, encryptedOnly bool) []smartproxy.DoHEn
 	return endpoints
 }
 
-// MobilePacketDNS adds full wire DNS for SOCKS UDP/TUN without sending any
-// plaintext query to Android's resolver. Strict modes stay inside their exit.
 func MobilePacketDNS(mode, exitSOCKS string) (func(context.Context, []byte) ([]byte, error), func(), error) {
 	return MobilePacketDNSWithCustom(mode, exitSOCKS, "")
 }
 
-// MobilePacketDNSWithCustom tries an explicitly selected DNS IP first for
-// local and strict modes, then retains encrypted DoH fallback. A SOCKS
-// upstream forces custom DNS over TCP through that exit. Strict modes require
-// that exit and never fall back to a direct plaintext or system resolver.
 func MobilePacketDNSWithCustom(mode, exitSOCKS, customDNS string) (func(context.Context, []byte) ([]byte, error), func(), error) {
 	strict := mode == "aether" || mode == "psiphon" || mode == "tor"
+	exitSOCKS = strings.TrimSpace(exitSOCKS)
 	if mode == "serverless" && strings.TrimSpace(exitSOCKS) == "" {
 		return nil, nil, errors.New("Serverless packet DNS requires its local Xray SOCKS route")
 	}
@@ -157,7 +135,6 @@ func MobilePacketDNSWithCustom(mode, exitSOCKS, customDNS string) (func(context.
 		}
 	}
 	if mode == "serverless" {
-		// DNS-over-TCP to Xray's intercepted port 53, not to the ISP.
 		exchange, err := NewCustomWireDNS("1.1.1.1", dial)
 		if err != nil {
 			return nil, nil, err
@@ -180,18 +157,10 @@ func MobilePacketDNSWithCustom(mode, exitSOCKS, customDNS string) (func(context.
 		if customErr == nil {
 			return response, nil
 		}
-		// An unreachable custom server must not disable the existing encrypted
-		// resolver inventory; no plaintext fallback is added beyond the user's
-		// explicit choice above.
 		return exchange(ctx, query)
 	}, closeIdle, nil
 }
 
-// PacketEndpoints is the wire-DNS endpoint policy shared by both clients.
-// A direct ECH dial is opt-in and must never bypass a strict exit-only mode.
-// AliDNS is an additional RFC 8484 resolver for HTTPS/SVCB records (including
-// ECHConfigList). Pin its documented IPs to avoid needing DNS to find the
-// resolver, while verifying the TLS certificate for dns.alidns.com.
 func PacketEndpoints(directECH bool) []smartproxy.DoHEndpoint {
 	var endpoints []smartproxy.DoHEndpoint
 	if directECH {
