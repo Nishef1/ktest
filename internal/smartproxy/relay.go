@@ -12,10 +12,10 @@ import (
 )
 
 type relayResult struct {
-	up, down    int64
-	downErr     error
-	remoteFirst bool
-	elapsed     time.Duration
+	up, down           int64
+	downErr            error
+	remoteFirst        bool
+	elapsed            time.Duration
 	stalled, recovered bool
 }
 
