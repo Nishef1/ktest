@@ -10,10 +10,6 @@ import (
 	"github.com/Nishef1/ktest/internal/splitpreset"
 )
 
-// BuildConfig is intentionally TCP-first and fail-closed for unspecified UDP.
-// It blocks traffic targeting the TUN's own gateway to prevent known Windows
-// routing loops. Outbound packet injection remains in the already-running
-// Xray/ByeDPI process; this layer only transparently forwards the traffic.
 func BuildConfig(socksPort int, physicalNIC string) ([]byte, error) {
 	if socksPort < 1 || socksPort > 65535 {
 		return nil, errors.New("invalid local SOCKS port")
@@ -53,51 +49,24 @@ func BuildConfig(socksPort int, physicalNIC string) ([]byte, error) {
 	return json.MarshalIndent(root, "", "  ")
 }
 
-// Options describes a system-wide tunnel that feeds the ktest Connect proxy.
 type Options struct {
-	// DestinationFamily applies to public managed destinations. LAN and the
-	// exact helper processes remain exempt; this is not a persistent kill switch.
 	DestinationFamily string
-	// SocksPort is the local SOCKS5 port of the proxy that carries everything.
 	SocksPort int
-	// PhysicalNIC is the real network interface; sockets that must not enter the
-	// tunnel are bound to it.
 	PhysicalNIC string
-	// DirectProcesses leave on the physical interface untouched: the proxy
-	// itself and the cores it runs, otherwise their own connections would be
-	// routed back into the tunnel and loop.
 	DirectProcesses []string
-	// DirectProcessPaths matches the exact executables launched by ktest.
-	// This avoids exempting unrelated programs that share a helper's filename.
 	DirectProcessPaths []string
-	// User bypasses are separate from mandatory core bootstrap exemptions.
 	BypassProcessPaths []string
 	BypassDomains      []string
 	BypassCIDRs        []string
 	DisableLANBypass   bool
 	StrictDNS          bool
 	PlainDNS           bool // explicit -no-doh compatibility; never used by strict DNS
-	// UDP sends non-DNS UDP (QUIC, games, calls) to the proxy's SOCKS5 UDP
-	// ASSOCIATE instead of rejecting it. Only for modes whose every
-	// destination rides an exit that relays UDP (Aether: verified 2026-10-21,
-	// v2.3.2 carries UDP over MASQUE H2); elsewhere a rejection lets
-	// applications fall back to TCP at once instead of timing out.
 	UDP bool
-	// BlockPageCIDRs are private ranges that a poisoning resolver answers with
-	// (Iran: 10.10.34.0/24). They are not the LAN; they go to the proxy, which
-	// recovers the real name from the TLS SNI.
 	BlockPageCIDRs []string
 }
 
-// DefaultBlockPage is the block-page range seen on Iranian networks.
 var DefaultBlockPage = []string{"10.10.34.0/24"}
 
-// BuildSystemConfig builds the sing-box configuration of the system-wide
-// tunnel. Names are answered with fake addresses from a private pool and mapped
-// back when the connection arrives, so the proxy always receives the real host
-// name and the (poisoned or filtered) DNS is never consulted by applications.
-// Unless o.UDP, UDP other than DNS is rejected with ICMP port unreachable so
-// that applications can fall back to TCP without waiting for a silent timeout.
 func BuildSystemConfig(o Options) ([]byte, error) {
 	if o.DestinationFamily != "" && o.DestinationFamily != "both" && o.DestinationFamily != "ipv4" && o.DestinationFamily != "ipv6" {
 		return nil, errors.New("invalid destination family")
@@ -123,8 +92,6 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 		block = DefaultBlockPage
 	}
 	rules := []any{}
-	// Exact paths first. A malicious or unrelated executable named aether.exe
-	// must not inherit the physical-route exemption of our bundled core.
 	if len(o.DirectProcessPaths) > 0 {
 		rules = append(rules, map[string]any{"process_path": o.DirectProcessPaths, "action": "route", "outbound": "physical"})
 	}
@@ -138,8 +105,17 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 	if len(block) > 0 {
 		rules = append(rules, map[string]any{"ip_cidr": block, "action": "route", "outbound": "ktest"})
 	}
-	// Only explicit user rules can select the physical outbound. DNS interception
-	// and the poisoned-address guard above remain higher priority.
+	resolveFake := map[string]any{
+		"ip_cidr": []string{"198.18.0.0/15", "2001:2::/48"},
+		"action": "resolve",
+		"server": "ktest-dns",
+	}
+	if o.DestinationFamily == "ipv4" {
+		resolveFake["strategy"] = "ipv4_only"
+	} else if o.DestinationFamily == "ipv6" {
+		resolveFake["strategy"] = "ipv6_only"
+	}
+	rules = append(rules, resolveFake)
 	var exact, suffix []string
 	for _, domain := range o.BypassDomains {
 		if domain == splitpreset.Marker {
@@ -148,7 +124,6 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 			continue
 		}
 		if strings.HasPrefix(domain, "*.") {
-			// Leading dot matches descendants, not unrelated lookalikes.
 			suffix = append(suffix, strings.TrimPrefix(domain, "*"))
 		} else {
 			exact = append(exact, domain)
@@ -163,10 +138,6 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 	if len(o.BypassProcessPaths) > 0 {
 		rules = append(rules, map[string]any{"process_path": o.BypassProcessPaths, "action": "route", "outbound": "physical"})
 	}
-	// Preserve both fake-IP pools ahead of the private/LAN exemption.
-	// Capture both address families even in single-family mode: omitting an
-	// OS route would let an incompatible application use the physical NIC.
-	rules = append(rules, map[string]any{"ip_cidr": []string{"198.18.0.0/15", "2001:2::/48"}, "action": "route", "outbound": "ktest"})
 	if len(o.BypassCIDRs) > 0 {
 		rules = append(rules, map[string]any{"ip_cidr": o.BypassCIDRs, "action": "route", "outbound": "physical"})
 	}
@@ -182,8 +153,6 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 	}
 	ktest := map[string]any{"type": "socks", "tag": "ktest", "server": "127.0.0.1", "server_port": o.SocksPort, "version": "5", "network": "tcp"}
 	if o.UDP {
-		// Both networks: UDP reaches the proxy as SOCKS5 UDP ASSOCIATE,
-		// whose policy decides per destination (never a direct UDP socket).
 		delete(ktest, "network")
 	} else {
 		rules = append(rules, map[string]any{"network": "udp", "action": "reject", "method": "default", "no_drop": true})
@@ -193,8 +162,6 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 		map[string]any{"type": "fakeip", "tag": "fake", "inet4_range": "198.18.0.0/15", "inet6_range": "2001:2::/48"},
 	}
 	dnsRules := []any{}
-	// A/AAAA are synthetic; all other captured queries must use the existing
-	// packet DNS path, rather than the Windows system resolver.
 	dnsServers = append(dnsServers, map[string]any{"type": "tcp", "tag": "ktest-dns", "server": "1.1.1.1", "server_port": 53, "detour": "ktest"})
 	dnsFinal := "ktest-dns"
 	if o.PlainDNS {
@@ -214,8 +181,6 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 		"inbounds": []any{map[string]any{
 			"type": "tun", "tag": "ktest-tun", "interface_name": "ktest-tun",
 			"address": []string{"172.19.0.1/30", "fdfe:dcba:9876::1/126"},
-			// Strict route installs session-scoped WFP DNS protection. Keep it
-			// opt-in for dual-stack until native bootstrap compatibility is proven.
 			"auto_route": true, "strict_route": singleFamily || o.StrictDNS, "dns_mode": "hijack", "stack": "gvisor",
 		}},
 		"outbounds": []any{
@@ -227,8 +192,6 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 	return json.MarshalIndent(root, "", "  ")
 }
 
-// ValidateBypass deliberately accepts exact DNS names, exact Windows executable
-// paths and canonical CIDRs only. Never expand DNS names into shared CDN IPs.
 func ValidateBypass(paths, domains, cidrs []string) error {
 	for _, path := range paths {
 		if len(path) < 7 || !(path[0] >= 'A' && path[0] <= 'Z' || path[0] >= 'a' && path[0] <= 'z') || path[1] != ':' || path[2] != '\\' ||
