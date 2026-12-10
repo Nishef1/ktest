@@ -70,6 +70,58 @@ func serverlessSOCKSReady(ctx context.Context, address string) bool {
 	return err == nil && reply == [2]byte{5, 0}
 }
 
+// serverlessSOCKSUDPReady checks the local SOCKS5 UDP ASSOCIATE contract
+// without generating Internet traffic. A SOCKS greeting alone does not prove
+// that the packet path needed by DNS/QUIC is available.
+func serverlessSOCKSUDPReady(ctx context.Context, address string) bool {
+	conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp4", address)
+	if err != nil {
+		return false
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(time.Second)); err != nil {
+		return false
+	}
+	if _, err := conn.Write([]byte{5, 1, 0}); err != nil {
+		return false
+	}
+	var greeting [2]byte
+	if _, err := io.ReadFull(conn, greeting[:]); err != nil || greeting != [2]byte{5, 0} {
+		return false
+	}
+	// Request an association only; no destination datagram is ever sent.
+	if _, err := conn.Write([]byte{5, 3, 0, 1, 0, 0, 0, 0, 0, 0}); err != nil {
+		return false
+	}
+	var response [4]byte
+	if _, err := io.ReadFull(conn, response[:]); err != nil ||
+		response[0] != 5 || response[1] != 0 || response[2] != 0 {
+		return false
+	}
+	// SOCKS5 replies can contain IPv4, IPv6 or domain-format bind addresses.
+	size := 0
+	switch response[3] {
+	case 1:
+		size = 4
+	case 4:
+		size = 16
+	case 3:
+		var length [1]byte
+		if _, err := io.ReadFull(conn, length[:]); err != nil || length[0] == 0 {
+			return false
+		}
+		size = int(length[0])
+	default:
+		return false
+	}
+	remaining := make([]byte, size+2)
+	if _, err := io.ReadFull(conn, remaining); err != nil {
+		return false
+	}
+	// A zero port is not a usable UDP relay.
+	return remaining[size] != 0 || remaining[size+1] != 0
+}
+
 // launchAndroidServerless runs a pinned upstream v68 configuration behind
 // loopback, without system routes or an imported user-controlled profile.
 // Its original DNS/fragment/OOB policy belongs to Xray and uses the ISP IP.
@@ -175,7 +227,8 @@ func launchAndroidServerless(ctx context.Context, nativeDir, privateDir, variant
 	readyCtx, finish := context.WithTimeout(ctx, 8*time.Second)
 	ready := byedpi.WaitReady(readyCtx, core.done, address)
 	if ready {
-		ready = serverlessSOCKSReady(readyCtx, address)
+		ready = serverlessSOCKSReady(readyCtx, address) &&
+			serverlessSOCKSUDPReady(readyCtx, address)
 	}
 	finish()
 	if !ready || ctx.Err() != nil {
@@ -192,7 +245,7 @@ func launchAndroidServerless(ctx context.Context, nativeDir, privateDir, variant
 		if failure != nil {
 			return nil, failure
 		}
-		return nil, errors.New("Serverless Xray did not complete a local SOCKS5 handshake; verify the pinned native core and profile")
+		return nil, errors.New("Serverless Xray did not establish usable local SOCKS5 CONNECT and UDP ASSOCIATE; verify the pinned native core and profile")
 	}
 	return &localCoreSet{
 		cores:            []*nativeCore{core},
