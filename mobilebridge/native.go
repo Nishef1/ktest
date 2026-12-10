@@ -514,6 +514,13 @@ func waitNative(ctx context.Context, mode string, n *nativeCore) (observedExit, 
 // the observed foreign IP alone as evidence of an *active* local transport.
 func waitNativeWithProbe(ctx context.Context, mode string, n *nativeCore, probe func(context.Context, string, string) (observedExit, error)) (observedExit, error) {
 	var lastErr error
+	var readySignal, failedSignal <-chan struct{}
+	if n.log != nil {
+		readySignal = n.log.readySignal
+		if n.advanceOnScanFailure {
+			failedSignal = n.log.failedSignal
+		}
+	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return observedExit{}, fmt.Errorf("native startup canceled or timed out; the selected method or verification endpoint may be unreachable (last check: %v): %w", lastErr, err)
@@ -554,6 +561,8 @@ func waitNativeWithProbe(ctx context.Context, mode string, n *nativeCore, probe 
 		select {
 		case <-ctx.Done():
 		case <-n.done:
+		case <-readySignal:
+		case <-failedSignal:
 		case <-timer.C:
 		}
 		timer.Stop()
