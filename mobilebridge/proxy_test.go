@@ -140,8 +140,6 @@ func TestServerlessDNSUsesOnlyPinnedLoopbackSOCKS(t *testing.T) {
 	}
 }
 
-// A running CDN scan owns the offline measurement slot for every mode,
-// including native modes which do not have a localStateDir.
 func TestCDNScanBlocksAllConnectionModesAndManualRouteTest(t *testing.T) {
 	StopProxy()
 	defer StopProxy()
@@ -189,7 +187,7 @@ func TestManualTLSCalibrationReservesOfflineOperations(t *testing.T) {
 	if err := StartRouteTest("balanced", "", "", t.TempDir(), false); err == nil {
 		t.Fatal("route test accepted during TLS calibration")
 	}
-	if err := StartCDNScan(1, 1); err == nil {
+	if err := StartCDNScanToFileFamily("cloudflare", "ipv4", 1, t.TempDir()); err == nil {
 		t.Fatal("CDN scan accepted during TLS calibration")
 	}
 	release()
@@ -235,7 +233,7 @@ func TestManualIdentityWorkExcludesOtherOperations(t *testing.T) {
 	if _, err := StartProxy("balanced"); err == nil || !strings.Contains(err.Error(), "identity management") {
 		t.Fatalf("connection accepted during identity operation: %v", err)
 	}
-	if err := StartCDNScan(1, 1); err == nil {
+	if err := StartCDNScanToFileFamily("cloudflare", "ipv4", 1, t.TempDir()); err == nil {
 		t.Fatal("scan accepted during identity operation")
 	}
 }
