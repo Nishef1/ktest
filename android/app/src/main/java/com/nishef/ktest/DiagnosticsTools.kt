@@ -64,6 +64,7 @@ internal class ToolsState {
     var cdnFamily by mutableStateOf("ipv4")
     var cdnBudget by mutableFloatStateOf(120f)
     var cdnStarting by mutableStateOf(false)
+    var cdnMonitoring by mutableStateOf(false)
     var rangesBusy by mutableStateOf(false)
     val networkTaskBusy: Boolean get() = diagBusy || dnsBusy || frontBusy || echBusy || rangesBusy
     var cdnError by mutableStateOf<String?>(null)
@@ -479,23 +480,69 @@ private fun CDNScanTool(s: ToolsState, scope: CoroutineScope, onCopy: (String) -
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         PrimaryButton(if (busy) "Scanning…" else "Start scan", {
             if (!canStart()) return@PrimaryButton
-            s.cdnStarting = true; s.cdnError = null
+            s.cdnStarting = true; s.cdnMonitoring = true; s.cdnError = null
             s.cdnExportMessage = null
             val provider = s.cdnProvider
             val family = s.cdnFamily
             scope.launch {
+                val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+                val gate = Any()
+                var invalidated = false
+                var started = false
+                var watcher: android.net.ConnectivityManager.NetworkCallback? = null
                 try {
                     s.cdnStatus = withContext(Dispatchers.IO) {
-                        // Manual and automatic CDN results must share the same
-                        // opaque underlying-network key, never a stale one.
-                        ProxyService.prepareUnderlyingNetwork(context)
-                        Mobilebridge.startCDNScanToFileFamily(provider, family, budget, context.filesDir.canonicalPath)
+                        val expected = cm.activeNetwork ?: error("No active network")
+                        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+                            private fun invalidate() {
+                                synchronized(gate) {
+                                    invalidated = true
+                                    if (started) Mobilebridge.invalidateCDNScanNetwork()
+                                }
+                            }
+                            override fun onAvailable(network: android.net.Network) {
+                                if (network != expected) invalidate()
+                            }
+                            override fun onLost(network: android.net.Network) {
+                                if (network == expected) invalidate()
+                            }
+                        }
+                        cm.registerDefaultNetworkCallback(callback)
+                        watcher = callback
+                        synchronized(gate) {
+                            check(!invalidated && cm.activeNetwork == expected) { "Network changed before scan" }
+                            ProxyService.prepareUnderlyingNetwork(context)
+                            check(cm.activeNetwork == expected) { "Network changed before scan" }
+                            Mobilebridge.startCDNScanToFileFamily(provider, family, budget, context.filesDir.canonicalPath)
+                            started = true
+                            if (cm.activeNetwork != expected) Mobilebridge.invalidateCDNScanNetwork()
+                        }
                         JSONObject(Mobilebridge.cdnScanStatus())
                     }
                     s.cdnStatusLoaded = true
                     s.cdnStatusError = null
-                } catch (e: Exception) { s.cdnError = e.message ?: "Scan could not start" }
-                finally { s.cdnStarting = false }
+                    s.cdnStarting = false
+                    while (s.cdnStatus.optBoolean("running")) {
+                        delay(1500)
+                        s.cdnStatus = withContext(Dispatchers.IO) { JSONObject(Mobilebridge.cdnScanStatus()) }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    s.cdnError = e.message ?: "Scan could not be monitored"
+                } finally {
+                    withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                        synchronized(gate) {
+                            if (started && JSONObject(Mobilebridge.cdnScanStatus()).optBoolean("running")) {
+                                Mobilebridge.invalidateCDNScanNetwork()
+                            }
+                            started = false
+                        }
+                        watcher?.let { runCatching { cm.unregisterNetworkCallback(it) } }
+                    }
+                    s.cdnStarting = false
+                    s.cdnMonitoring = false
+                }
             }
         }, Modifier.weight(1f), enabled = !controlsBusy, busy = busy)
         if (running) SecondaryButton("Stop", {
@@ -527,7 +574,14 @@ private fun CDNScanTool(s: ToolsState, scope: CoroutineScope, onCopy: (String) -
             color = K.muted, fontSize = 12.sp)
     }
     if (!busy && status.optBoolean("exhausted")) Note("Provider candidate inventory exhausted.")
-    if (status.optBoolean("canceled")) Note(if (running) "Stopping…" else "Stopped; completed checks are retained.", Tone.Warn)
+    if (status.optBoolean("network_changed")) {
+        Note("Network changed. These results are not used for future connections.", Tone.Warn)
+    } else if (status.optBoolean("canceled")) {
+        Note(if (running) "Stopping…" else "Stopped; completed checks are retained.", Tone.Warn)
+    }
+    if (!busy && found > 0 && status.optBoolean("cache_saved")) {
+        Note("Verified candidates saved for this provider, network and IP family. Compatible connections can reuse them; actual target access is still checked separately.", Tone.Good)
+    }
     SecondaryButton(if (s.cdnExportBusy) "Saving CSV…" else "Export all scan results (.csv)", {
         s.cdnExportBusy = true; s.cdnError = null; s.cdnExportMessage = null
         scope.launch {
@@ -566,7 +620,7 @@ private fun CDNScanTool(s: ToolsState, scope: CoroutineScope, onCopy: (String) -
             s.frontReport = null
             s.frontError = null
             s.expanded = "front"
-        }, Modifier.fillMaxWidth(), enabled = compatible && candidates.isNotEmpty() && !s.frontBusy, icon = KIcons.Route)
+        }, Modifier.fillMaxWidth(), enabled = compatible && candidates.isNotEmpty() && !s.frontBusy && !busy && !status.optBoolean("network_changed"), icon = KIcons.Route)
         Text(when {
             compatible -> "Selects up to 12 family-compatible edges from this preview, ranked by provider HTTPS, TLS and TCP connect time. Target proof is a separate test."
             preset?.optString("family") == "twimg" -> "This target needs its own customer-specific Fastly edges. Enter those IPs in Fronting test."
