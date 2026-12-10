@@ -37,14 +37,14 @@ jobs:
         with:
           gradle-version: '9.6.0'
           cache-provider: basic
-      - name: Install Android 36 and pinned NDK
+      - name: Install Android 36 and 37.1 with pinned NDK
         shell: bash
         run: |
           set -euo pipefail
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)"
           test -n "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          "$SDKMANAGER" --install "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0" "ndk;28.2.13676358"
       - name: Verify and pin PattNG Xray before compiling Go JNI
         shell: bash
         run: |

@@ -23,7 +23,11 @@ if (previewSigningEnabled) {
 
 android {
     namespace = "com.nishef.ktest"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.nishef.ktest"
@@ -86,7 +90,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     implementation(files("libs/mobilebridge.aar"))
     implementation(files("libs/hev-socks5-tunnel.aar"))
-    val composeBom = platform("androidx.compose:compose-bom:2025.09.01")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")

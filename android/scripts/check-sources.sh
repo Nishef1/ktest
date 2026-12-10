@@ -3,7 +3,7 @@ set -euo pipefail
 # Source validation only: generate Java bindings, then compile Kotlin against
 # the pinned HEV AAR API and merge its manifest. No native library, AAR or APK
 # is built; HEV is downloaded unchanged, not rebuilt.
-# Requires Linux, Go, JDK 17+, Android platform 36 and Gradle 9.6.0 on PATH.
+# Requires Linux, Go, JDK 17+, Android platforms 36 and 37.1 and Gradle 9.6.0 on PATH.
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 check_dir="$(mktemp -d -t ktest-android-source-XXXXXXXX)"
 trap 'rm -rf -- "$check_dir"' EXIT
@@ -11,6 +11,7 @@ cd "$root"
 mobile_version="v0.0.0-20261011034528-197770444867"
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 test -f "$sdk/platforms/android-36/android.jar"
+test -f "$sdk/platforms/android-37.1/android.jar"
 cp go.mod "$check_dir/check.mod"
 cp go.sum "$check_dir/check.sum"
 go mod edit -modfile="$check_dir/check.mod" -require="golang.org/x/mobile@$mobile_version"

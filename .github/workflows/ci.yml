@@ -85,7 +85,7 @@ jobs:
         shell: bash
         run: |
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)"
-          "$SDKMANAGER" --install "platforms;android-36"
+          "$SDKMANAGER" --install "platforms;android-36" "platforms;android-37.1"
       - name: Compile Android source without native or APK artifacts
         run: bash android/scripts/check-sources.sh
       - name: Compile Go bridge package for Android arm64
