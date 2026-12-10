@@ -3,6 +3,8 @@ package systemtun
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/Nishef1/ktest/internal/splitpreset"
 )
 
 func TestSafePolicyConfig(t *testing.T) {
@@ -355,4 +357,38 @@ func TestIranTLDUsesBoundarySuffix(t *testing.T) {
 		}
 	}
 	t.Fatal("missing Iran suffix")
+}
+
+func TestFullIranPresetReachesWindowsRouting(t *testing.T) {
+	data, err := BuildSystemConfig(Options{SocksPort: 10808, PhysicalNIC: "Ethernet",
+		DirectProcesses: []string{"ktest.exe"}, BypassDomains: []string{splitpreset.Marker}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root struct {
+		Route struct {
+			Rules []map[string]any
+		}
+	}
+	if err := json.Unmarshal(data, &root); err != nil {
+		t.Fatal(err)
+	}
+	matched := map[string]bool{}
+	for _, rule := range root.Route.Rules {
+		if rule["outbound"] == "physical" {
+			if names, ok := rule["domain_suffix"].([]any); ok {
+				for _, name := range names {
+					matched[name.(string)] = true
+				}
+			}
+		}
+	}
+	if len(matched) != 57558 || !matched[".ir"] {
+		t.Fatal("incomplete Windows domain set", len(matched))
+	}
+	for _, name := range splitpreset.IranSet().Names() {
+		if !matched[name] {
+			t.Fatal("missing Windows rule", name)
+		}
+	}
 }

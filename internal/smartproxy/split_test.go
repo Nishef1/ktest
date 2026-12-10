@@ -8,6 +8,8 @@ import (
 	"net/netip"
 	"testing"
 	"time"
+
+	"github.com/Nishef1/ktest/internal/splitpreset"
 )
 
 func TestSplitPolicyDoesNotInferSharedIPOrReuseUnknownFake(t *testing.T) {
@@ -188,6 +190,29 @@ func TestIranTLDMatchesOnlyLabelBoundary(t *testing.T) {
 	for _, name := range []string{"ir", "notir", "bank.ir.example", "bankira.com"} {
 		if p.matchesName(name) {
 			t.Fatal("overbroad match", name)
+		}
+	}
+}
+
+func TestFullIranPresetReachesAndroidRouting(t *testing.T) {
+	p, err := NewSplitPolicy(splitpreset.Marker, "", false)
+	if err != nil || p == nil {
+		t.Fatal("Iran policy not loaded", err)
+	}
+	names := splitpreset.IranSet().Names()
+	if len(names) != 57557 {
+		t.Fatal("incomplete dataset", len(names))
+	}
+	for _, name := range names {
+		for _, host := range []string{name, "www." + name} {
+			if _, _, direct, reject := p.target(host); !direct || reject {
+				t.Fatal("missing Android route", host)
+			}
+		}
+	}
+	for _, host := range []string{"google.com", "torob.com.example", "203.0.113.10"} {
+		if _, _, direct, _ := p.target(host); direct {
+			t.Fatal("unintended direct route", host)
 		}
 	}
 }

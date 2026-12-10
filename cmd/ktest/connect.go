@@ -141,8 +141,8 @@ func defaultConnectOptions(base string) connectOptions {
 		base: base, mode: ModeBalanced, destinationFamily: "both", listen: connectListenDefault, httpListen: connectHTTPDefault, strategies: 12, windscribeReconnect: false,
 		tun:        runtime.GOOS == "windows",
 		iranDirect: runtime.GOOS == "windows",
-		ws:      wsOptions{direct: true, sni: defaultWindscribeSNIs},
-		stagger: 250 * time.Millisecond, firstByte: 5 * time.Second, ready: 30 * time.Second,
+		ws:         wsOptions{direct: true, sni: defaultWindscribeSNIs},
+		stagger:    250 * time.Millisecond, firstByte: 5 * time.Second, ready: 30 * time.Second,
 		stopHint: "Press Ctrl+C to disconnect",
 	}
 }

@@ -65,14 +65,9 @@ Unit tests and local socket tests do not replace device packet capture.
 
 ## Iran Direct and startup path
 
-Iran Direct is off by default and uses the same offline rule list in both
-clients: the .ir suffix plus selected non-.ir Iranian services. See
-`internal/splitpreset/iran.go`. Sources for reviewing the starter list:
-https://github.com/bootmortis/iran-hosted-domains and
-https://www.ressis.net/essential-websites-during-internet-outages/ .
-This is not a live hosting/geolocation database, nor a blanket Iran IP rule.
-Do not automatically import shared CDN ranges. Serverless does not apply this
-preset; its original upstream routing remains authoritative. Manual rules
+Iran Direct defaults on and uses the full offline upstream domain set in both
+clients (see Full Iran Direct dataset below). It is not a live IP geolocation
+database. Do not infer direct routes from shared CDN addresses. Manual rules
 remain separate and can be cleared independently.
 
 Windows exposes the preset through Coverage → Split tunneling or

@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConnectionOptionsTest {
+    @Test fun iranDirectDefaultsOnButRespectsExplicitChoice() {
+        assertTrue(ConnectionOptions.from(emptyMap<String, Any>()).iranDirect)
+        assertFalse(ConnectionOptions.from(mapOf("iran_direct" to false)).iranDirect)
+    }
+
     @Test fun splitAppPolicyKeepsSelfOutsideAndRejectsEmptyInclude() {
         val self = "com.nishef.ktest"
         val app = "com.example.browser"
