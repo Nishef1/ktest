@@ -991,7 +991,19 @@ private fun EndpointsPanel(
                 "Serverless Xray failure: ${status.optString("xray_error")}"
                 else "Xray unavailable; other routes may remain active: ${status.optString("xray_error")}", Tone.Warn)
         }
+        val nativeCandidates = status.optInt("native_cdn_candidates")
+        if (nativeCandidates > 0) {
+            KeyValue("Native CDN candidates", nativeCandidates.toString())
+            Note("Passed to the native core; its actual CDN peer is not reported.")
+        }
         if (status.optBoolean("fronting")) {
+            val edgeIp = status.optString("front_edge_ip")
+            if (edgeIp.isNotBlank()) {
+                KeyValue("Last observed fronting edge", edgeIp, mono = true)
+                KeyValue("Response evidence", status.optString("front_edge_family") + " · HTTP " +
+                    status.optInt("front_edge_status"))
+                Note("Observed response in this session; not the VPN exit IP.")
+            }
             val accepted = status.optInt("front_accepted")
             val refused = status.optInt("front_refused")
             val disabled = status.optString("front_disabled")
