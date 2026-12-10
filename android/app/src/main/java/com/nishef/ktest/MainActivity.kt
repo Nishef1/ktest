@@ -27,11 +27,16 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,7 +48,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -127,6 +131,7 @@ private fun KTestApp(appState: KTestActivityState) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val scrolls = listOf(rememberScrollState(), rememberScrollState(), rememberScrollState())
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val wideNavigation = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
     // The floating tab bar sits above the system navigation bar (3-button mode
     // is taller than gesture mode), so scrolled content must clear both.
     var modeId by rememberSaveable { mutableStateOf(prefs.getString("mode", "balanced") ?: "balanced") }
@@ -414,7 +419,26 @@ private fun KTestApp(appState: KTestActivityState) {
         Box(Modifier.fillMaxWidth().height(420.dp).background(
             Brush.verticalGradient(listOf(glow.copy(alpha = if (linkState == LinkState.Active || linkState == LinkState.Connecting) .14f else .9f), Color.Transparent))
         ))
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
+        Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
+            if (wideNavigation && !keyboardVisible) {
+                NavigationRail(
+                    modifier = Modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+                    containerColor = K.surface,
+                    windowInsets = WindowInsets(0, 0, 0, 0)
+                ) {
+                    for ((index, item) in navigationItems.withIndex()) {
+                        NavigationRailItem(selected = tab == index, onClick = { tab = index },
+                            icon = { Icon(item.second, null) }, label = { Text(item.first) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = K.mint, selectedTextColor = K.mint,
+                                indicatorColor = K.surfaceHigh, unselectedIconColor = K.muted, unselectedTextColor = K.muted))
+                    }
+                }
+            }
+            Column(Modifier.weight(1f).fillMaxHeight().then(
+                if (wideNavigation && !keyboardVisible) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                else Modifier
+            )) {
             Header(linkState, proxySnapshot, vpnSnapshot)
             AnimatedContent(tab, Modifier.weight(1f).fillMaxWidth().imePadding(), label = "tab",
                 contentAlignment = Alignment.TopCenter,
@@ -597,10 +621,11 @@ private fun KTestApp(appState: KTestActivityState) {
             }
             // Reserve the tab bar's actual measured height rather than overlaying
             // scrollable controls. It can grow with accessibility font scaling.
-            if (!keyboardVisible) {
+            if (!wideNavigation && !keyboardVisible) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     BottomNav(tab, { tab = it }, Modifier.widthIn(max = 720.dp))
                 }
+            }
             }
         }
     }
@@ -629,23 +654,24 @@ private fun Header(state: LinkState, proxy: ProxyServiceSnapshot, vpn: VpnServic
     }
 }
 
+private val navigationItems = listOf("Connect" to KIcons.Power, "Tools" to KIcons.Wrench, "Settings" to KIcons.Settings)
+
 @Composable
 private fun BottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
     val shape = RoundedCornerShape(26.dp)
     Row(
         modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
             .padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth()
-            .clip(shape).background(K.surface).border(1.dp, K.stroke, shape).padding(6.dp),
+            .selectableGroup().clip(shape).background(K.surface).border(1.dp, K.stroke, shape).padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        for ((index, item) in listOf("Connect" to KIcons.Power, "Tools" to KIcons.Wrench, "Settings" to KIcons.Settings).withIndex()) {
+        for ((index, item) in navigationItems.withIndex()) {
             val active = index == selected
             val bg by animateColorAsState(if (active) K.mint.copy(alpha = .12f) else Color.Transparent, label = "nav")
             val fg by animateColorAsState(if (active) K.mint else K.muted, label = "navFg")
             Column(
                 Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(20.dp)).background(bg)
-                    .clickable(role = Role.Tab) { onSelect(index) }
-                    .semantics { this.selected = active }
+                    .selectable(selected = active, role = Role.Tab) { onSelect(index) }
                     .padding(horizontal = 2.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center

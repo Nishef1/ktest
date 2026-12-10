@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,7 +27,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -95,14 +99,14 @@ internal fun Panel(
 @Composable
 internal fun SectionLabel(text: String, color: Color = K.mint) {
     Text(text.uppercase(), color = color, fontSize = 11.sp, letterSpacing = 1.4.sp,
-        fontWeight = FontWeight.Bold)
+        fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
 }
 
 @Composable
 internal fun ScreenTitle(title: String, subtitle: String) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, color = K.text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-0.5).sp)
+            letterSpacing = (-0.5).sp, modifier = Modifier.semantics { heading() })
         Text(subtitle, color = K.muted, fontSize = 13.sp, lineHeight = 18.sp)
     }
 }
@@ -218,7 +222,7 @@ internal fun Segmented(
 ) {
     val shape = RoundedCornerShape(14.dp)
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(K.bg).border(1.dp, K.stroke, shape).padding(4.dp),
+        Modifier.fillMaxWidth().selectableGroup().clip(shape).background(K.bg).border(1.dp, K.stroke, shape).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         for ((value, label) in options) {
@@ -227,8 +231,7 @@ internal fun Segmented(
             Box(
                 Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(bg)
                     .then(if (active) Modifier.border(1.dp, K.strokeStrong, RoundedCornerShape(10.dp)) else Modifier)
-                    .clickable(enabled = enabled, role = Role.RadioButton) { onSelect(value) }
-                    .semantics { this.selected = active }
+                    .selectable(selected = active, enabled = enabled, role = Role.RadioButton) { onSelect(value) }
                     .padding(horizontal = 4.dp, vertical = 9.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -265,7 +268,8 @@ internal fun Banner(text: String, tone: Tone, onDismiss: (() -> Unit)? = null) {
     ) {
         Icon(KIcons.Warning, null, tint = color, modifier = Modifier.padding(top = 1.dp).size(18.dp))
         Spacer(Modifier.width(10.dp))
-        Text(text, color = K.text, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f).padding(top = 1.dp))
+        Text(text, color = K.text, fontSize = 13.sp, lineHeight = 18.sp,
+            modifier = Modifier.weight(1f).padding(top = 1.dp).semantics { liveRegion = LiveRegionMode.Polite })
         if (onDismiss != null) IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
             Icon(KIcons.Close, "Dismiss", tint = K.muted, modifier = Modifier.size(16.dp))
         }
@@ -275,10 +279,9 @@ internal fun Banner(text: String, tone: Tone, onDismiss: (() -> Unit)? = null) {
 @Composable
 internal fun KeyValue(label: String, value: String, valueColor: Color = K.text, mono: Boolean = false) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = K.muted, fontSize = 13.sp, modifier = Modifier.weight(1f, fill = false).padding(end = 12.dp))
-        Spacer(Modifier.weight(1f))
+        Text(label, color = K.muted, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(end = 12.dp))
         Text(value, color = valueColor, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-            textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(2f, fill = false),
+            textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1.35f),
             fontFamily = if (mono) K.mono else FontFamily.Default)
     }
 }

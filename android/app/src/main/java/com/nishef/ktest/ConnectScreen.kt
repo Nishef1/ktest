@@ -34,6 +34,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -106,7 +109,7 @@ internal fun ConnectScreen(
         // Connection is the primary action; keep it above network diagnostics
         // on compact phones so the user need not scroll before connecting.
         val verifiedExit = remember(exitReport) { runCatching { JSONObject(exitReport) }.getOrNull() }
-        val exitConfirmed = !verifiedExit?.optString("ip").isNullOrBlank()
+        val exitConfirmed = state == LinkState.Active && !verifiedExit?.optString("ip").isNullOrBlank()
         Hero(activeMode, state, status, upstream, coverage, vpnActive, exitConfirmed, connectBlocked, routePlan.manualBusy, servicePhase, connectedAt, onPower)
         PublicIpPanel(state == LinkState.Active, destinationFamily, !locked || state == LinkState.Active,
             verifiedExit, exitBusy, exitError)
@@ -118,7 +121,16 @@ internal fun ConnectScreen(
             if (coverage != "proxy" && vpnActive) {
                 Panel {
                     SectionLabel("Active VPN")
-                    ActivePacketDetails(vpnReport, ipv6RouteInstalled)
+                    var details by rememberSaveable { mutableStateOf(false) }
+                    KeyValue("Packet engine", vpnReport.optString("packet_adapter").ifBlank { "Not reported" })
+                    if (details) {
+                        ActivePacketDetails(vpnReport, ipv6RouteInstalled, showEngine = false)
+                    } else {
+                        vpnReport.optString("packet_selection").takeIf { it.isNotBlank() }?.let { KeyValue("Selection", it) }
+                        vpnReport.optString("fallback_reason").takeIf { it.isNotBlank() }?.let { Note(it, Tone.Warn) }
+                    }
+                    SecondaryButton(if (details) "Hide VPN details" else "Show VPN details",
+                        { details = !details }, Modifier.fillMaxWidth())
                 }
             }
             EndpointsPanel(status, routeReport, checkingRoute, onCheckRoute, onCopy,
@@ -154,12 +166,12 @@ internal fun ConnectScreen(
 }
 
 @Composable
-internal fun ActivePacketDetails(report: JSONObject, ipv6RouteInstalled: Boolean) {
+internal fun ActivePacketDetails(report: JSONObject, ipv6RouteInstalled: Boolean, showEngine: Boolean = true) {
     if (!report.optBoolean("active")) {
         Note("Packet adapter status is not confirmed.", Tone.Warn)
         return
     }
-    KeyValue("Packet engine", report.optString("packet_adapter").ifBlank { "Not reported" })
+    if (showEngine) KeyValue("Packet engine", report.optString("packet_adapter").ifBlank { "Not reported" })
     report.optString("packet_selection").takeIf { it.isNotBlank() }?.let { KeyValue("Selection", it) }
     report.optString("packet_route").takeIf { it.isNotBlank() }?.let { KeyValue("Packet route", it) }
     report.optString("dns_policy").takeIf { it.isNotBlank() }?.let { KeyValue("DNS policy", it) }
@@ -215,6 +227,7 @@ private fun Hero(
             },
             color = K.text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp,
             textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite }
         )
         Spacer(Modifier.height(6.dp))
         when (state) {
@@ -311,18 +324,17 @@ private fun Uptime(since: Long) {
 @Composable
 private fun PhaseSteps(steps: List<Pair<String, String>>, phase: String) {
     val current = steps.indexOfFirst { it.first == phase }.coerceAtLeast(0)
-    val pulse = rememberInfiniteTransition(label = "step").animateFloat(
-        .35f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "stepPulse"
-    )
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         steps.forEachIndexed { index, (_, label) ->
             val done = index < current
             val active = index == current
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f).semantics {
+                stateDescription = when { done -> "Complete"; active -> "In progress"; else -> "Pending" }
+            }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
                     Modifier.size(22.dp).clip(CircleShape)
                         .background(when { done -> K.mint; active -> K.cyan.copy(alpha = .18f); else -> K.surfaceHigh })
-                        .border(1.5.dp, when { done -> K.mint; active -> K.cyan.copy(alpha = pulse.value); else -> K.stroke }, CircleShape),
+                        .border(1.5.dp, when { done -> K.mint; active -> K.cyan; else -> K.stroke }, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     if (done) Icon(KIcons.Check, null, tint = K.bg, modifier = Modifier.size(14.dp))
@@ -330,10 +342,11 @@ private fun PhaseSteps(steps: List<Pair<String, String>>, phase: String) {
                         fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(5.dp))
-                Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false, color = when { done -> K.mint; active -> K.text; else -> K.faint })
+                Text(label, fontSize = 12.sp, textAlign = TextAlign.Center,
+                    color = when { done -> K.mint; active -> K.text; else -> K.faint })
             }
             if (index < steps.lastIndex) {
-                Box(Modifier.weight(1f).padding(horizontal = 6.dp).padding(bottom = 18.dp).height(2.dp)
+                Box(Modifier.width(12.dp).padding(bottom = 18.dp).height(2.dp)
                     .clip(CircleShape).background(if (done) K.mint else K.stroke))
             }
         }
@@ -361,8 +374,8 @@ private fun PowerOrb(state: LinkState, exitConfirmed: Boolean, connectBlocked: B
     val motion = if (busy) {
         val transition = rememberInfiniteTransition(label = "orb")
         transition.animateFloat(0f, 1f, infiniteRepeatable(
-            tween(760, easing = LinearEasing)), label = "orbMotion").value
-    } else 0f
+            tween(760, easing = LinearEasing)), label = "orbMotion")
+    } else null
     // The main action stays visible on compact-height and landscape phones.
     val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
     val orbSize = when {
@@ -401,7 +414,7 @@ private fun PowerOrb(state: LinkState, exitConfirmed: Boolean, connectBlocked: B
                 active -> drawCircle(Brush.sweepGradient(
                     if (exitConfirmed) listOf(K.mint, K.cyan, K.mint) else listOf(K.amber, K.faint, K.amber),
                     center), ringR, style = Stroke(6.dp.toPx()))
-                busy -> rotate(motion * 360f) {
+                busy -> rotate((motion?.value ?: 0f) * 360f) {
                     val progressColor = if (state == LinkState.Disconnecting) K.amber else K.cyan
                     drawArc(Brush.sweepGradient(listOf(Color.Transparent, progressColor, K.mint), center),
                         0f, 300f, false, ringTopLeft, ringSize, style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))

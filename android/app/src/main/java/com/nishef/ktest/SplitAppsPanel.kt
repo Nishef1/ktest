@@ -3,6 +3,8 @@ package com.nishef.ktest
 import android.content.Intent
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -57,6 +59,8 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
     }
     var listError by remember { mutableStateOf<String?>(null) }
     var saveError by remember { mutableStateOf<String?>(null) }
+    var savedNotice by remember { mutableStateOf(false) }
+    LaunchedEffect(mode, selected, domains, cidrs, lan) { savedNotice = false; saveError = null }
     LaunchedEffect(open, mode) {
         if (open && mode != "all" && apps.isEmpty()) try {
             listError = null
@@ -74,10 +78,12 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
     }
     Panel {
         SectionLabel("Split tunneling")
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(saved.iranDirect, { checked ->
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+            value = saved.iranDirect, enabled = editable, role = Role.Checkbox,
+            onValueChange = { checked ->
                 if (canStart()) preferences.edit().putBoolean("iran_direct", checked).apply()
-            }, enabled = editable)
+            }), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(saved.iranDirect, onCheckedChange = null, enabled = editable)
             Column(Modifier.weight(1f)) {
                 Text("Iran direct", color = K.text, fontSize = 14.sp)
                 Text("Full Iran Hosted Domains + .ir · next VPN connection", color = K.muted, fontSize = 11.sp)
@@ -120,8 +126,11 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                 KField(search, { search = it }, "Search apps", enabled = editable)
                 val rows = (apps + (selected - apps.map { it.first }.toSet()).map { it to it }).distinctBy { it.first }
                 rows.filter { it.first.contains(search, true) || it.second.contains(search, true) }.forEach { (pkg, title) ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(pkg in selected, { checked -> selected = if (checked) selected + pkg else selected - pkg }, enabled = editable)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                        value = pkg in selected, enabled = editable, role = Role.Checkbox,
+                        onValueChange = { checked -> selected = if (checked) selected + pkg else selected - pkg }),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(pkg in selected, onCheckedChange = null, enabled = editable)
                         Column(Modifier.weight(1f)) {
                             Text(title, color = K.text, fontSize = 14.sp)
                             Text(pkg, color = K.muted, fontSize = 11.sp)
@@ -131,8 +140,10 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
             }
             KField(domains, { domains = it }, "Direct domains (one per line; *.example.org)", enabled = editable, singleLine = false)
             KField(cidrs, { cidrs = it }, "Direct IP prefixes (CIDR)", enabled = editable, singleLine = false)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(lan, { lan = it }, enabled = editable)
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                value = lan, enabled = editable, role = Role.Checkbox, onValueChange = { lan = it }),
+                verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(lan, onCheckedChange = null, enabled = editable)
                 Text("Bypass private LAN addresses", color = K.text, fontSize = 14.sp)
             }
             Note("Domain rules require ordinary VPN DNS or a named SOCKS destination. Serverless retains its own DNS: clear domain/IP rules before using that mode.")
@@ -146,9 +157,13 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                             .putString("split_domains", domains).putString("split_cidrs", cidrs)
                             .putBoolean("split_lan", lan).apply()
                     }.exceptionOrNull()?.message
+                    savedNotice = saveError == null
                 }
-            }, Modifier.fillMaxWidth(), enabled = editable && (mode != "include" || selected.isNotEmpty()))
+            }, Modifier.fillMaxWidth(), enabled = editable && (mode != "include" || selected.isNotEmpty()) &&
+                (mode != saved.splitMode || selected != saved.splitPackages || domains != saved.splitDomains ||
+                    cidrs != saved.splitCIDRs || lan != saved.splitLAN))
             saveError?.let { Note(it, Tone.Warn) }
+            if (savedNotice) Note("Saved for the next connection.", Tone.Good)
             Note("VPN mode only. Changes apply on the next manual connection. Bypassed apps use your ordinary Internet and DNS; apps sharing an Android UID cannot be isolated from one another.")
         }
     }

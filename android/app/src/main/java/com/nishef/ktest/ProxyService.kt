@@ -845,15 +845,14 @@ class ProxyService : Service() {
 
     private fun notification(title: String, active: Boolean = false, limited: Boolean = false): Notification {
         val current = snapshot.value
+        val activeLabel = activeConnectionLabel(current, KTestVpnService.snapshot.value)
         val healthy = current.connectionState in setOf("connected", "limited") &&
-            activeConnectionLabel(current, KTestVpnService.snapshot.value) == "Connected"
+            activeLabel in setOf("Connected", "VPN active")
         val label = when {
             current.cleanupPending || current.connectionState == "disconnecting" -> "Disconnecting"
             current.connectionState == "recovering" -> "Recovering"
             current.connectionState == "failed" -> "Connection failed"
-            healthy -> "Connected"
-            current.connectionState in setOf("connected", "limited") ->
-                activeConnectionLabel(current, KTestVpnService.snapshot.value)
+            current.connectionState in setOf("connected", "limited") -> activeLabel
             else -> "Connecting"
         }
         val open = PendingIntent.getActivity(
@@ -871,6 +870,7 @@ class ProxyService : Service() {
             .setContentTitle("$label · $title")
             .setContentText(when (label) {
                 "Connected" -> "Public HTTPS exit verified"
+                "VPN active" -> "Packet VPN active; proxy HTTPS exit verified"
                 "Unverified" -> "Local route active; public Internet not confirmed"
                 "Serverless ready" -> "ISP route active; check HTTPS endpoints separately"
                 "VPN inactive" -> "Requested device VPN is not active"
@@ -887,7 +887,9 @@ class ProxyService : Service() {
             .setOngoing(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setCategory(Notification.CATEGORY_SERVICE)
-            .addAction(Notification.Action.Builder(null, if (healthy || limited) "Disconnect" else "Cancel", stop).build())
+            .setOnlyAlertOnce(true)
+            .addAction(Notification.Action.Builder(null,
+                if (current.connectionState in setOf("connected", "limited")) "Disconnect" else "Cancel", stop).build())
             .build()
     }
 }

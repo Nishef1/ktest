@@ -152,15 +152,8 @@ internal fun SettingsScreen(
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ScreenTitle("Settings", "Saved preferences and active connection")
         val categories = listOf("Connection", "Advanced", "Maintenance", "About")
-        for (row in 0..1) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (column in 0..1) {
-                    val index = row * 2 + column
-                    SecondaryButton(categories[index], { category = index }, Modifier.weight(1f),
-                        tint = if (category == index) K.mint else K.text)
-                }
-            }
-        }
+        Segmented(categories.mapIndexed { index, title -> index.toString() to title },
+            category.toString(), { category = it.toInt() })
         SectionLabel(categories[category])
         if (category == 0) {
         ManualDnsPanel(saved.dns, targetsEditable, canStart) { value ->
