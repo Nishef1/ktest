@@ -54,3 +54,29 @@ func TestSharedOuterFastProfileNormalizesCarrierWithoutMixingDirect(t *testing.T
 		t.Fatal("Fast and direct evidence must remain distinct")
 	}
 }
+
+func TestMeasuredNativeWinnerSurvivesOrdinarySuccessAndMatchesQuickScan(t *testing.T) {
+	dir := t.TempDir()
+	measured := aether.Profile{Label: "H2", Args: []string{"--masque", "--h2", "--no-fragment"}}
+	other := aether.Profile{Label: "H3", Args: []string{"--masque", "--h3"}}
+	quick := aether.QuickScanProfile(measured)
+	if err := saveNativeTLSHistory(dir, "network|measured-v1", measuredNativeProfile(measured)); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveNativeTLSHistory(dir, "network", other); err != nil {
+		t.Fatal(err)
+	}
+	got := preferMeasuredNative([]aether.Profile{other, quick, measured}, dir, "network")
+	if got[0].ID() != quick.ID() {
+		t.Fatalf("measured winner lost to ordinary success: %+v", got)
+	}
+	got = preferMeasuredNative([]aether.Profile{other, quick}, dir, "other-network")
+	if got[0].ID() != other.ID() {
+		t.Fatal("measured history crossed networks")
+	}
+	different := aether.Profile{Label: measured.Label, Args: []string{"--masque", "--h2"}}
+	got = preferMeasuredNative([]aether.Profile{other, different}, dir, "network")
+	if got[0].ID() != other.ID() {
+		t.Fatal("measured history matched different TLS options")
+	}
+}
