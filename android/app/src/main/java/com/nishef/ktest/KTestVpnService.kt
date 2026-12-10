@@ -30,7 +30,6 @@ class KTestVpnService : VpnService() {
     companion object {
         const val ACTION_START = "com.nishef.ktest.VPN_START"
         const val ACTION_STOP = "com.nishef.ktest.VPN_STOP"
-        const val EXTRA_UNDERLYING_NETWORK_HANDLE = "underlying_network_handle"
         internal const val EXTRA_START_TOKEN = "vpn_start_token"
         internal const val EXTRA_SPLIT_MODE = "vpn_split_mode"
         internal const val EXTRA_SPLIT_PACKAGES = "vpn_split_packages"
@@ -103,7 +102,6 @@ class KTestVpnService : VpnService() {
                 state = "preparing"
                 lastError = null
                 startForeground(NOTIFICATION_ID, notification("Checking Go core readiness"))
-                val underlyingHandle = intent.getLongExtra(EXTRA_UNDERLYING_NETWORK_HANDLE, -1L)
                 val runGeneration = ++startGeneration
                 val job = scope.launch(start = CoroutineStart.LAZY) {
                     var adapterStopped = false
@@ -157,17 +155,6 @@ class KTestVpnService : VpnService() {
                         tun = tunDevice
                         ipv6RouteInstalled = enableIPv6
                         Mobilebridge.attachVpnTun(tunDevice.fd.toLong())
-                        if (underlyingHandle > 0) {
-                            runCatching {
-                                val underlying = android.net.Network.fromNetworkHandle(underlyingHandle)
-                                val manager = getSystemService(android.net.ConnectivityManager::class.java)
-                                if (manager.getNetworkCapabilities(underlying)?.hasCapability(
-                                        android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET
-                                    ) == true) {
-                                    setUnderlyingNetworks(arrayOf(underlying))
-                                }
-                            }
-                        }
                         if (!isActive || startGeneration != runGeneration) {
                             Mobilebridge.stopVpnTun()
                             throw CancellationException("VPN startup canceled")
@@ -336,7 +323,6 @@ class KTestVpnService : VpnService() {
     @Synchronized private fun closeTunnel() {
         if (tun == null) return
         Mobilebridge.stopVpnTun()
-        runCatching { setUnderlyingNetworks(null) }
         runCatching { tun?.close() }
         tun = null
         ipv6RouteInstalled = false

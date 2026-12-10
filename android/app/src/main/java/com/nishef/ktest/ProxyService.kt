@@ -823,10 +823,8 @@ class ProxyService : Service() {
     }
 
     private fun startVpn(token: Long, mode: String, options: ConnectionOptions) {
-        val underlyingHandle = getSystemService(ConnectivityManager::class.java).activeNetwork?.networkHandle ?: -1L
         startForegroundService(Intent(this, KTestVpnService::class.java).apply {
             action = KTestVpnService.ACTION_START
-            putExtra(KTestVpnService.EXTRA_UNDERLYING_NETWORK_HANDLE, underlyingHandle)
             putExtra(KTestVpnService.EXTRA_START_TOKEN, token)
             putExtra(EXTRA_MODE, mode)
             putExtra(KTestVpnService.EXTRA_SPLIT_MODE, options.splitMode)
