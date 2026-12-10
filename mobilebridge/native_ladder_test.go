@@ -163,3 +163,23 @@ func TestChainPlanKeepsIndependentRoutesAndFullHelperBudget(t *testing.T) {
 		t.Fatalf("session deadline %v starves first pass %v", budget, firstPass)
 	}
 }
+
+func TestRememberedStandaloneRetainsChainPreferenceAndCarrier(t *testing.T) {
+	dir := t.TempDir()
+	chain := aether.Profile{Label: "chain", Args: []string{"--masque", "--h2", "--psiphon"}}
+	direct := aether.Profile{Label: "direct", Args: []string{"--psiphon-only"}}
+	attempts := []ladderAttempt{{profile: chain}, {profile: direct}, {profile: direct, carrier: "127.0.0.1:1234"}}
+	if err := saveNativeTLSHistory(dir, "standalone", memoryProfile(direct, true, false)); err != nil {
+		t.Fatal(err)
+	}
+	got := preferRememberedStandalone(attempts, dir, "standalone")
+	if got[0].profile.Label != chain.Label || got[1].carrier == "" || got[2].carrier != "" {
+		t.Fatalf("standalone history changed chain priority or lost carrier: %+v", got)
+	}
+	if attempts[1].carrier != "" {
+		t.Fatal("original inventory mutated")
+	}
+	if got := preferRememberedStandalone(attempts, dir, "other-network"); got[1].carrier != "" {
+		t.Fatal("history crossed network scope")
+	}
+}
