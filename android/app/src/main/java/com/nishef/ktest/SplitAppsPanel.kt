@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -39,12 +40,20 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
     var selected by remember(saved.splitPackages) { mutableStateOf(saved.splitPackages) }
     var apps by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var search by remember { mutableStateOf("") }
+    var listError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(open) {
-        if (open) apps = withContext(Dispatchers.IO) {
+        if (open) try {
+            listError = null
+            apps = withContext(Dispatchers.IO) {
             val pm = context.packageManager
             pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
                 .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
                 .filter { it.first != context.packageName }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            listError = "Could not load installed apps."
         }
     }
     Panel {
@@ -52,6 +61,7 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
         Text("Saved: ${saved.splitMode} · ${saved.splitPackages.size} apps", color = K.muted, fontSize = 12.sp)
         SecondaryButton(if (open) "Hide app routing" else "Configure app routing", { open = !open }, Modifier.fillMaxWidth())
         if (open) {
+            listError?.let { Note(it, Tone.Warn) }
             listOf("all" to "All apps", "exclude" to "Bypass selected apps", "include" to "Only selected apps use VPN").forEach { (id, title) ->
                 SecondaryButton(title, { mode = id }, Modifier.fillMaxWidth(), enabled = editable,
                     tint = if (mode == id) K.mint else K.text)

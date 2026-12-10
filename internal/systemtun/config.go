@@ -70,8 +70,8 @@ type Options struct {
 	DirectProcessPaths []string
 	// User bypasses are separate from mandatory core bootstrap exemptions.
 	BypassProcessPaths []string
-	BypassDomains []string
-	BypassCIDRs []string
+	BypassDomains      []string
+	BypassCIDRs        []string
 	// UDP sends non-DNS UDP (QUIC, games, calls) to the proxy's SOCKS5 UDP
 	// ASSOCIATE instead of rejecting it. Only for modes whose every
 	// destination rides an exit that relays UDP (Aether: verified 2026-10-21,
