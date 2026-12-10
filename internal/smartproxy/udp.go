@@ -9,6 +9,7 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -194,6 +195,7 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 			// One association event, never one event per user packet.
 			p.emit(ctx, Event{UDP: true, Host: destination, Port: dstPort, Site: siteKey(destination), OK: true, Path: exit.route.Name})
 			current, target := exit, client
+			exit.sent = coreSentFor(exit.control)
 			jobs.Add(1)
 			go func() {
 				defer jobs.Done()
@@ -222,7 +224,7 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 		// Preserve the SOCKS header, including numeric IPv6 destinations.
 		// Record demand before the write: a broken local relay is also
 		// an unanswered request, and a fast reply may arrive immediately.
-		if sent := coreSentFor(exit.control); sent != nil {
+		if sent := exit.sent; sent != nil {
 			sent.Store(time.Now().UnixNano())
 		}
 		if _, err := exit.socket.Write(outgoing); err != nil {
@@ -238,6 +240,7 @@ type udpExit struct {
 	route   *upstreamState
 	stop    func() bool
 	done    chan struct{}
+	sent    *atomic.Int64
 }
 
 func (e *udpExit) close() {

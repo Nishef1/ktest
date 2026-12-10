@@ -44,6 +44,9 @@ func (c countedReader) Read(b []byte) (int, error) {
 	n, err := c.r.Read(b)
 	if n > 0 {
 		c.n.Add(int64(n))
+		if c.first == nil && c.last == nil && c.also == nil {
+			return n, err
+		}
 		now := time.Now().UnixNano()
 		if c.first != nil && c.first.CompareAndSwap(0, now) && c.firstReady != nil {
 			close(c.firstReady)
@@ -58,51 +61,84 @@ func (c countedReader) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// coreActivity records the latest downstream byte per loopback upstream core
-// (the packaged native cores listen on 127.0.0.1). Real relayed data proves
-// that core works, so the periodic health probe can be skipped while it flows.
-// Only loopback addresses are keyed, so the map stays tiny.
-var coreActivity sync.Map // "127.0.0.1:port" -> *atomic.Int64 (UnixNano)
+// Keep bounded, process-local evidence for loopback cores. The relay holds
+// pointers to one entry; evicted entries cannot be recreated by stale writes.
+// No ticker, background cleanup or network traffic is needed.
+const maxCoreActivityEntries = 512
 
-// coreSent is the upstream counterpart: the latest byte the application sent
-// toward the core. Sent bytes with no answer for a while mean a stuck tunnel.
-var coreSent sync.Map
+type coreTraffic struct {
+	up, down atomic.Int64
+	created  int64
+}
 
-func loopbackActivity(m *sync.Map, c net.Conn) *atomic.Int64 {
+var coreTrafficMu sync.Mutex
+var coreTrafficByAddr = map[string]*coreTraffic{}
+
+func trafficFor(c net.Conn) *coreTraffic {
 	addr, ok := c.RemoteAddr().(*net.TCPAddr)
 	if !ok || addr == nil || !addr.IP.IsLoopback() {
 		return nil
 	}
 	key := addr.AddrPort().String()
-	if v, ok := m.Load(key); ok {
-		return v.(*atomic.Int64)
+	coreTrafficMu.Lock()
+	defer coreTrafficMu.Unlock()
+	if v := coreTrafficByAddr[key]; v != nil {
+		return v
 	}
-	v, _ := m.LoadOrStore(key, new(atomic.Int64))
-	return v.(*atomic.Int64)
+	if len(coreTrafficByAddr) >= maxCoreActivityEntries {
+		var oldestKey string
+		var oldest int64
+		for k, v := range coreTrafficByAddr {
+			last := max(v.created, v.up.Load(), v.down.Load())
+			if oldestKey == "" || last < oldest {
+				oldestKey, oldest = k, last
+			}
+		}
+		delete(coreTrafficByAddr, oldestKey)
+	}
+	v := &coreTraffic{created: time.Now().UnixNano()}
+	coreTrafficByAddr[key] = v
+	return v
 }
 
-func coreActivityFor(c net.Conn) *atomic.Int64 { return loopbackActivity(&coreActivity, c) }
-func coreSentFor(c net.Conn) *atomic.Int64     { return loopbackActivity(&coreSent, c) }
+func coreActivityFor(c net.Conn) *atomic.Int64 {
+	if v := trafficFor(c); v != nil {
+		return &v.down
+	}
+	return nil
+}
 
-func lastActivity(m *sync.Map, addr string) time.Time {
+func coreSentFor(c net.Conn) *atomic.Int64 {
+	if v := trafficFor(c); v != nil {
+		return &v.up
+	}
+	return nil
+}
+
+func lastActivity(addr string, upstream bool) time.Time {
 	if ap, err := netip.ParseAddrPort(addr); err == nil {
 		addr = ap.String()
 	}
-	if v, ok := m.Load(addr); ok {
-		if ns := v.(*atomic.Int64).Load(); ns != 0 {
+	coreTrafficMu.Lock()
+	v := coreTrafficByAddr[addr]
+	coreTrafficMu.Unlock()
+	if v != nil {
+		ns := v.down.Load()
+		if upstream {
+			ns = v.up.Load()
+		}
+		if ns != 0 {
 			return time.Unix(0, ns)
 		}
 	}
 	return time.Time{}
 }
 
-// LastCoreDownstream reports when relayed data last arrived from the loopback
-// upstream at addr ("127.0.0.1:port"); zero when none was seen.
-func LastCoreDownstream(addr string) time.Time { return lastActivity(&coreActivity, addr) }
+// LastCoreDownstream reports the last relayed byte from a loopback core.
+func LastCoreDownstream(addr string) time.Time { return lastActivity(addr, false) }
 
-// LastCoreUpstream reports when the application last sent data toward the
-// loopback upstream at addr; zero when none was seen.
-func LastCoreUpstream(addr string) time.Time { return lastActivity(&coreSent, addr) }
+// LastCoreUpstream reports the last application byte toward a loopback core.
+func LastCoreUpstream(addr string) time.Time { return lastActivity(addr, true) }
 
 func pipe(a, b net.Conn) relayResult { return pipeWatch(a, b, nil) }
 

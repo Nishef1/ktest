@@ -742,6 +742,26 @@ func TestNonTLSFirstFlightIsNeverReplayedWhenDirectRouteStaysSilent(t *testing.T
 	}
 }
 
+func TestSpeculativeAttemptLimitHonorsCancellation(t *testing.T) {
+	p, err := New(Config{Upstreams: PlainUpstreams(), MaxSpeculativeAttempts: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.acquireAttempt(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := p.acquireAttempt(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled attempt acquired a slot: %v", err)
+	}
+	<-p.attemptSlots
+	if err := p.acquireAttempt(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	<-p.attemptSlots
+}
+
 func TestSOCKSConnectionLimitReleasesSlot(t *testing.T) {
 	p, address, _ := packetProxy(t, Config{Upstreams: PlainUpstreams(), MaxConnections: 1})
 	first, err := net.Dial("tcp", address)

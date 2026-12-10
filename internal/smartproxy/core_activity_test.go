@@ -41,6 +41,27 @@ func TestCoreActivityTracksLoopbackDownstream(t *testing.T) {
 	}
 }
 
+func TestCoreActivityBoundedWithoutBackgroundCleanup(t *testing.T) {
+	for port := 10000; port < 10000+maxCoreActivityEntries+50; port++ {
+		trafficFor(activityPeer{port: port})
+	}
+	coreTrafficMu.Lock()
+	n := len(coreTrafficByAddr)
+	coreTrafficMu.Unlock()
+	if n > maxCoreActivityEntries {
+		t.Fatalf("activity registry grew beyond limit: %d", n)
+	}
+}
+
+type activityPeer struct {
+	fakeRemote
+	port int
+}
+
+func (f activityPeer) RemoteAddr() net.Addr {
+	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: f.port}
+}
+
 func TestCoreActivityIgnoresNonLoopback(t *testing.T) {
 	if coreActivityFor(fakeRemote{net.ParseIP("203.0.113.9")}) != nil {
 		t.Fatal("non-loopback upstream must not be tracked")

@@ -154,6 +154,9 @@ type Config struct {
 	Stagger time.Duration
 	// MaxParallel bounds speculative TLS attempts; zero retains full hedging.
 	MaxParallel int
+	// MaxSpeculativeAttempts limits simultaneous TLS route probes across
+	// all connections of this proxy, not established application streams.
+	MaxSpeculativeAttempts int
 	// MaxConnections bounds accepted SOCKS control connections across all
 	// listeners of this proxy. Zero uses the conservative default.
 	MaxConnections int
@@ -239,6 +242,9 @@ type Event struct {
 }
 
 func (c *Config) defaults() {
+	if c.MaxSpeculativeAttempts <= 0 {
+		c.MaxSpeculativeAttempts = 64
+	}
 	if c.MaxConnections <= 0 {
 		c.MaxConnections = 1024
 	}
@@ -295,6 +301,7 @@ type memo struct {
 type Proxy struct {
 	cfg             Config
 	connections     chan struct{}
+	attemptSlots    chan struct{}
 	mu              sync.Mutex
 	ups             []*upstreamState
 	mem             map[string]*destinationMemory
@@ -385,7 +392,7 @@ func New(cfg Config) (*Proxy, error) {
 		}
 		cfg.Frozen = &pins
 	}
-	p := &Proxy{cfg: cfg, connections: make(chan struct{}, cfg.MaxConnections), mem: map[string]*destinationMemory{}, hints: map[string]memo{}, priors: map[FailureKind]*familyPrior{}, started: time.Now()}
+	p := &Proxy{cfg: cfg, connections: make(chan struct{}, cfg.MaxConnections), attemptSlots: make(chan struct{}, cfg.MaxSpeculativeAttempts), mem: map[string]*destinationMemory{}, hints: map[string]memo{}, priors: map[FailureKind]*familyPrior{}, started: time.Now()}
 	seen := map[string]bool{}
 	for _, u := range cfg.Upstreams {
 		if cfg.RejectExits && u.Exit {
@@ -1113,7 +1120,7 @@ func (p *Proxy) race(parent context.Context, host, port string, flight []byte) (
 		p.logf("%s:%s showed %s; trying %s first (network prior)", host, port, kind, familyLabel(family))
 		order = append(append(order[:next:next], pref...), rest...)
 		limit = active + len(pref)
-		launch(max(min(len(pref), parallel-pending), 1))
+		launch(max(min(len(pref), parallel-pending), 0))
 	}
 	for pending > 0 || next < len(order) || exitResult != nil || (!exitRequested && p.cfg.EnsureExit != nil) {
 		if pending == 0 && next >= limit && limit < len(order) {
@@ -1266,8 +1273,26 @@ func drain(results <-chan outcome, pending int) {
 	}
 }
 
+// acquireAttempt is cancellation-aware: losing races cannot occupy slots.
+func (p *Proxy) acquireAttempt(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case p.attemptSlots <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-p.attemptSlots
+			return err
+		}
+		return nil
+	}
+}
+
 // attempt requires a complete, structurally valid ServerHello before selection.
 func (p *Proxy) attempt(ctx context.Context, u *upstreamState, host, port string, flight []byte) (winner, error) {
+	if err := p.acquireAttempt(ctx); err != nil {
+		return winner{}, err
+	}
+	defer func() { <-p.attemptSlots }()
 	if u.Takeover != nil {
 		if p.singleFamily() {
 			return winner{}, errors.New("fronting cannot enforce destination IP family")
@@ -1325,13 +1350,8 @@ func (p *Proxy) attempt(ctx context.Context, u *upstreamState, host, port string
 // is remembered per destination, so a destination that is blocked goes to the
 // exit first the next time.
 //
-// A connection that opens is not proof that the route works: a filter may let
-// the TCP handshake through and drop the protocol's first bytes (Telegram's
-// MTProto is dropped this way). When the application speaks first to a
-// destination named by address, so that no TLS is there to check, the first
-// flight is therefore offered to the direct route and the exits and the first
-// to answer is kept. Only the application's own first flight is repeated, to
-// machines it was already sending it to.
+// TCP establishment is not application success. Never replay raw data to
+// another route to test whether it is blocked.
 func (p *Proxy) plain(ctx context.Context, host, port string, flight []byte) (winner, error) {
 	// Connect before sending application data. Unknown protocols may carry
 	// non-idempotent operations: never replay after any attempted write.
