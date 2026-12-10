@@ -101,7 +101,6 @@ func TestDoHResolvesCachesAndVerifiesCertificates(t *testing.T) {
 	dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
 	}
-	// httptest certificates are valid for 127.0.0.1 / example.com.
 	r := NewDoH([]DoHEndpoint{{URL: "https://example.com/resolve"}}, dial, pool)
 	for i := 0; i < 2; i++ {
 		ips, err := r(context.Background(), "youtube.com")
@@ -115,13 +114,10 @@ func TestDoHResolvesCachesAndVerifiesCertificates(t *testing.T) {
 	if ips, _ := r(context.Background(), "10.1.2.3"); len(ips) != 1 || ips[0] != "10.1.2.3" {
 		t.Fatalf("IP literal changed: %v", ips)
 	}
-	// Without the test CA the certificate must be rejected.
 	untrusted := NewDoH([]DoHEndpoint{{URL: "https://example.com/resolve"}}, dial, nil)
 	if _, err := untrusted(context.Background(), "youtube.com"); err == nil {
 		t.Fatal("certificate verification was skipped")
 	}
-	// Android Balanced/Fast supply no external exit dialer. This path used
-	// to dereference nil when its first real hostname needed encrypted DNS.
 	withDefaultDialer := NewDoH([]DoHEndpoint{{URL: "https://example.com/resolve", Addr: srv.Listener.Addr().String()}}, nil, pool)
 	if ips, err := withDefaultDialer(context.Background(), "youtube.com"); err != nil || len(ips) != 1 {
 		t.Fatalf("default DoH dialer failed: %v, %v", ips, err)
@@ -185,8 +181,6 @@ func TestDoHDecoySNIIsSentButTheCertificateIsStillVerified(t *testing.T) {
 	if got, _ := seen.Load().(string); got != "decoy.test" {
 		t.Fatalf("the wire carried SNI %q", got)
 	}
-	// A certificate that is not valid for the real service name is refused even
-	// though the decoy name was what the handshake asked for.
 	bad := ep
 	bad.ServerName = "other.example"
 	if _, err := NewDoH([]DoHEndpoint{bad}, dial, pool)(context.Background(), "youtube.com"); err == nil {
@@ -242,8 +236,6 @@ func TestDoHCanUseTheEndpointsOwnTLSDialer(t *testing.T) {
 
 func TestDoHRejectsNonSuccessStatusWithAddressAnswers(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Some malformed resolver responses still include plausible addresses.
-		// NXDOMAIN must never be treated as a successful A-record lookup.
 		_, _ = fmt.Fprint(w, `{"Status":3,"Answer":[{"type":1,"TTL":60,"data":"142.250.1.1"}]}`)
 	}))
 	defer srv.Close()
@@ -257,5 +249,47 @@ func TestDoHRejectsNonSuccessStatusWithAddressAnswers(t *testing.T) {
 	defer cancel()
 	if ips, err := resolve(ctx, "blocked.example"); err == nil || len(ips) != 0 {
 		t.Fatalf("NXDOMAIN answer was accepted as %v: %v", ips, err)
+	}
+}
+
+func TestCachedResolverCancelsAbandonedLookup(t *testing.T) {
+	started := make(chan struct{})
+	stopped := make(chan struct{})
+	var calls atomic.Int32
+	resolve := cachedResolver(func(ctx context.Context, host string) ([]string, time.Duration, error) {
+		if calls.Add(1) == 1 {
+			close(started)
+			<-ctx.Done()
+			close(stopped)
+			return nil, 0, ctx.Err()
+		}
+		return []string{"142.250.1.1"}, time.Minute, nil
+	}, 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		_, err := resolve(ctx, "example.org")
+		result <- err
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("lookup did not start")
+	}
+	cancel()
+	if err := <-result; err != context.Canceled {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("abandoned lookup did not stop")
+	}
+	retry, stop := context.WithTimeout(context.Background(), time.Second)
+	defer stop()
+	ips, err := resolve(retry, "example.org")
+	if err != nil || len(ips) != 1 || ips[0] != "142.250.1.1" || calls.Load() != 2 {
+		t.Fatalf("retry: %v %v calls=%d", ips, err, calls.Load())
 	}
 }
