@@ -147,10 +147,9 @@ func tunConfigForFamily(socksPort, mtu int, family string, nativeProfile, split 
 			"tag":      "ktest-go-socks",
 			"protocol": "socks",
 			"settings": map[string]any{
-				"servers": []any{map[string]any{
-					"address": "127.0.0.1",
-					"port":    socksPort,
-				}},
+				// Pinned Xray 26.12.8 removed the old settings.servers array.
+				"address": "127.0.0.1",
+				"port":    socksPort,
 			},
 		}},
 		"routing": map[string]any{

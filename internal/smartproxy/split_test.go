@@ -3,8 +3,11 @@ package smartproxy
 import (
 	"context"
 	"encoding/binary"
+	"io"
+	"net"
 	"net/netip"
 	"testing"
+	"time"
 )
 
 func TestSplitPolicyDoesNotInferSharedIPOrReuseUnknownFake(t *testing.T) {
@@ -72,5 +75,106 @@ func TestSplitDNSOnlySynthesizesExplicitNames(t *testing.T) {
 	}
 	if _, err := ex(context.Background(), query("other")); err != nil || fallback != 1 {
 		t.Fatal("ordinary DNS did not retain its existing path")
+	}
+}
+
+// Exercise actual SOCKS TCP/UDP dispatch without external Internet or a
+// kernel TUN. A locally assigned non-loopback address is the opted-in CIDR.
+func TestSplitDirectTCPUDPAndUnknownDestinationIsolation(t *testing.T) {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ip net.IP
+	for _, addr := range addrs {
+		candidate, _, err := net.ParseCIDR(addr.String())
+		if err == nil && candidate.To4() != nil && candidate.IsGlobalUnicast() {
+			ip = candidate
+			break
+		}
+	}
+	if ip == nil {
+		t.Skip("no locally assigned non-loopback IPv4 address")
+	}
+	host := ip.String()
+	tcp, err := net.Listen("tcp4", net.JoinHostPort(host, "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tcp.Close()
+	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: ip})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udp.Close()
+	go func() {
+		conn, err := tcp.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(4 * time.Second))
+		buf := make([]byte, 4)
+		if _, err := io.ReadFull(conn, buf); err == nil {
+			_, _ = conn.Write(buf)
+		}
+	}()
+	go func() {
+		buf := make([]byte, 256)
+		_ = udp.SetReadDeadline(time.Now().Add(4 * time.Second))
+		n, peer, err := udp.ReadFromUDP(buf)
+		if err == nil {
+			_, _ = udp.WriteToUDP(buf[:n], peer)
+		}
+	}()
+	policy, err := NewSplitPolicy("direct.example", host+"/32", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, address, _ := packetProxy(t, Config{
+		Split: policy,
+		ExitOnly: func(string) bool { return true },
+		ExchangeDNS: func(_ context.Context, q []byte) ([]byte, error) { return q, nil },
+	})
+	_, tcpPort, _ := net.SplitHostPort(tcp.Addr().String())
+	conn, err := DialVia(context.Background(), address, host, tcpPort, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := conn.Write([]byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, 4)
+	if _, err := io.ReadFull(conn, got); err != nil || string(got) != "ping" {
+		t.Fatal("explicit TCP route did not relay", err)
+	}
+	e := associate(t, address)
+	_, udpPort, _ := net.SplitHostPort(udp.LocalAddr().String())
+	packet, _ := udpPacket(host, udpPort, []byte("direct"))
+	if _, err := e.socket.Write(packet); err != nil {
+		t.Fatal(err)
+	}
+	receiveUDP(t, e, packet)
+	// The same UDP association cannot reuse the direct socket for a different
+	// destination. An unallocated fake address has no permitted egress.
+	unknown := "198.19.0.0"
+	for {
+		_, _, _, reject := policy.target(unknown)
+		if reject {
+			break
+		}
+		t.Fatal("test synthetic destination unexpectedly allocated")
+	}
+	packet, _ = udpPacket(unknown, udpPort, []byte("protected"))
+	_, _ = e.socket.Write(packet)
+	_ = e.socket.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
+	if _, err := e.socket.Read(make([]byte, 256)); err == nil {
+		t.Fatal("unknown destination escaped via existing direct association")
+	}
+	if c, err := DialVia(context.Background(), address, unknown, tcpPort, time.Second); err == nil {
+		_ = c.Close()
+		t.Fatal("unknown synthetic TCP destination accepted")
 	}
 }

@@ -111,6 +111,16 @@ func TestOfficialXrayValidatesGeneratedAndroidProfile(t *testing.T) {
 		name string
 		raw  []byte
 	}{name: "native-profile-tun", raw: nativeTun})
+	for _, family := range []string{"both", "ipv4", "ipv6"} {
+		split, err := TunConfigForSplit(31338, 1280, family)
+		if err != nil {
+			t.Fatal(err)
+		}
+		profiles = append(profiles, struct {
+			name string
+			raw  []byte
+		}{name: "split-" + family, raw: split})
+	}
 	for _, profile := range profiles {
 		path := filepath.Join(dir, profile.name+".json")
 		if err := os.WriteFile(path, profile.raw, 0600); err != nil {
@@ -147,10 +157,8 @@ func TestAndroidTunProfileUsesOnlyLoopbackGoSOCKS(t *testing.T) {
 			Tag      string `json:"tag"`
 			Protocol string `json:"protocol"`
 			Settings struct {
-				Servers []struct {
-					Address string `json:"address"`
-					Port    int    `json:"port"`
-				} `json:"servers"`
+				Address string `json:"address"`
+				Port    int    `json:"port"`
 			} `json:"settings"`
 		} `json:"outbounds"`
 		Routing struct {
@@ -177,9 +185,8 @@ func TestAndroidTunProfileUsesOnlyLoopbackGoSOCKS(t *testing.T) {
 	}
 	out := profile.Outbounds[0]
 	if out.Protocol != "socks" || out.Tag != "ktest-go-socks" ||
-		len(out.Settings.Servers) != 1 ||
-		out.Settings.Servers[0].Address != "127.0.0.1" ||
-		out.Settings.Servers[0].Port != 31234 {
+		out.Settings.Address != "127.0.0.1" ||
+		out.Settings.Port != 31234 {
 		t.Fatalf("TUN traffic is not restricted to the local Go SOCKS policy engine: %s", raw)
 	}
 	if len(profile.Routing.Rules) != 1 ||
@@ -231,5 +238,15 @@ func TestNativeProfileTunKeepsOriginalDestination(t *testing.T) {
 		if len(profile.Inbounds) != 1 || profile.Inbounds[0].Sniffing.Enabled {
 			t.Fatalf("native profile TUN must not replace original destinations: %s", raw)
 		}
+	}
+}
+
+func TestSplitTunPreservesOriginalDestination(t *testing.T) {
+	raw, err := TunConfigForSplit(10808, 1280, "both")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"routeOnly":true`) {
+		t.Fatal("split TUN must not replace a synthetic destination with sniffed SNI")
 	}
 }
