@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -20,10 +21,10 @@ type Resolver func(ctx context.Context, host string) ([]string, error)
 type DialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
 type DoHEndpoint struct {
-	URL         string // e.g. https://dns.google/resolve
-	Accept      string // optional Accept header
-	Addr        string // optional IP:port to dial instead of resolving the URL host
-	ServerName  string // certificate name when Addr is used (default: URL host)
+	URL         string
+	Accept      string
+	Addr        string
+	ServerName  string
 	FrontSNI    string
 	VerifyNames []string
 	DialTLS     func(ctx context.Context) (net.Conn, error)
@@ -110,7 +111,7 @@ func cachedResolver(lookup lookupFunc, budget time.Duration) Resolver {
 				f.ips, f.err = ips, err
 				if inflight[host] == f {
 					delete(inflight, host)
-					if err == nil && work.Err() == nil {
+					if err == nil && work.Err() == nil && ttl > 0 {
 						now := time.Now()
 						if len(cache) >= maxCached {
 							for k, e := range cache {
@@ -125,7 +126,7 @@ func cachedResolver(lookup lookupFunc, budget time.Duration) Resolver {
 								}
 							}
 						}
-						cache[host] = entry{ips: ips, expires: now.Add(max(ttl, 30*time.Second))}
+						cache[host] = entry{ips: ips, expires: now.Add(ttl)}
 					}
 				}
 				close(f.done)
@@ -207,15 +208,19 @@ func NewDoHType(endpoints []DoHEndpoint, dial DialFunc, roots *x509.CertPool, qt
 		ttl := 300
 		for _, a := range ans.Answer {
 			ip := net.ParseIP(a.Data)
-			if a.Type == want && ip != nil && !Bogus(ip) {
+			if a.Type == 5 {
+				ttl = min(ttl, max(0, a.TTL))
+			}
+			if a.Type == want && ip != nil && !Bogus(ip) && (ip.To4() != nil) == (want == 1) {
 				out = append(out, a.Data)
-				if a.TTL > 0 && a.TTL < ttl {
-					ttl = a.TTL
-				}
+				ttl = min(ttl, max(0, a.TTL))
 			}
 		}
 		if len(out) == 0 {
 			return nil, 0, fmt.Errorf("%s: no usable %s record from %s", host, qtype, u.Host)
+		}
+		if age, err := strconv.ParseInt(resp.Header.Get("Age"), 10, 64); err == nil && age > 0 {
+			ttl = int(max(0, int64(ttl)-age))
 		}
 		return out, time.Duration(ttl) * time.Second, nil
 	}
@@ -276,7 +281,7 @@ func NewDoHType(endpoints []DoHEndpoint, dial DialFunc, roots *x509.CertPool, qt
 					return r.ips, r.ttl, nil
 				}
 				last = r.err
-				launch(1) // an immediate failure never waits for the next hedge
+				launch(1)
 			case <-ctx.Done():
 				return nil, 0, ctx.Err()
 			}
