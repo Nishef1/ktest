@@ -112,6 +112,32 @@ func TestSplitDNSOnlySynthesizesExplicitNames(t *testing.T) {
 	if fallback != 3 {
 		t.Fatalf("unexpected fallback count: %d", fallback)
 	}
+	splitIdentities.Lock()
+	previous := splitIdentities.used
+	splitIdentities.used = make(map[netip.Addr]bool, 32768)
+	for i := 0; i < 32768; i++ {
+		splitIdentities.used[netip.AddrFrom4([4]byte{198, 19, byte(i >> 8), byte(i)})] = true
+	}
+	splitIdentities.Unlock()
+	defer func() {
+		splitIdentities.Lock()
+		splitIdentities.used = previous
+		splitIdentities.Unlock()
+	}()
+	full, err := NewSplitPolicy("*.capacity-test.invalid", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := append(make([]byte, 12), 1, 'a', 13)
+	q[5] = 1
+	q = append(q, "capacity-test"...)
+	q = append(q, 7)
+	q = append(q, "invalid"...)
+	q = append(q, 0, 0, 1, 0, 1)
+	response, err := full.exchange(nil)(context.Background(), q)
+	if err != nil || len(response) != len(q) || response[3]&15 != 2 || binary.BigEndian.Uint16(response[6:8]) != 0 {
+		t.Fatalf("exhausted FakeIP did not return SERVFAIL: %x %v", response, err)
+	}
 }
 
 func TestSplitDirectTCPUDPAndUnknownDestinationIsolation(t *testing.T) {

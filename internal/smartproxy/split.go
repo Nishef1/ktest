@@ -162,20 +162,24 @@ func (p *SplitPolicy) fake(name string, v6 bool) (netip.Addr, error) {
 	if len(splitIdentities.used) >= 32768 {
 		return netip.Addr{}, errors.New("process split DNS identity capacity exhausted")
 	}
-	for i := 0; i < 64; i++ {
-		var bytes [16]byte
-		if _, err := rand.Read(bytes[:]); err != nil {
-			return netip.Addr{}, err
-		}
+	var bytes [16]byte
+	if _, err := rand.Read(bytes[:]); err != nil {
+		return netip.Addr{}, err
+	}
+	copy(bytes[:8], []byte{0x20, 1, 0, 2, 0, 0, 0xff, 0xff})
+	start := binary.BigEndian.Uint16(bytes[14:])
+	stride := binary.BigEndian.Uint16(bytes[12:14]) | 1
+	for i := 0; i < 65536; i++ {
+		offset := start + uint16(i)*stride
 		var ip netip.Addr
 		if v6 {
-			copy(bytes[:8], []byte{0x20, 1, 0, 2, 0, 0, 0xff, 0xff})
+			binary.BigEndian.PutUint16(bytes[14:], offset)
 			ip = netip.AddrFrom16(bytes)
 		} else {
-			if bytes[0] == 0 && bytes[1] == 0 || bytes[0] == 255 && bytes[1] == 255 {
+			if offset == 0 || offset == 65535 {
 				continue
 			}
-			ip = netip.AddrFrom4([4]byte{198, 19, bytes[0], bytes[1]})
+			ip = netip.AddrFrom4([4]byte{198, 19, byte(offset >> 8), byte(offset)})
 		}
 		if !splitIdentities.used[ip] {
 			splitIdentities.used[ip], splitIdentities.byName[key] = true, ip
@@ -222,7 +226,10 @@ func (p *SplitPolicy) exchange(next func(context.Context, []byte) ([]byte, error
 		}
 		ip, err := p.fake(name, typ == 28)
 		if err != nil {
-			return nil, err
+			response := append([]byte(nil), query[:end]...)
+			response[2], response[3] = 0x80|query[2]&1, 0x82
+			clear(response[6:12])
+			return response, nil
 		}
 		addr := ip.AsSlice()
 		response := make([]byte, end, end+12+len(addr))
