@@ -50,11 +50,11 @@ func inGoogleFamily(host string) bool {
 }
 
 type TrustedOptions struct {
-	System func(ctx context.Context, network, host string) ([]net.IP, error)
-	DoH Resolver
+	System        func(ctx context.Context, network, host string) ([]net.IP, error)
+	DoH           Resolver
 	DoHGeneration func() uint64
-	IPv6 bool
-	Logf func(format string, args ...any)
+	IPv6          bool
+	Logf          func(format string, args ...any)
 }
 
 func NewTrusted(o TrustedOptions) Resolver {
