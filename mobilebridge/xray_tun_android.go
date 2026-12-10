@@ -3,6 +3,7 @@
 package mobilebridge
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -28,6 +29,7 @@ type boundedProcessLog struct {
 	mu    sync.Mutex
 	data  []byte
 	limit int
+	ready chan struct{}
 }
 
 func (b *boundedProcessLog) Write(p []byte) (int, error) {
@@ -39,13 +41,22 @@ func (b *boundedProcessLog) Write(p []byte) (int, error) {
 	}
 	if len(p) >= b.limit {
 		b.data = append(b.data[:0], p[len(p)-b.limit:]...)
-		return n, nil
+	} else {
+		if overflow := len(b.data) + len(p) - b.limit; overflow > 0 {
+			copy(b.data, b.data[overflow:])
+			b.data = b.data[:len(b.data)-overflow]
+		}
+		b.data = append(b.data, p...)
 	}
-	if overflow := len(b.data) + len(p) - b.limit; overflow > 0 {
-		copy(b.data, b.data[overflow:])
-		b.data = b.data[:len(b.data)-overflow]
+	if b.ready != nil {
+		for line := range bytes.SplitSeq(b.data, []byte("\n")) {
+			if bytes.Contains(line, []byte("[Warning] core: Xray ")) && bytes.HasSuffix(bytes.TrimRight(line, "\r"), []byte(" started")) {
+				close(b.ready)
+				b.ready = nil
+				break
+			}
+		}
 	}
-	b.data = append(b.data, p...)
 	return n, nil
 }
 
@@ -225,8 +236,9 @@ func (a *xrayTunPacketAdapter) Start(fd int, socksAddress string) bool {
 	cmd := coreprocess.Command(ctx, binary, "run", "-c", configPath)
 	cmd.Env = withEnvValue(withEnvValue(os.Environ(), "xray.tun.fd", "3"), "XRAY_TUN_FD", "3")
 	cmd.ExtraFiles = []*os.File{tunFile}
-	startupLog := &boundedProcessLog{limit: 4096}
-	cmd.Stdout, cmd.Stderr = io.Discard, startupLog
+	ready := make(chan struct{})
+	startupLog := &boundedProcessLog{limit: 4096, ready: ready}
+	cmd.Stdout, cmd.Stderr = startupLog, startupLog
 	done := make(chan struct{})
 
 	a.mu.Lock()
@@ -249,12 +261,14 @@ func (a *xrayTunPacketAdapter) Start(fd int, socksAddress string) bool {
 		close(done)
 	}()
 
-	// Xray has no listener to wait on for a TUN inbound. Reject fast config/fd
-	// failures, then monitor process liveness and automatically fall back to HEV.
+	timer := time.NewTimer(1200 * time.Millisecond)
+	defer timer.Stop()
 	select {
 	case <-done:
 		return false
-	case <-time.After(1200 * time.Millisecond):
+	case <-ready:
+		return a.IsRunning()
+	case <-timer.C:
 		return a.IsRunning()
 	}
 }
