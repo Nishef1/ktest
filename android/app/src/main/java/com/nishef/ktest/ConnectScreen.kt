@@ -112,12 +112,13 @@ internal fun ConnectScreen(
         val verifiedExit = remember(exitReport) { runCatching { JSONObject(exitReport) }.getOrNull() }
         val exitConfirmed = state == LinkState.Active && !verifiedExit?.optString("ip").isNullOrBlank()
         Hero(activeMode, state, status, upstream, coverage, vpnActive, exitConfirmed, connectBlocked, routePlan.manualBusy, servicePhase, connectedAt, onPower)
-        PublicIpPanel(state == LinkState.Active, destinationFamily, !locked || state == LinkState.Active,
-            verifiedExit, exitBusy, exitError)
         AnimatedVisibility(error != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             Banner(error.orEmpty(), Tone.Danger, onDismissError)
         }
         if (scanBusy) Note("A CDN scan is running. Stop it in Tools before connecting or testing routes.", Tone.Warn)
+        if (state != LinkState.Active) ModeCard(activeMode, !locked, onMode)
+        PublicIpPanel(state == LinkState.Active, destinationFamily, !locked || state == LinkState.Active,
+            verifiedExit, exitBusy, exitError)
         if (state == LinkState.Active) {
             if (coverage != "proxy" && vpnActive) {
                 Panel {
@@ -137,7 +138,22 @@ internal fun ConnectScreen(
             EndpointsPanel(status, routeReport, checkingRoute, onCheckRoute, onCopy,
                 nativePacketRoute = vpnActive && vpnReport.optString("packet_route") == "Native Serverless SOCKS")
         }
-        // Connection details are below the core controls.
+        var connectionOptionsOpen by rememberSaveable { mutableStateOf(false) }
+        Panel(onClick = { connectionOptionsOpen = !connectionOptionsOpen }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(KIcons.Route, K.cyan)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Connection options", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text((if (coverage == "proxy") "Proxy" else "VPN") + " · " +
+                        when (destinationFamily) { "ipv4" -> "IPv4 only"; "ipv6" -> "IPv6 only"; else -> "IPv4 + IPv6" } +
+                        if (locked) " · Locked" else "", color = K.muted, fontSize = 12.sp)
+                }
+                Icon(KIcons.ExpandMore, null, tint = K.muted,
+                    modifier = Modifier.rotate(if (connectionOptionsOpen) 180f else 0f))
+            }
+        }
+        if (connectionOptionsOpen) {
         CoverageCard(coverage, onCoverage, !locked)
         Panel {
             SectionLabel("Destination IP family")
@@ -147,11 +163,11 @@ internal fun ConnectScreen(
                 color = K.muted, fontSize = 12.sp, lineHeight = 17.sp)
             if (locked) Text("Disconnect to change the destination family.", color = K.faint, fontSize = 11.sp)
         }
+        }
         if (activeMode.id == "serverless") {
             Note("Serverless uses the ISP's public IP. VPN coverage routes device apps through the local Xray core; it does not create a foreign exit.", Tone.Warn)
             if (destinationFamily != "both") Note("Single-family mode disables FakeDNS and CDN destination rewrites to enforce numeric destinations. Both preserves the native profile.", Tone.Warn)
         }
-        ModeCard(activeMode, !locked, onMode)
         if (activeMode.id in nativeModes) {
             NativeMethodPanel(activeMode.id, nativeMethod, onNativeMethod, !locked, state)
         }
@@ -425,7 +441,17 @@ private fun PowerOrb(state: LinkState, exitConfirmed: Boolean, connectBlocked: B
             drawCircle(if (active) (if (exitConfirmed) K.mint else K.amber).copy(alpha = .35f) else K.strokeStrong,
                 r * .6f, style = Stroke(1.dp.toPx()))
         }
-        Icon(KIcons.Power, null, tint = iconColor, modifier = Modifier.size(64.dp))
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(KIcons.Power, null, tint = iconColor, modifier = Modifier.size(if (screenHeight < 600) 38.dp else 46.dp))
+            Text(when (state) {
+                LinkState.Active -> "Disconnect"
+                LinkState.Connecting -> "Cancel"
+                LinkState.Disconnecting -> "Stopping"
+                LinkState.Unavailable -> "Unavailable"
+                LinkState.Idle -> if (connectBlocked) "Wait" else "Connect"
+            }, color = iconColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
@@ -441,7 +467,6 @@ private fun CoverageCard(coverage: String, onCoverage: (String) -> Unit, enabled
                 Text(when (coverage) { "vpn" -> "VPN · selected apps"; "both" -> "VPN + proxy"; else -> "Proxy apps only" },
                     color = K.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             }
-            if (vpn) Tag("Beta", K.cyan)
         }
         Segmented(listOf("vpn" to "VPN", "proxy" to "Proxy"), normalizeCoverage(coverage), onCoverage, enabled = enabled)
         Text(
@@ -596,8 +621,8 @@ private fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRefr
             IpRow("Before $shortName", direct, K.muted,
                 placeholder = if (busyDirect) "Checking…" else if (before != null || !directError.isNullOrBlank())
                     "Unavailable" else "Not checked")
-            IpRow("Exit $shortName", exit, if (exit != null) K.mint else K.amber,
-                placeholder = if (connected) "Unavailable / not verified" else "Not connected")
+            if (connected) IpRow("Exit $shortName", exit, if (exit != null) K.mint else K.amber,
+                placeholder = if (exitBusy) "Checking…" else "Not verified")
             val failure = if (connected) checkedExit?.optString("${key}_error")
                 else before?.optString("${key}_error")
             if (!failure.isNullOrBlank()) {
@@ -605,7 +630,8 @@ private fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRefr
                     color = K.amber, fontSize = 11.sp, lineHeight = 15.sp)
             }
         }
-        Text("IP is checked once on app launch. Tap refresh for a new check. IPv4 and IPv6 are independent.",
+        Text(if (connected) "Exit is checked separately for IPv4 and IPv6."
+            else "Public IP before connection. Tap the check icon to refresh.",
             color = K.muted, fontSize = 11.sp, lineHeight = 15.sp)
         if (!error.isNullOrBlank()) {
             Text(error.take(150), color = K.amber, fontSize = 11.sp, lineHeight = 15.sp)
@@ -657,7 +683,8 @@ private fun ModeCard(active: ConnectionMode, enabled: Boolean, onMode: (String) 
             else Icon(KIcons.Lock, "Locked while connected", tint = K.faint, modifier = Modifier.size(18.dp))
         }
     }
-    if (open) ModalBottomSheet(
+    LaunchedEffect(enabled) { if (!enabled) open = false }
+    if (open && enabled) ModalBottomSheet(
         onDismissRequest = { open = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = K.surface, scrimColor = Color.Black.copy(alpha = .6f)
@@ -677,7 +704,7 @@ private fun ModeCard(active: ConnectionMode, enabled: Boolean, onMode: (String) 
                     Modifier.fillMaxWidth().clip(shape)
                         .background(if (selected) K.mint.copy(alpha = .08f) else K.bg)
                         .border(1.dp, if (selected) K.mint.copy(alpha = .45f) else K.stroke, shape)
-                        .clickable(enabled = mode.available, role = Role.RadioButton) { onMode(mode.id); open = false }
+                        .clickable(enabled = enabled && mode.available, role = Role.RadioButton) { onMode(mode.id); open = false }
                         .semantics { this.selected = selected }
                         .padding(14.dp),
                     verticalAlignment = Alignment.Top
@@ -868,10 +895,11 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
             Text("Psiphon is asked to leave from this country. If it has no server there, the connection fails instead of using another country.",
                 color = K.muted, fontSize = 12.sp, lineHeight = 16.sp)
         }
-        var coreLog by remember { mutableStateOf("") }
-        // NativeLog retains the last core's redacted warnings. When no
-        // connection is running, one read preserves those diagnostics
-        // without repeatedly crossing JNI for an unchanged log.
+        var coreLog by remember(mode) { mutableStateOf("") }
+        var logsOpen by rememberSaveable(mode) { mutableStateOf(false) }
+        SecondaryButton(if (logsOpen) "Hide core diagnostics" else "Show core diagnostics",
+            { logsOpen = !logsOpen }, Modifier.fillMaxWidth())
+        if (logsOpen) {
         key(mode, state) {
             WhileVisible {
                 do {
@@ -883,14 +911,16 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
                 } while (true)
             }
         }
-        if (coreLog.isNotBlank()) {
+        if (coreLog.isBlank()) {
+            Note("No core stages or warnings reported yet.")
+        } else {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(K.bg).padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Core stages and warnings", color = K.muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 Text(coreLog, color = K.faint, fontSize = 11.sp, lineHeight = 15.sp, fontFamily = K.mono)
             }
         }
-        // Detailed route diagnostics belong in Tools.
+        }
     }
 }
 
