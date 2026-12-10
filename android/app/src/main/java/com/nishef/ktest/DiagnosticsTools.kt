@@ -45,7 +45,7 @@ import kotlin.math.roundToInt
 
 /** Tool inputs and results outlive tab switches; network calls run on the app scope. */
 internal class ToolsState {
-    var expanded by mutableStateOf<String?>("diagnose")
+    var expanded by mutableStateOf<String?>(null)
 
     var diagTarget by mutableStateOf("https://example.com")
     var diagNetwork by mutableStateOf("tcp")
@@ -117,22 +117,29 @@ private fun CoroutineScope.runTool(
 internal fun ToolsScreen(s: ToolsState, scope: CoroutineScope, onCopy: (String) -> Unit,
                          offlineAllowed: Boolean, scanAllowed: Boolean, canStart: () -> Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ScreenTitle("Tools", "On-device diagnostics for your current network.")
-        Spacer(Modifier.height(4.dp))
+        ScreenTitle("Tools", "Test your network and find working routes.")
         if (!offlineAllowed) Note("Finish the current operation or disconnect before starting another network diagnostic.", Tone.Warn)
-        ToolCard(s, "diagnose", KIcons.Globe, "Network diagnosis", "DNS, TCP and TLS checked separately") {
+        SectionLabel("Network tests")
+        ToolCard(s, "diagnose", KIcons.Globe, "Network diagnosis", "DNS, TCP and TLS checked separately",
+            busy = s.diagBusy, hasResult = s.diagReport != null, failed = s.diagError != null) {
             DiagnoseTool(s, scope, offlineAllowed, canStart)
         }
-        ToolCard(s, "dns", KIcons.Globe, "DNS resolver test", "Compare DNS servers and verify HTTPS") {
+        ToolCard(s, "dns", KIcons.Globe, "DNS resolver test", "Compare DNS servers and verify HTTPS",
+            busy = s.dnsBusy, hasResult = s.dnsReport != null, failed = s.dnsError != null) {
             DNSResolverTool(s, scope, offlineAllowed, canStart)
         }
-        ToolCard(s, "cdn", KIcons.Search, "CDN scan", "Find responsive provider edges") {
+        SectionLabel("Route discovery")
+        ToolCard(s, "cdn", KIcons.Search, "CDN scan", "Find responsive provider edges",
+            busy = s.cdnStarting || s.rangesBusy || s.cdnStatus.optString("state") == "running",
+            failed = s.cdnError != null || s.cdnStatusError != null) {
             CDNScanTool(s, scope, onCopy, scanAllowed, canStart)
         }
-        ToolCard(s, "front", KIcons.Route, "Fronting test", "Target presets or controlled-origin comparison") {
+        ToolCard(s, "front", KIcons.Route, "Fronting test", "Compare fronting routes",
+            busy = s.frontBusy, hasResult = s.frontReport != null, failed = s.frontError != null) {
             FrontingTool(s, scope, offlineAllowed, canStart)
         }
-        ToolCard(s, "ech", KIcons.Lock, "ECH bootstrap", "Fetch a fresh Cloudflare ECH configuration") {
+        ToolCard(s, "ech", KIcons.Lock, "ECH bootstrap", "Fetch a fresh Cloudflare ECH configuration",
+            busy = s.echBusy, hasResult = s.echReport != null, failed = s.echError != null) {
             EchTool(s, scope, offlineAllowed, canStart)
         }
         Spacer(Modifier.height(4.dp))
@@ -143,6 +150,7 @@ internal fun ToolsScreen(s: ToolsState, scope: CoroutineScope, onCopy: (String) 
 @Composable
 private fun ToolCard(
     s: ToolsState, id: String, icon: ImageVector, title: String, summary: String,
+    busy: Boolean = false, hasResult: Boolean = false, failed: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val open = s.expanded == id
@@ -160,6 +168,15 @@ private fun ToolCard(
             Column(Modifier.weight(1f)) {
                 Text(title, color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text(summary, color = K.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                when {
+                    busy -> Text("Running", color = K.cyan, fontSize = 12.sp)
+                    failed -> Text("Check error", color = K.amber, fontSize = 12.sp)
+                    hasResult -> Text("Result available", color = K.muted, fontSize = 12.sp)
+                }
+            }
+            if (busy) {
+                CircularProgressIndicator(Modifier.size(18.dp), color = K.cyan, strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
             }
             Icon(KIcons.ExpandMore, null, tint = K.muted, modifier = Modifier.rotate(arrow))
         }
