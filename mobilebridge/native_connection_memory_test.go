@@ -67,8 +67,18 @@ func TestMeasuredNativeWinnerSurvivesOrdinarySuccessAndMatchesQuickScan(t *testi
 		t.Fatal(err)
 	}
 	got := preferMeasuredNative([]aether.Profile{other, quick, measured}, dir, "network")
+	if got[0].ID() != other.ID() {
+		t.Fatalf("old measurement overrode newer connection evidence: %+v", got)
+	}
+	if _, ok := freshNativeHint(dir, "network|measured-v1"); !ok {
+		t.Fatal("ordinary success erased measured evidence")
+	}
+	if err := saveNativeTLSHistory(dir, "network|measured-v1", measuredNativeProfile(measured)); err != nil {
+		t.Fatal(err)
+	}
+	got = preferMeasuredNative([]aether.Profile{other, quick, measured}, dir, "network")
 	if got[0].ID() != quick.ID() {
-		t.Fatalf("measured winner lost to ordinary success: %+v", got)
+		t.Fatalf("new measured winner did not match quick profile: %+v", got)
 	}
 	got = preferMeasuredNative([]aether.Profile{other, quick}, dir, "other-network")
 	if got[0].ID() != other.ID() {
