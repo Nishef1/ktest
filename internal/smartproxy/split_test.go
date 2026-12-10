@@ -132,8 +132,8 @@ func TestSplitDirectTCPUDPAndUnknownDestinationIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, address, _ := packetProxy(t, Config{
-		Split: policy,
-		ExitOnly: func(string) bool { return true },
+		Split:       policy,
+		ExitOnly:    func(string) bool { return true },
 		ExchangeDNS: func(_ context.Context, q []byte) ([]byte, error) { return q, nil },
 	})
 	_, tcpPort, _ := net.SplitHostPort(tcp.Addr().String())
@@ -160,11 +160,7 @@ func TestSplitDirectTCPUDPAndUnknownDestinationIsolation(t *testing.T) {
 	// The same UDP association cannot reuse the direct socket for a different
 	// destination. An unallocated fake address has no permitted egress.
 	unknown := "198.19.0.0"
-	for {
-		_, _, _, reject := policy.target(unknown)
-		if reject {
-			break
-		}
+	if _, _, _, reject := policy.target(unknown); !reject {
 		t.Fatal("test synthetic destination unexpectedly allocated")
 	}
 	packet, _ = udpPacket(unknown, udpPort, []byte("protected"))
