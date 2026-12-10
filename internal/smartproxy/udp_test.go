@@ -189,9 +189,37 @@ func TestUDPAssociationClosesWithTCPControl(t *testing.T) {
 	if _, err := e.socket.Write(packet); err == nil {
 		t.Fatal("UDP relay socket remained open after control closed")
 	}
+	e.receiveDone = make(chan struct{})
+	closed := make(chan struct{})
+	go func() {
+		e.close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+		close(e.receiveDone)
+		t.Fatal("UDP exit close did not wait for its receiver")
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(e.receiveDone)
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("UDP exit close did not finish after its receiver")
+	}
 }
 
 func TestUDPRejectsFragmentedAndMalformedDatagrams(t *testing.T) {
+	for _, host := range []string{"127.0.0.1", "2001:db8::1", "example.com"} {
+		packet, err := udpPacket(host, "443", []byte("hello"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, port, payload, err := parseUDPPacket(packet)
+		if err != nil || got != host || port != "443" || string(payload) != "hello" {
+			t.Fatalf("UDP round trip changed: %s %s %q %v", got, port, payload, err)
+		}
+	}
 	valid, _ := udpPacket("example.com", "443", []byte("hello"))
 	for n := 0; n < len(valid)-5; n++ {
 		if _, _, _, err := parseUDPPacket(valid[:n]); err == nil {

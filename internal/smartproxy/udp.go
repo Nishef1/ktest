@@ -214,9 +214,11 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 			p.emit(ctx, Event{UDP: true, Host: destination, Port: dstPort, Site: siteKey(destination), OK: true, Path: exit.route.Name})
 			current, target := exit, client
 			exit.sent = coreSentFor(exit.control)
+			exit.receiveDone = make(chan struct{})
 			jobs.Add(1)
 			go func() {
 				defer jobs.Done()
+				defer close(current.receiveDone)
 				defer current.control.Close()
 				defer current.socket.Close()
 				received := coreActivityFor(current.control)
@@ -251,12 +253,13 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 }
 
 type udpExit struct {
-	control net.Conn
-	socket  *net.UDPConn
-	route   *upstreamState
-	stop    func() bool
-	done    chan struct{}
-	sent    *atomic.Int64
+	control     net.Conn
+	socket      *net.UDPConn
+	route       *upstreamState
+	stop        func() bool
+	done        chan struct{}
+	receiveDone chan struct{}
+	sent        *atomic.Int64
 }
 
 func (e *udpExit) close() {
@@ -265,6 +268,9 @@ func (e *udpExit) close() {
 	_ = e.control.Close()
 	if e.done != nil {
 		<-e.done
+	}
+	if e.receiveDone != nil {
+		<-e.receiveDone
 	}
 }
 
@@ -482,18 +488,24 @@ func udpPacket(host, port string, payload []byte) ([]byte, error) {
 	if err != nil || number < 1 || number > 65535 {
 		return nil, fmt.Errorf("invalid UDP port %q", port)
 	}
-	out := []byte{0, 0, 0}
+	var out []byte
 	if ip := net.ParseIP(host); ip != nil {
 		if v4 := ip.To4(); v4 != nil {
-			out = append(append(out, 1), v4...)
+			out = make([]byte, 4, 10+len(payload))
+			out[3] = 1
+			out = append(out, v4...)
 		} else {
-			out = append(append(out, 4), ip.To16()...)
+			out = make([]byte, 4, 22+len(payload))
+			out[3] = 4
+			out = append(out, ip.To16()...)
 		}
 	} else {
 		if len(host) == 0 || len(host) > 255 {
 			return nil, errors.New("invalid UDP hostname")
 		}
-		out = append(append(out, 3, byte(len(host))), host...)
+		out = make([]byte, 5, 7+len(host)+len(payload))
+		out[3], out[4] = 3, byte(len(host))
+		out = append(out, host...)
 	}
 	out = binary.BigEndian.AppendUint16(out, uint16(number))
 	return append(out, payload...), nil
