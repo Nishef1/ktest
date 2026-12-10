@@ -5,13 +5,39 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    groups:
+      go-x:
+        patterns:
+          - "golang.org/x/*"
+      go-x-security:
+        applies-to: security-updates
+        patterns:
+          - "golang.org/x/*"
   - package-ecosystem: gradle
     directory: /android
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    groups:
+      androidx-compose:
+        patterns:
+          - "androidx.compose:*"
+          - "androidx.compose.*:*"
+      android-kotlin:
+        patterns:
+          - "org.jetbrains.kotlin*"
+        update-types:
+          - minor
+          - patch
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    groups:
+      actions-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
