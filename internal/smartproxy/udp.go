@@ -13,9 +13,6 @@ import (
 	"time"
 )
 
-// RFC 1928 UDP associations live exactly as long as their TCP control socket.
-// DNS uses ExchangeDNS; other datagrams require a verified foreign SOCKS exit.
-// In particular, UDP never falls back to an ISP socket when an exit fails.
 func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port string) {
 	peer, ok := control.RemoteAddr().(*net.TCPAddr)
 	local, localOK := control.LocalAddr().(*net.TCPAddr)
@@ -39,10 +36,12 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 	ctx, cancel := context.WithCancel(parent)
 	stop := context.AfterFunc(ctx, func() { _ = socket.Close(); _ = control.Close() })
 	var exit *udpExit
-	directSockets := map[string]net.Conn{}
+	type directSocket struct {
+		conn net.Conn
+		done chan struct{}
+	}
+	directSockets := map[string]directSocket{}
 	var jobs sync.WaitGroup
-	// Close both directions before joining workers, even if cancellation's
-	// AfterFunc has not been scheduled yet.
 	defer func() {
 		cancel()
 		stop()
@@ -51,8 +50,8 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 		if exit != nil {
 			exit.close()
 		}
-		for _, conn := range directSockets {
-			_ = conn.Close()
+		for _, entry := range directSockets {
+			_ = entry.conn.Close()
 		}
 		jobs.Wait()
 	}()
@@ -64,7 +63,6 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 	}()
 	clientPort, _ := strconv.Atoi(port)
 	var client *net.UDPAddr
-	// DNS is concurrent, but its outstanding work and lifetime are bounded.
 	slots := make(chan struct{}, 8)
 	buffer := make([]byte, 65535)
 	for {
@@ -118,19 +116,36 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 			}
 			if direct {
 				key := net.JoinHostPort(destination, dstPort)
-				conn := directSockets[key]
-				if conn == nil {
+				entry := directSockets[key]
+				select {
+				case <-entry.done:
+					delete(directSockets, key)
+					entry = directSocket{}
+				default:
+				}
+				if entry.conn == nil {
 					if len(directSockets) >= 32 {
-						continue
+						for k, old := range directSockets {
+							select {
+							case <-old.done:
+								delete(directSockets, k)
+							default:
+							}
+						}
+						if len(directSockets) >= 32 {
+							continue
+						}
 					}
-					conn, err = p.splitDial(ctx, "udp", name, dstPort, family)
+					conn, err := p.splitDial(ctx, "udp", name, dstPort, family)
 					if err != nil {
 						continue
 					}
-					directSockets[key] = conn
+					entry = directSocket{conn: conn, done: make(chan struct{})}
+					directSockets[key] = entry
 					jobs.Add(1)
-					go func(conn net.Conn, host, port string, target *net.UDPAddr) {
+					go func(conn net.Conn, done chan struct{}, host, port string, target *net.UDPAddr) {
 						defer jobs.Done()
+						defer close(done)
 						defer conn.Close()
 						buf := make([]byte, 65535)
 						for {
@@ -143,17 +158,15 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 								_, _ = socket.WriteToUDP(packet, target)
 							}
 						}
-					}(conn, destination, dstPort, source)
+					}(conn, entry.done, destination, dstPort, source)
 				}
-				if _, err := conn.Write(payload); err != nil {
-					_ = conn.Close()
+				if _, err := entry.conn.Write(payload); err != nil {
+					_ = entry.conn.Close()
 					delete(directSockets, key)
 				}
-				continue // never substitute an exit or another direct destination
+				continue
 			}
 		}
-		// Keep the original domain for exit authorization. For a selected
-		// family, the relay receives only a trusted numeric destination.
 		var outgoing []byte
 		if p.singleFamily() {
 			if !p.familyAllows(destination) {
@@ -170,8 +183,6 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 		} else {
 			outgoing = buffer[:n]
 		}
-		// A dead upstream control socket ends its UDP association. Reopen
-		// for new application datagrams, never replay an attempted write.
 		if exit != nil {
 			select {
 			case <-exit.done:
@@ -192,7 +203,6 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 				}
 				continue
 			}
-			// One association event, never one event per user packet.
 			p.emit(ctx, Event{UDP: true, Host: destination, Port: dstPort, Site: siteKey(destination), OK: true, Path: exit.route.Name})
 			current, target := exit, client
 			exit.sent = coreSentFor(exit.control)
@@ -221,9 +231,6 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 		if !p.udpExitAllowed(exit.route, destination) || p.verifyUDPRoute(ctx, exit.route) != nil {
 			continue
 		}
-		// Preserve the SOCKS header, including numeric IPv6 destinations.
-		// Record demand before the write: a broken local relay is also
-		// an unanswered request, and a fast reply may arrive immediately.
 		if sent := exit.sent; sent != nil {
 			sent.Store(time.Now().UnixNano())
 		}
@@ -252,15 +259,10 @@ func (e *udpExit) close() {
 	}
 }
 
-// udpCarrierAllowed: Aether requires every managed destination to use a
-// working WARP carrier; its observed IP may geolocate to Iran. Balanced/Fast
-// instead need a verified foreign SOCKS5 UDP relay. Strict exit-only modes keep
-// their verified-foreign requirement. No mode falls back to direct UDP.
 func (p *Proxy) udpCarrierAllowed(host string) bool {
 	if !p.exitRequired(host) || p.exitOnly(host) {
 		return false
 	}
-	// Without exit-only names every destination is ordinary.
 	if p.cfg.ExitOnly == nil || net.ParseIP(host) == nil {
 		return true
 	}
@@ -273,8 +275,6 @@ func (p *Proxy) udpCarrierAllowed(host string) bool {
 	return len(names) > 0
 }
 
-// udpRouteEligible: a foreign exit within the session's protected pin, or
-// (for non-protected destinations only) a working exit carrier.
 func (p *Proxy) udpRouteEligibleLocked(u *upstreamState, host string, carrier bool) bool {
 	if !u.Exit || (u.Match != nil && !u.Match(host)) {
 		return false
@@ -297,8 +297,6 @@ func (p *Proxy) udpExitAllowed(u *upstreamState, host string) bool {
 	} else if p.cfg.LocalOnly || p.cfg.RejectExits || !p.udpRouteEligibleLocked(u, host, carrier) {
 		return false
 	}
-	// An association opened for an ordinary destination must not evade the
-	// frozen protected route when its next datagram targets a protected name.
 	if protected && p.cfg.Frozen != nil && p.cfg.Frozen.Protected != u.Name {
 		return false
 	}
@@ -310,9 +308,6 @@ func (p *Proxy) udpExitAllowed(u *upstreamState, host string) bool {
 	return false
 }
 
-// UDP routing is distinct from a frozen TCP/HTTPS method. Balanced may
-// select a local method for TCP while sending QUIC only through an already
-// verified foreign SOCKS5 UDP associate. Never create a direct UDP fallback.
 func (p *Proxy) udpCandidates(host string) []*upstreamState {
 	protected := p.exitOnly(host)
 	carrier := p.udpCarrierAllowed(host)
@@ -339,7 +334,6 @@ func (p *Proxy) udpCandidates(host string) []*upstreamState {
 			carriers = append(carriers, u)
 		}
 	}
-	// Foreign exits first, so one association also serves protected names.
 	return append(out, carriers...)
 }
 
@@ -377,11 +371,9 @@ func (p *Proxy) openUDPExit(ctx context.Context, host, port string) (*udpExit, e
 	return nil, errors.New("UDP requires a verified SOCKS5 exit with UDP ASSOCIATE (foreign unless the destination is known to be ordinary); direct fallback is disabled")
 }
 
-// verifyUDPRoute mirrors TCP: a foreign exit keeps its trust lease, a
-// carrier is only rechecked as a working carrier.
 func (p *Proxy) verifyUDPRoute(ctx context.Context, u *upstreamState) error {
 	if p.cfg.NativeLocalProfile && nativeLocalUpstream(u.Upstream) {
-		return nil // the pinned Xray profile, not a foreign exit, owns UDP policy
+		return nil
 	}
 	if u.AIEligible {
 		return p.verifyExit(ctx, u)
@@ -438,8 +430,6 @@ func dialUDPExit(ctx context.Context, route *upstreamState, timeout time.Duratio
 	if ip.IsUnspecified() {
 		ip = peer
 	}
-	// KTest's transport cores are local. Refuse a relay redirect to a public
-	// UDP socket, which would send unencrypted datagrams outside that core.
 	if !ip.IsLoopback() || !peer.IsLoopback() {
 		return nil, errors.New("SOCKS UDP relay must remain on loopback")
 	}
