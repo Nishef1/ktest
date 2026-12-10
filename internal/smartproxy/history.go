@@ -23,14 +23,10 @@ type savedDestination struct {
 	Winner  string                `json:"winner"`
 	Updated time.Time             `json:"updated"`
 	Routes  map[string]savedScore `json:"routes"`
-	// Kind is the filtering the destination showed; Credited the family it
-	// already contributed to the network priors.
 	Kind     string `json:"kind,omitempty"`
 	Credited string `json:"credited,omitempty"`
 }
 
-// savedPrior is the network-level lesson for one failure kind. The history
-// file is already keyed by network (and mode), so these are per network.
 type savedPrior struct {
 	Sites   int            `json:"sites"`
 	Wins    map[string]int `json:"wins,omitempty"`
@@ -105,10 +101,6 @@ func (p *Proxy) loadHistory() {
 	}
 }
 
-// HistorySummary reads a saved route history without starting a proxy and
-// describes what it learned about this network's filtering (see
-// Proxy.FilteringSummary). It is empty when the file is missing, invalid or
-// belongs to another network.
 func HistorySummary(file, key string) string {
 	h, err := readHistory(file)
 	if err != nil || h.Key != key {
@@ -117,8 +109,6 @@ func HistorySummary(file, key string) string {
 	return summarizePriors(loadPriors(h.Priors))
 }
 
-// SaveHistory snapshots ranking hints only. It never persists sockets, exit
-// eligibility, session identity pins, credentials or request payloads.
 func (p *Proxy) SaveHistory() error {
 	if p.cfg.HistoryFile == "" || p.cfg.HistoryKey == "" {
 		return nil
@@ -196,34 +186,56 @@ func (p *Proxy) SaveHistory() error {
 	return os.Rename(f.Name(), p.cfg.HistoryFile)
 }
 
-// MaintainHistory is owned by the connection session, including its final
-// flush. No disk I/O runs inside connection selection or while holding mu.
-func (p *Proxy) MaintainHistory(ctx context.Context) {
-	if p.cfg.HistoryFile == "" {
+func (p *Proxy) MaintainHistory(ctx context.Context, beforeFinal func()) {
+	if p.historyChanged == nil {
 		return
 	}
-	timer := time.NewTicker(30 * time.Second)
-	defer timer.Stop()
 	var saved uint64
-	flush := func() {
+	flush := func() bool {
 		p.mu.Lock()
 		changed := p.historyUpdates
 		p.mu.Unlock()
-		if changed != saved {
-			if err := p.SaveHistory(); err != nil {
-				p.logf("Route history not saved: %v", err)
-			} else {
-				saved = changed
-			}
+		if changed == saved {
+			return true
 		}
+		if err := p.SaveHistory(); err != nil {
+			p.logf("Route history not saved: %v", err)
+			return false
+		}
+		saved = changed
+		return true
+	}
+	var timer *time.Timer
+	var tick <-chan time.Time
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	schedule := func() {
+		if tick != nil {
+			return
+		}
+		if timer == nil {
+			timer = time.NewTimer(30 * time.Second)
+		} else {
+			timer.Reset(30 * time.Second)
+		}
+		tick = timer.C
 	}
 	for {
 		select {
 		case <-ctx.Done():
+			beforeFinal()
 			flush()
 			return
-		case <-timer.C:
-			flush()
+		case <-p.historyChanged:
+			schedule()
+		case <-tick:
+			tick = nil
+			if !flush() {
+				schedule()
+			}
 		}
 	}
 }

@@ -310,6 +310,7 @@ type Proxy struct {
 	mem             map[string]*destinationMemory
 	hints           map[string]memo
 	historyUpdates  uint64
+	historyChanged  chan struct{}
 	started         time.Time // do not challenge a cached winner during cold startup
 	lastRecheck     time.Time // cap exploration across all destinations
 	saved           map[string]savedDestination
@@ -418,6 +419,9 @@ func New(cfg Config) (*Proxy, error) {
 		}
 	}
 	p.loadHistory()
+	if p.cfg.HistoryFile != "" && p.cfg.HistoryKey != "" {
+		p.historyChanged = make(chan struct{}, 1)
+	}
 	return p, nil
 }
 

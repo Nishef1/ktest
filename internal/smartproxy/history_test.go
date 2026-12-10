@@ -214,3 +214,23 @@ func TestCancelInterruptsAStalledSOCKSHandshake(t *testing.T) {
 		t.Fatal("losing SOCKS attempt ignored cancellation")
 	}
 }
+
+func TestHistoryFinalFlushIncludesLastConnectionUpdate(t *testing.T) {
+	cfg := Config{HistoryFile: filepath.Join(t.TempDir(), "routes.json"), HistoryKey: "network", Upstreams: []Upstream{{Name: "local"}}}
+	p, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	p.MaintainHistory(ctx, func() {
+		p.record(p.ups[0], "last.example", "443", true, time.Millisecond)
+	})
+	reopened, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reopened.rememberedName("last.example", "443") != "local" {
+		t.Fatal("final history omitted the last connection update")
+	}
+}

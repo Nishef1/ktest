@@ -1,6 +1,3 @@
-// Package connectionsession owns the portable connection lifetime shared by
-// the terminal and Android. Platform clients supply routing and native cores;
-// this package owns local listeners and cancels every stream on failure/stop.
 package connectionsession
 
 import (
@@ -15,14 +12,15 @@ import (
 )
 
 type Session struct {
-	Proxy     *smartproxy.Proxy
-	SOCKS     net.Listener
-	ctx       context.Context
-	cancel    context.CancelFunc
-	mu        sync.Mutex
-	listeners []net.Listener
-	err       error
-	wg        sync.WaitGroup
+	Proxy       *smartproxy.Proxy
+	SOCKS       net.Listener
+	ctx         context.Context
+	cancel      context.CancelFunc
+	mu          sync.Mutex
+	listeners   []net.Listener
+	err         error
+	wg          sync.WaitGroup
+	historyDone chan struct{}
 }
 
 func Start(parent context.Context, proxy *smartproxy.Proxy, address string) (*Session, error) {
@@ -37,9 +35,16 @@ func Start(parent context.Context, proxy *smartproxy.Proxy, address string) (*Se
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(parent)
-	s := &Session{Proxy: proxy, SOCKS: listener, ctx: ctx, cancel: cancel, listeners: []net.Listener{listener}}
-	s.wg.Go(func() { proxy.MaintainHistory(ctx) })
+	s := &Session{Proxy: proxy, SOCKS: listener, ctx: ctx, cancel: cancel, listeners: []net.Listener{listener}, historyDone: make(chan struct{})}
 	s.serve("SOCKS", listener, func() error { return proxy.Serve(ctx, listener) })
+	go func() {
+		defer close(s.historyDone)
+		proxy.MaintainHistory(ctx, func() {
+			s.mu.Lock()
+			s.mu.Unlock()
+			s.wg.Wait()
+		})
+	}()
 	return s, nil
 }
 
@@ -74,14 +79,10 @@ func (s *Session) listen(address, name string, run func(net.Listener) error) (ne
 		return nil, err
 	}
 	s.listeners = append(s.listeners, listener)
-	// Register the goroutine before releasing mu so Stop cannot finish
-	// waiting while a concurrently opened listener is still unpublished.
 	s.serve(name, listener, func() error { return run(listener) })
 	return listener, nil
 }
 
-// StartHTTP uses the same learned Go routes, or the caller's Windscribe-only
-// dial contract. It never constructs an independent transport engine.
 func (s *Session) StartHTTP(address string, dial func(context.Context, string, string) (net.Conn, error)) (string, error) {
 	bridge := &httpproxy.Server{Upstream: s.SOCKS.Addr().String(), Dial: dial}
 	listener, err := s.listen(address, "HTTP", func(l net.Listener) error { return bridge.Serve(s.ctx, l) })
@@ -107,9 +108,6 @@ func (s *Session) Err() error {
 	return s.err
 }
 
-// Stop is idempotent and waits for listeners to end. Cancellation closes
-// existing SOCKS, UDP associations and hijacked HTTP CONNECT streams too.
-// Listener registration is serialized with Stop.
 func (s *Session) Stop() {
 	s.cancel()
 	s.mu.Lock()
@@ -118,4 +116,5 @@ func (s *Session) Stop() {
 	}
 	s.mu.Unlock()
 	s.wg.Wait()
+	<-s.historyDone
 }
