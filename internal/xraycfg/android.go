@@ -138,7 +138,7 @@ func tunConfigForFamily(socksPort, mtu int, family string, nativeProfile, split 
 			"protocol": "tun",
 			"settings": map[string]any{"name": "ktest-tun", "mtu": mtu},
 			"sniffing": map[string]any{
-				"enabled":      !nativeProfile,
+				"enabled":      !nativeProfile && !split && family == "both",
 				"destOverride": []string{"http", "tls", "quic"},
 				"routeOnly":    split || family != "both",
 			},

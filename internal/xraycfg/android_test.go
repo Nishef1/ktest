@@ -241,12 +241,33 @@ func TestNativeProfileTunKeepsOriginalDestination(t *testing.T) {
 	}
 }
 
-func TestSplitTunPreservesOriginalDestination(t *testing.T) {
-	raw, err := TunConfigForSplit(10808, 1280, "both")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), `"routeOnly":true`) {
-		t.Fatal("split TUN must not replace a synthetic destination with sniffed SNI")
+func TestTunSniffingOnlyWhenItCanChangeDestination(t *testing.T) {
+	for _, family := range []string{"both", "ipv4", "ipv6"} {
+		for _, split := range []bool{false, true} {
+			build := TunConfigForFamily
+			if split {
+				build = TunConfigForSplit
+			}
+			raw, err := build(10808, 1280, family)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var profile struct {
+				Inbounds []struct {
+					Sniffing struct {
+						Enabled   bool `json:"enabled"`
+						RouteOnly bool `json:"routeOnly"`
+					} `json:"sniffing"`
+				} `json:"inbounds"`
+			}
+			if err := json.Unmarshal(raw, &profile); err != nil {
+				t.Fatal(err)
+			}
+			preserve := split || family != "both"
+			if len(profile.Inbounds) != 1 || profile.Inbounds[0].Sniffing.Enabled == preserve ||
+				profile.Inbounds[0].Sniffing.RouteOnly != preserve {
+				t.Fatalf("incorrect TUN sniffing for family=%s split=%v: %s", family, split, raw)
+			}
+		}
 	}
 }
