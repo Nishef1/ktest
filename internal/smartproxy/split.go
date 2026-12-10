@@ -191,34 +191,51 @@ func (p *SplitPolicy) fake(name string, v6 bool) (netip.Addr, error) {
 }
 
 func (p *SplitPolicy) exchange(next func(context.Context, []byte) ([]byte, error)) func(context.Context, []byte) ([]byte, error) {
+	if next == nil {
+		next = func(context.Context, []byte) ([]byte, error) {
+			return nil, errors.New("packet DNS unavailable")
+		}
+	}
 	return func(ctx context.Context, query []byte) ([]byte, error) {
 		end, err := dnsQuestionEnd(query)
 		if err != nil || query[2]&0xf8 != 0 {
 			return nil, errors.New("invalid split DNS query")
 		}
-		var labels []string
-		for o := 12; query[o] != 0; o += int(query[o]) + 1 {
-			labels = append(labels, string(query[o+1:o+1+int(query[o])]))
-		}
-		name := strings.ToLower(strings.Join(labels, "."))
 		typ := binary.BigEndian.Uint16(query[end-4 : end-2])
 		class := binary.BigEndian.Uint16(query[end-2 : end])
-		if class != 1 || !p.matchesName(name) || (typ != 1 && typ != 28) {
-			if next == nil {
-				return nil, errors.New("packet DNS unavailable")
-			}
+		if class != 1 || (typ != 1 && typ != 28) || (p.iran == nil && len(p.exact) == 0 && len(p.suffix) == 0) {
 			return next(ctx, query)
 		}
-		response := append([]byte(nil), query[:end]...)
-		response[2], response[3] = 0x80|query[2]&1, 0x80
-		clear(response[6:12])
+		var nameBuilder strings.Builder
+		nameBuilder.Grow(end - 17)
+		for o := 12; query[o] != 0; o += int(query[o]) + 1 {
+			label := query[o+1 : o+1+int(query[o])]
+			for _, ch := range label {
+				if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '-') {
+					return next(ctx, query)
+				}
+			}
+			if o != 12 {
+				nameBuilder.WriteByte('.')
+			}
+			nameBuilder.Write(label)
+		}
+		name := strings.ToLower(nameBuilder.String())
+		if !p.matchesName(name) {
+			return next(ctx, query)
+		}
 		ip, err := p.fake(name, typ == 28)
 		if err != nil {
 			return nil, err
 		}
+		addr := ip.AsSlice()
+		response := make([]byte, end, end+12+len(addr))
+		copy(response, query[:end])
+		response[2], response[3] = 0x80|query[2]&1, 0x80
+		clear(response[6:12])
 		response[7] = 1
-		response = append(response, 0xc0, 0x0c, byte(typ>>8), byte(typ), 0, 1, 0, 0, 0, 15, 0, byte(len(ip.AsSlice())))
-		return append(response, ip.AsSlice()...), nil
+		response = append(response, 0xc0, 0x0c, byte(typ>>8), byte(typ), 0, 1, 0, 0, 0, 15, 0, byte(len(addr)))
+		return append(response, addr...), nil
 	}
 }
 

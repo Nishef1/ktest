@@ -78,6 +78,20 @@ func TestSplitDNSOnlySynthesizesExplicitNames(t *testing.T) {
 	if _, err := ex(context.Background(), query("other")); err != nil || fallback != 1 {
 		t.Fatal("ordinary DNS did not retain its existing path")
 	}
+	nonAddress := query("example")
+	binary.BigEndian.PutUint16(nonAddress[len(nonAddress)-4:], 65)
+	ambiguous := append(make([]byte, 12), 10)
+	ambiguous[5] = 1
+	ambiguous = append(ambiguous, "example.ir"...)
+	ambiguous = append(ambiguous, 0, 0, 1, 0, 1)
+	for _, q := range [][]byte{nonAddress, ambiguous} {
+		if got, err := ex(context.Background(), q); err != nil || string(got) != string(q) {
+			t.Fatal("non-address or ambiguous DNS name did not retain the original path", err)
+		}
+	}
+	if fallback != 3 {
+		t.Fatalf("unexpected fallback count: %d", fallback)
+	}
 }
 
 func TestSplitDirectTCPUDPAndUnknownDestinationIsolation(t *testing.T) {
