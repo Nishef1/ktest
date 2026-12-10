@@ -742,6 +742,50 @@ func TestNonTLSFirstFlightIsNeverReplayedWhenDirectRouteStaysSilent(t *testing.T
 	}
 }
 
+func TestSOCKSConnectionLimitReleasesSlot(t *testing.T) {
+	p, address, _ := packetProxy(t, Config{Upstreams: PlainUpstreams(), MaxConnections: 1})
+	first, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	_ = first.SetDeadline(time.Now().Add(time.Second))
+	_, _ = first.Write([]byte{5, 1, 0})
+	var reply [2]byte
+	if _, err := io.ReadFull(first, reply[:]); err != nil || reply != [2]byte{5, 0} {
+		t.Fatalf("first handshake: %v %v", reply, err)
+	}
+	second, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	_ = second.SetReadDeadline(time.Now().Add(time.Second))
+	if _, err := second.Read(reply[:]); err == nil {
+		t.Fatal("over-limit client received data")
+	} else if ne, ok := err.(net.Error); ok && ne.Timeout() {
+		t.Fatal("over-limit client was left waiting")
+	}
+	first.Close()
+	deadline := time.Now().Add(time.Second)
+	for len(p.connections) != 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if len(p.connections) != 0 {
+		t.Fatal("closed connection retained its admission slot")
+	}
+	third, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer third.Close()
+	_ = third.SetDeadline(time.Now().Add(time.Second))
+	_, _ = third.Write([]byte{5, 1, 0})
+	if _, err := io.ReadFull(third, reply[:]); err != nil || reply != [2]byte{5, 0} {
+		t.Fatalf("released slot did not accept a new client: %v %v", reply, err)
+	}
+}
+
 func TestFixedExitReportsConnectFailureBeforeSuccess(t *testing.T) {
 	dead, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -751,7 +795,7 @@ func TestFixedExitReportsConnectFailureBeforeSuccess(t *testing.T) {
 	dead.Close()
 	_, proxy, _ := packetProxy(t, Config{
 		FixedExit: true,
-		ExitOnly: func(string) bool { return true },
+		ExitOnly:  func(string) bool { return true },
 		Upstreams: []Upstream{{Name: "exit", Addr: addr, Exit: true, AIEligible: true}},
 	})
 	if c, err := DialVia(context.Background(), proxy, "example.com", "443", time.Second); err == nil {

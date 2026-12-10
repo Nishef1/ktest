@@ -140,7 +140,7 @@ func TestUDPAssociationRecoversAfterUpstreamRemoval(t *testing.T) {
 	})
 	p, address, _ := packetProxy(t, Config{
 		RecoverPinnedExit: true,
-		Upstreams: []Upstream{{Name: "first", Addr: first, Exit: true, AIEligible: true}},
+		Upstreams:         []Upstream{{Name: "first", Addr: first, Exit: true, AIEligible: true}},
 	})
 	e := associate(t, address)
 	packet, _ := udpPacket("1.1.1.1", "53", []byte("first"))

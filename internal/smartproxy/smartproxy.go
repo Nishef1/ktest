@@ -154,6 +154,9 @@ type Config struct {
 	Stagger time.Duration
 	// MaxParallel bounds speculative TLS attempts; zero retains full hedging.
 	MaxParallel int
+	// MaxConnections bounds accepted SOCKS control connections across all
+	// listeners of this proxy. Zero uses the conservative default.
+	MaxConnections int
 	// ConnectTimeout bounds dial plus SOCKS handshake; FirstByteTimeout bounds
 	// the wait for the server's first TLS record after the flight was sent.
 	ConnectTimeout   time.Duration
@@ -236,6 +239,9 @@ type Event struct {
 }
 
 func (c *Config) defaults() {
+	if c.MaxConnections <= 0 {
+		c.MaxConnections = 1024
+	}
 	if c.ExitVerifyTTL <= 0 {
 		c.ExitVerifyTTL = 5 * time.Minute
 	}
@@ -288,6 +294,7 @@ type memo struct {
 
 type Proxy struct {
 	cfg             Config
+	connections     chan struct{}
 	mu              sync.Mutex
 	ups             []*upstreamState
 	mem             map[string]*destinationMemory
@@ -378,7 +385,7 @@ func New(cfg Config) (*Proxy, error) {
 		}
 		cfg.Frozen = &pins
 	}
-	p := &Proxy{cfg: cfg, mem: map[string]*destinationMemory{}, hints: map[string]memo{}, priors: map[FailureKind]*familyPrior{}, started: time.Now()}
+	p := &Proxy{cfg: cfg, connections: make(chan struct{}, cfg.MaxConnections), mem: map[string]*destinationMemory{}, hints: map[string]memo{}, priors: map[FailureKind]*familyPrior{}, started: time.Now()}
 	seen := map[string]bool{}
 	for _, u := range cfg.Upstreams {
 		if cfg.RejectExits && u.Exit {
@@ -723,7 +730,17 @@ func (p *Proxy) Serve(ctx context.Context, l net.Listener) error {
 			}
 			return err
 		}
-		handlers.Go(func() { p.handle(ctx, c) })
+		// Admission is shared by normal and diagnostic listeners. Refuse
+		// excess connections before allocating a handler or UDP association.
+		select {
+		case p.connections <- struct{}{}:
+			handlers.Go(func() {
+				defer func() { <-p.connections }()
+				p.handle(ctx, c)
+			})
+		default:
+			_ = c.Close()
+		}
 	}
 }
 
@@ -1647,8 +1664,8 @@ func socksConnect(c net.Conn, host, port string) error {
 			req = append(append(req, 4), ip.To16()...)
 		}
 	} else {
-		if len(host) > 255 {
-			return errors.New("host name too long")
+		if len(host) == 0 || len(host) > 255 {
+			return errors.New("invalid host name length")
 		}
 		req = append(append(req, 3, byte(len(host))), host...)
 	}
@@ -1700,9 +1717,9 @@ func DialVia(ctx context.Context, socksAddr, host, port string, timeout time.Dur
 		_ = conn.Close()
 		return nil, err
 	}
-	if err := dctx.Err(); err != nil {
+	if !stop() || dctx.Err() != nil {
 		_ = conn.Close()
-		return nil, err
+		return nil, dctx.Err()
 	}
 	_ = conn.SetDeadline(time.Time{})
 	return conn, nil
