@@ -99,4 +99,12 @@ func TestSystemRouteProbeDoesNotPromoteFailedRoutes(t *testing.T) {
 	if results[0].ok || results[1].ok || calls.Load() != 4 {
 		t.Fatalf("failed routes did not retain bounded retry: %+v, calls=%d", results, calls.Load())
 	}
+	cancel()
+	results = systemRouteProbeWith(ctx, []string{"one", "two"}, func(ctx context.Context, url string) routeResult {
+		calls.Add(1)
+		return routeResult{url: url}
+	})
+	if results[0].ok || results[1].ok || calls.Load() != 4 {
+		t.Fatalf("canceled verification launched a probe: %+v, calls=%d", results, calls.Load())
+	}
 }

@@ -99,6 +99,7 @@ func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verb
 	tn := &tunnel{cancel: cancel, done: make(chan struct{}), restore: restore, logs: logs}
 	go func() {
 		defer close(tn.done)
+		defer cancel()
 		// A native sing-box crash can end the TUN before Connect stops.
 		// Restore the original Go resolver as soon as the tunnel exits.
 		defer tn.restoreDNS()
@@ -111,7 +112,7 @@ func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verb
 			logs.Write([]byte(err.Error() + "\n"))
 		}
 	}()
-	rctx, readyCancel := context.WithTimeout(ctx, 10*time.Second)
+	rctx, readyCancel := context.WithTimeout(tctx, 10*time.Second)
 	err = waitTunnelReady(rctx, tn.done, func() bool {
 		nic, err := net.InterfaceByName("ktest-tun")
 		return err == nil && nic.Flags&net.FlagUp != 0
@@ -131,15 +132,15 @@ func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verb
 	// ktest itself is exempt from the tunnel, so its own requests would test the
 	// plain network. A separate process (curl.exe, part of Windows) goes through
 	// the real system route: Windows DNS, the fake address, the adapter, the proxy.
-	vctx, vcancel := context.WithTimeout(ctx, 25*time.Second)
+	vctx, vcancel := context.WithTimeout(tctx, 25*time.Second)
 	results := systemRouteProbe(vctx)
 	vcancel()
-	select {
-	case <-tn.done:
-		step.Finish(toneFail, "TUN process ended during verification")
+	if tctx.Err() != nil {
+		if ctx.Err() == nil {
+			step.Finish(toneFail, "TUN process ended during verification")
+		}
 		tn.stop(t)
 		return nil
-	default:
 	}
 	pass := 0
 	for _, r := range results {
@@ -160,7 +161,6 @@ func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verb
 		for _, l := range logs.lastLines(5) {
 			t.Note("sing-box: %s", trimDetail(l))
 		}
-		t.Note("Your network is back to normal.")
 		tn.stop(t)
 		return nil
 	}
@@ -254,7 +254,7 @@ func systemRouteProbe(ctx context.Context) []routeResult {
 	}
 	urls := []string{"https://www.google.com/generate_204", "https://www.youtube.com/generate_204"}
 	return systemRouteProbeWith(ctx, urls, func(ctx context.Context, u string) routeResult {
-		b, err := exec.CommandContext(ctx, curl, "--noproxy", "*", "-s", "-o", "NUL", "-m", "9", "--ssl-no-revoke", "-w", "%{http_code}|%{local_ip}", u).CombinedOutput()
+		b, err := exec.CommandContext(ctx, curl, "-q", "--noproxy", "*", "-s", "-o", "NUL", "-m", "9", "--ssl-no-revoke", "-w", "%{http_code}|%{local_ip}", u).CombinedOutput()
 		return parseSystemRouteResult(u, string(b), err)
 	})
 }
@@ -267,12 +267,16 @@ func systemRouteProbeWith(ctx context.Context, urls []string, probe func(context
 	out := make([]routeResult, len(urls))
 	var wg sync.WaitGroup
 	for i, u := range urls {
+		out[i] = routeResult{url: u, detail: "not started"}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			cctx, cancel := context.WithTimeout(probeCtx, 20*time.Second)
 			defer cancel()
 			for attempt := 0; attempt < 2; attempt++ {
+				if cctx.Err() != nil {
+					return
+				}
 				r := probe(cctx, u)
 				out[i] = r
 				if r.ok {

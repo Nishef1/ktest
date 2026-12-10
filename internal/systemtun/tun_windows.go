@@ -14,11 +14,11 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
-// IsAdmin reports whether the process may install the tunnel (fltmc succeeds
-// only for an elevated token).
-func IsAdmin() bool { return exec.Command("fltmc.exe").Run() == nil }
+func IsAdmin() bool { return windows.GetCurrentProcessToken().IsElevated() }
 
 // PhysicalNetwork finds the real default network interface and the DNS servers
 // configured on it. It must run BEFORE the tunnel installs its routes and DNS,
@@ -138,12 +138,15 @@ func launch(ctx context.Context, coreDir string, payload []byte, nic, what strin
 		return err
 	}
 	checkCtx, stopCheck := context.WithTimeout(ctx, 7*time.Second)
-	defer stopCheck()
 	check := exec.CommandContext(checkCtx, binary, "check", "-c", path)
 	check.Dir = coreDir
 	result, err := check.CombinedOutput()
+	stopCheck()
 	if err != nil {
 		return fmt.Errorf("sing-box rejected the TUN config: %w: %s", err, strings.TrimSpace(string(result)))
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	fmt.Fprintf(output, "TUN starting through %s (%s). Windows routes change while active.\n", nic, what)
 	cmd := exec.Command(binary, "run", "-c", path)
