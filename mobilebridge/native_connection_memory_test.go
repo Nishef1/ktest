@@ -90,3 +90,20 @@ func TestMeasuredNativeWinnerSurvivesOrdinarySuccessAndMatchesQuickScan(t *testi
 		t.Fatal("measured history matched different TLS options")
 	}
 }
+
+func TestRememberedNativeRouteMustExistInEligibleInventory(t *testing.T) {
+	dir := t.TempDir()
+	plain := aether.Profile{Label: "H2", Args: []string{"--masque", "--h2"}}
+	ech := aether.Profile{Label: "H2 ECH", Args: []string{"--masque", "--h2", "--ech", "old-config"}}
+	if err := saveNativeTLSHistory(dir, "outer", memoryProfile(ech, false, true)); err != nil {
+		t.Fatal(err)
+	}
+	hint, ok := freshNativeHint(dir, "outer")
+	if !ok || hasRememberedNativeRoute([]aether.Profile{plain}, hint, ok, nativeHint{}, false) {
+		t.Fatal("absent ECH profile treated as a warm connection")
+	}
+	ech.Args[3] = "fresh-config"
+	if !hasRememberedNativeRoute([]aether.Profile{plain, ech}, hint, ok, nativeHint{}, false) {
+		t.Fatal("refreshed eligible ECH profile lost its stable identity")
+	}
+}
