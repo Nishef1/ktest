@@ -14,11 +14,12 @@ rejects an unresolved hash. The source manifest's derivation sentinel is
 intentionally not an executable checksum: never compile the Android Go
 bridge without first running the native preparation.
 
-PattNG P74 uses `heiher/hev-socks5-tunnel` at exact commit
-`75dbc1e9ace6c70d3d1b94df7c283efe1de7effc` (stable v2.20.0).
+PattNG P81 uses `heiher/hev-socks5-tunnel` at exact commit
+`74a76b9eca60f34b72f333f8664d353a0c9adf20` (stable v2.21.0).
 KTest pins the matching official AAR by SHA-256 and permits replacement
-of only its previously pinned 2.19.0/2.19.3 files. Version 2.20.0 fixes
-idle-session memory use, UDP send fallback and a session-creation deadlock;
+of approved previous pins. Version 2.21.0 further reduces idle-session memory,
+adds an early timeout for unreplied UDP sessions, disables TCP Nagle on both
+relay sides, fixes small-write stalls and hardens adapter shutdown;
 the Xray TUN adapter remains primary and HEV remains the automatic fallback.
 Aether v2.4.0 and ByeDPI v0.17.3 remain their latest reviewed releases.
 Windows now bundles Serverless-for-Iran v65 A/B/OOB profiles with Xray v26.11.23;
