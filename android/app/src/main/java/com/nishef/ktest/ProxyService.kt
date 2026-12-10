@@ -508,8 +508,8 @@ class ProxyService : Service() {
                                 throw CancellationException("Connection changed before VPN activation")
                             }
                             // A live local proxy does not prove a device-wide VPN. Wait
-                            // until VpnService actually establishes HEV and attaches its
-                            // TUN fd; fail instead of claiming whole-device coverage.
+                            // until VpnService establishes and attaches its selected
+                            // packet adapter; fail instead of claiming device-wide coverage.
                             if (vpn) {
                                 connectionState = "activating_vpn"
                                 // Clear a previous session's failed/revoked state first, or the

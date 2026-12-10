@@ -9,9 +9,9 @@ import java.io.File
 import java.net.InetAddress
 
 /**
- * HEV is strictly Android's tun2socks platform adapter. Network strategy,
- * proxy destination selection and all exit verification remain inside Go.
- * The Go core keeps VPN disabled until its UDP/DNS/IPv6 path is ready.
+ * HEV is strictly Android's tun2socks platform adapter. It uses the immutable
+ * loopback endpoint selected by Go, which may be a native Serverless profile.
+ * It does not choose network routes or DNS policy.
  */
 internal class HevPacketAdapter(
     private val context: Context
@@ -91,6 +91,6 @@ internal class HevPacketAdapter(
         return started && runCatching { TProxyService.TProxyIsRunning() }.getOrDefault(false)
     }
 
-    override fun supportsUDP(): Boolean = true // HEV support; Go still gates forwarding
-    override fun supportsIPv6(): Boolean = true // HEV support; Go still gates forwarding
+    override fun supportsUDP(): Boolean = true // HEV support; session policy controls forwarding
+    override fun supportsIPv6(): Boolean = true // HEV support; session policy controls forwarding
 }

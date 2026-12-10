@@ -33,9 +33,9 @@ import org.json.JSONObject
  * MUST NOT claim the VPN is active just because Builder.establish() returned
  * a TUN fd; a real, healthy Go-selected packet adapter is required first.
  *
- * Go owns route policy and SOCKS. The service registers HEV as a fallback;
- * the Go core tries its checksum-pinned Xray TUN inbound first and switches
- * to HEV automatically if Xray cannot start or exits.
+ * Go coordinates packet-adapter selection and lifecycle. Dual-stack Serverless
+ * uses one native Xray routing/DNS profile; other modes retain the Go policy.
+ * Either HEV or the pinned Xray TUN can forward the session's packets.
  */
 class KTestVpnService : VpnService() {
     companion object {
@@ -183,9 +183,8 @@ class KTestVpnService : VpnService() {
                         // has already switched routes after Builder.establish().
                         tun = tunDevice
                         ipv6RouteInstalled = enableIPv6
-                        // Go prefers the pinned Xray TUN inbound and falls back
-                        // to HEV if startup fails. Both feed the same adaptive
-                        // Go SOCKS policy; Kotlin never selects site routes.
+                        // Go selects the packet adapter and immutable SOCKS
+                        // endpoint for this session. Kotlin never selects site routes.
                         Mobilebridge.attachVpnTun(tunDevice.fd.toLong())
                         // Set network metadata AFTER the TUN packet path is live.
                         if (underlyingHandle > 0) {
@@ -219,7 +218,7 @@ class KTestVpnService : VpnService() {
                             ))
                         }
                         // Fail closed if the Go proxy or both packet adapters stop.
-                        // VpnCapability() attempts automatic Xray -> HEV recovery
+                        // VpnCapability() attempts bounded packet-adapter recovery
                         // before reporting the packet path inactive.
                         while (isActive) {
                             delay(3000)

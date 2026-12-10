@@ -11,10 +11,10 @@ import (
 	"sync"
 )
 
-// AndroidVpnPacketAdapter is the HEV fallback adapter for Android's TUN fd.
+// AndroidVpnPacketAdapter is the HEV packet adapter for Android's TUN fd.
 // Implementations only run packet forwarding; they do not choose routes or
-// establish a separate Internet exit. The preferred Xray TUN engine is managed
-// by Go and forwards flows to the session's chosen loopback SOCKS endpoint.
+// establish a separate Internet exit. Both HEV and Xray TUN forward flows
+// to the session's chosen loopback SOCKS endpoint.
 //
 // All methods intentionally use gomobile-bind-compatible primitive types.
 type AndroidVpnPacketAdapter interface {
@@ -78,8 +78,8 @@ type vpnReport struct {
 }
 
 var vpnMu sync.Mutex
-var packetAdapter AndroidVpnPacketAdapter // HEV fallback, registered by Android
-var xrayTun androidXrayTun                // preferred adapter, pinned Xray TUN -> Go SOCKS
+var packetAdapter AndroidVpnPacketAdapter // HEV, registered by Android
+var xrayTun androidXrayTun                // pinned Xray TUN adapter
 var activePacketAdapter AndroidVpnPacketAdapter
 var activeAdapterName string
 var vpnTunFD = -1
@@ -94,7 +94,7 @@ var vpnActive bool
 var coreSOCKSUDPReady = true
 var coreIPv6VPNReady = true
 
-// SetAndroidVpnPacketAdapter registers HEV as the automatic fallback. No
+// SetAndroidVpnPacketAdapter registers HEV for the session's packet policy. No
 // transport or routing policy is implemented in this Kotlin adapter.
 func SetAndroidVpnPacketAdapter(adapter AndroidVpnPacketAdapter) {
 	vpnMu.Lock()
@@ -107,7 +107,7 @@ func SetAndroidVpnPacketAdapter(adapter AndroidVpnPacketAdapter) {
 }
 
 // SetAndroidXrayTunPaths configures the pinned Xray TUN adapter. At runtime,
-// Go tries Xray first and automatically starts HEV if Xray cannot start or exits.
+// Go chooses the adapter order by connection mode.
 func SetAndroidXrayTunPaths(nativeDir, privateDir string) {
 	vpnMu.Lock()
 	defer vpnMu.Unlock()
@@ -369,9 +369,14 @@ func AttachVpnTun(fd int) error {
 			}
 		} else {
 			vpnRecoveryAttempts++ // Count the initial Xray failure in the bounded recovery budget.
-			xrayFallbackReason = xrayTun.LastError()
-			if xrayFallbackReason == "" {
-				xrayFallbackReason = "Xray TUN did not become healthy"
+			reason := xrayTun.LastError()
+			if reason == "" {
+				reason = "Xray TUN did not become healthy"
+			}
+			if xrayFallbackReason != "" {
+				xrayFallbackReason += "; " + reason
+			} else {
+				xrayFallbackReason = reason
 			}
 			xrayTun.Stop()
 		}

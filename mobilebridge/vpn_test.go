@@ -16,9 +16,11 @@ type fakePacketAdapter struct {
 	starts    int
 	stops     int
 	failStart bool
+	address   string
 }
 
-func (d *fakePacketAdapter) Start(int, string) bool {
+func (d *fakePacketAdapter) Start(_ int, address string) bool {
+	d.address = address
 	d.starts++
 	return !d.failStart
 }
@@ -33,9 +35,11 @@ type fakeXrayTun struct {
 	failStart bool
 	running   bool
 	lastError string
+	address   string
 }
 
-func (x *fakeXrayTun) Start(int, string) bool {
+func (x *fakeXrayTun) Start(_ int, address string) bool {
+	x.address = address
 	x.starts++
 	if x.failStart {
 		x.running = false
@@ -150,6 +154,41 @@ func TestServerlessPacketEndpointUsesOneNativeProfile(t *testing.T) {
 	s.split = true
 	if _, _, err := vpnPacketEndpoint(s); err == nil {
 		t.Fatal("direct native path accepted incompatible Go split policy")
+	}
+}
+
+func TestServerlessAdapterRecoveryKeepsNativeEndpoint(t *testing.T) {
+	resetVpnTestState()
+	defer resetVpnTestState()
+	xray := &fakeXrayTun{}
+	hev := &fakePacketAdapter{}
+	xrayTun = xray
+	SetAndroidVpnPacketAdapter(hev)
+	if _, err := StartProxy("balanced"); err != nil {
+		t.Fatal(err)
+	}
+	defer StopProxy()
+	const endpoint = "127.0.0.1:19000"
+	// The fake adapter requires no live native binary. Install the same
+	// immutable session metadata a successful Serverless launch publishes.
+	proxyMu.Lock()
+	activeProxy.mode = "serverless"
+	activeProxy.family = "both"
+	activeProxy.localCores = &localCoreSet{upstreams: []smartproxy.Upstream{{Addr: endpoint, LocalBypass: true}}}
+	proxyMu.Unlock()
+	if err := AttachVpnTun(5); err != nil {
+		t.Fatal(err)
+	}
+	if hev.starts != 1 || hev.address != endpoint || xray.starts != 0 {
+		t.Fatalf("Serverless did not prefer a single native endpoint: HEV=%+v Xray=%+v", hev, xray)
+	}
+	hev.failStart = true
+	var report vpnReport
+	if err := json.Unmarshal([]byte(VpnCapability()), &report); err != nil {
+		t.Fatal(err)
+	}
+	if !report.Active || xray.starts != 1 || xray.address != endpoint || report.PacketAdapter != "Xray TUN (recovered)" {
+		t.Fatalf("adapter recovery changed the profile endpoint: report=%+v Xray=%+v", report, xray)
 	}
 }
 
