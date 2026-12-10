@@ -296,10 +296,13 @@ func exchangeWireUDP(ctx context.Context, server string, query []byte, questionE
 	if _, err := conn.Write(query); err != nil {
 		return nil, err
 	}
-	buffer := make([]byte, 65535)
+	buffer := make([]byte, 4097)
 	n, err := conn.Read(buffer)
 	if err != nil {
 		return nil, err
+	}
+	if n == len(buffer) {
+		return nil, errors.New("DNS UDP response exceeds safe buffer")
 	}
 	response := buffer[:n]
 	if err := validateWireDNSResponse(query, response, questionEnd); err != nil {
