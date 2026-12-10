@@ -17,7 +17,6 @@ import (
 	"github.com/Nishef1/ktest/internal/smartproxy"
 )
 
-
 type ProbeResult struct {
 	Server         string   `json:"server"`
 	UDP            bool     `json:"udp"`
@@ -30,8 +29,6 @@ type ProbeResult struct {
 	Addresses      []string `json:"addresses,omitempty"`
 	Error          string   `json:"error,omitempty"`
 }
-
-
 
 func NormalizeServer(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
@@ -56,7 +53,6 @@ func NormalizeServer(raw string) (string, error) {
 	}
 	return net.JoinHostPort(ip.String(), strconv.Itoa(portNumber)), nil
 }
-
 
 func ParseServerList(raw string) ([]string, error) {
 	if len(raw) > 4096 {
@@ -100,7 +96,6 @@ func resolverForServer(server, forcedNetwork string, dial smartproxy.DialFunc) (
 		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			if dial != nil {
 
-
 				return dial(ctx, "tcp", address)
 			}
 			if forcedNetwork != "" {
@@ -113,7 +108,6 @@ func resolverForServer(server, forcedNetwork string, dial smartproxy.DialFunc) (
 		},
 	}, nil
 }
-
 
 func ProbeServer(parent context.Context, raw string) ProbeResult {
 	server, err := NormalizeServer(raw)
@@ -256,8 +250,6 @@ func ProbeServer(parent context.Context, raw string) ProbeResult {
 	return result
 }
 
-
-
 func NewCustomWireDNS(raw string, dial smartproxy.DialFunc) (func(context.Context, []byte) ([]byte, error), error) {
 	server, err := NormalizeServer(raw)
 	if err != nil {
@@ -276,6 +268,9 @@ func NewCustomWireDNS(raw string, dial smartproxy.DialFunc) (func(context.Contex
 		cancel()
 		if udpErr == nil && response[2]&0x02 == 0 {
 			return response, nil
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 		tcpResponse, tcpErr := exchangeWireTCP(ctx, server, query, qend, nil)
 		if tcpErr == nil {
@@ -296,6 +291,8 @@ func exchangeWireUDP(ctx context.Context, server string, query []byte, questionE
 	}
 	defer conn.Close()
 	setConnDeadline(ctx, conn)
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
 	if _, err := conn.Write(query); err != nil {
 		return nil, err
 	}
@@ -324,6 +321,8 @@ func exchangeWireTCP(ctx context.Context, server string, query []byte, questionE
 	}
 	defer conn.Close()
 	setConnDeadline(ctx, conn)
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
 	frame := binary.BigEndian.AppendUint16(nil, uint16(len(query)))
 	if err := writeFull(conn, append(frame, query...)); err != nil {
 		return nil, err
