@@ -37,7 +37,8 @@ func destinationKey(host, port string) string {
 // A sibling's winner is only an initial hint. It never replaces an exact
 // destination's history, failures, latency, or preferred route.
 func (p *Proxy) memoryLocked(host, port string) *destinationMemory {
-	m := p.mem[destinationKey(host, port)]
+	dest := destinationKey(host, port)
+	m := p.mem[dest]
 	if m == nil {
 		key := historyDestination(host, port)
 		if saved, ok := p.saved[key]; ok {
@@ -48,7 +49,8 @@ func (p *Proxy) memoryLocked(host, port string) *destinationMemory {
 				for name, s := range saved.Routes {
 					m.routes[name] = &routeScore{wins: s.Wins, fails: s.Fails, ewmaMS: s.LatencyMS, kind: kindFromKey(s.Kind)}
 				}
-				p.mem[destinationKey(host, port)] = m
+				p.pruneMemoryLocked()
+				p.mem[dest] = m
 			}
 		}
 	}
@@ -198,10 +200,37 @@ func (p *Proxy) order(host, port string) []*upstreamState {
 	return list
 }
 
+func (p *Proxy) pruneMemoryLocked() {
+	const limit = 4096
+	if len(p.mem) < limit {
+		return
+	}
+	now := time.Now()
+	for key, m := range p.mem {
+		if now.Sub(m.updated) >= p.cfg.MemoryTTL {
+			delete(p.mem, key)
+		}
+	}
+	if len(p.mem) < limit {
+		return
+	}
+	keys := make([]string, 0, len(p.mem))
+	for key := range p.mem {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		return p.mem[keys[i]].updated.Before(p.mem[keys[j]].updated)
+	})
+	for _, key := range keys[:len(keys)-limit+256] {
+		delete(p.mem, key)
+	}
+}
+
 func (p *Proxy) historyLocked(host, port string) *destinationMemory {
 	key := destinationKey(host, port)
 	m := p.memoryLocked(host, port)
 	if m == nil {
+		p.pruneMemoryLocked()
 		m = &destinationMemory{routes: make(map[string]*routeScore)}
 		p.mem[key] = m
 	}
