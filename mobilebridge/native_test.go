@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Nishef1/ktest/internal/aether"
 	"github.com/Nishef1/ktest/internal/coreprocess"
 	"github.com/Nishef1/ktest/internal/tlsshape"
 )
@@ -506,5 +507,33 @@ func TestNativeVerificationWakesOnReadyMilestone(t *testing.T) {
 	})
 	if err != nil || calls != 2 || got.IP == "" {
 		t.Fatalf("readiness event did not wake verified retry: %+v, %v, %d calls", got, err, calls)
+	}
+}
+
+func TestNativeSelectionOnlyDiscoversECHForCompatibleMethods(t *testing.T) {
+	for _, method := range []string{"", "auto", "masque-h2", "masque-h3", "gool-h2", "mim-h2"} {
+		if !nativeSelectionUsesECH(method) {
+			t.Fatalf("compatible method lost ECH fallback: %s", method)
+		}
+	}
+	for _, method := range []string{"wireguard", "gool-classic", "psiphon", "tor"} {
+		if nativeSelectionUsesECH(method) {
+			t.Fatalf("unrelated method performs ECH discovery: %s", method)
+		}
+	}
+}
+
+func TestNativeSessionCapabilityCacheStillValidatesEachProfile(t *testing.T) {
+	cache := &nativeProfileHelp{binary: "verified-core", help: "  --masque\n  --h2\n"}
+	valid := aether.Profile{Label: "H2", Args: []string{"--masque", "--h2"}}
+	invalid := aether.Profile{Label: "unknown", Args: []string{"--unknown"}}
+	got, err := inspectNativeProfiles(context.Background(), cache, "verified-core", []aether.Profile{valid, invalid})
+	if err != nil || len(got) != 1 || got[0].Label != valid.Label {
+		t.Fatalf("cached capabilities bypassed profile validation: %+v, %v", got, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := inspectNativeProfiles(ctx, cache, "verified-core", []aether.Profile{valid}); err == nil {
+		t.Fatal("cached capabilities ignored cancellation")
 	}
 }
