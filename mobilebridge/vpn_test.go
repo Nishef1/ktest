@@ -323,6 +323,40 @@ func TestVpnRecoversWithXrayWhenHEVFallbackStops(t *testing.T) {
 	}
 }
 
+func TestVpnRestartsXrayOnSameTunWhenHEVIsUnavailable(t *testing.T) {
+	resetVpnTestState()
+	defer resetVpnTestState()
+	xray := &fakeXrayTun{}
+	hev := &fakePacketAdapter{failStart: true}
+	xrayTun = xray
+	SetAndroidVpnPacketAdapter(hev)
+	if _, err := StartProxy("balanced"); err != nil {
+		t.Fatal(err)
+	}
+	defer StopProxy()
+	if err := AttachVpnTun(5); err != nil {
+		t.Fatal(err)
+	}
+	endpoint := xray.address
+	xray.running = false
+	var report vpnReport
+	if err := json.Unmarshal([]byte(VpnCapability()), &report); err != nil {
+		t.Fatal(err)
+	}
+	if !report.Active || report.PacketAdapter != "Xray TUN (recovered)" ||
+		xray.starts != 2 || xray.stops != 1 || hev.starts != 1 || hev.stops != 1 ||
+		xray.address != endpoint || vpnTunFD != 5 || vpnRecoveryAttempts != 2 {
+		t.Fatalf("same-TUN restart failed: report=%+v xray=%+v hev=%+v", report, xray, hev)
+	}
+	xray.running = false
+	if err := json.Unmarshal([]byte(VpnCapability()), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.Active || xray.starts != 2 || vpnRecoveryAttempts != maxVpnRecoveryAttempts {
+		t.Fatalf("restarted after exhausting recovery budget: %+v", report)
+	}
+}
+
 func TestVpnRecoveryBudgetFailsClosed(t *testing.T) {
 	resetVpnTestState()
 	defer resetVpnTestState()

@@ -102,14 +102,16 @@ func SetAndroidXrayTunPaths(nativeDir, privateDir string) {
 	xrayTun = newXrayTunPacketAdapter(nativeDir, privateDir)
 }
 
+func packetAdapterReady(adapter AndroidVpnPacketAdapter) bool {
+	return adapter != nil && adapter.SupportsUDP() && adapter.SupportsIPv6()
+}
+
 func vpnCandidateAvailable() bool {
-	xrayReady := xrayTun != nil && xrayTun.SupportsUDP() && xrayTun.SupportsIPv6()
-	hevReady := packetAdapter != nil && packetAdapter.SupportsUDP() && packetAdapter.SupportsIPv6()
-	return xrayReady || hevReady
+	return packetAdapterReady(xrayTun) || packetAdapterReady(packetAdapter)
 }
 
 func startHevLocked(name string) bool {
-	if packetAdapter == nil || !packetAdapter.SupportsUDP() || !packetAdapter.SupportsIPv6() {
+	if !packetAdapterReady(packetAdapter) {
 		return false
 	}
 	if !packetAdapter.Start(vpnTunFD, vpnSOCKSEndpoint) || !packetAdapter.IsRunning() {
@@ -148,24 +150,39 @@ func recoverStoppedPacketAdapterLocked() bool {
 		}
 		xrayTun.Stop()
 		xrayFallbackReason = reason
-		if !startHevLocked("HEV (automatic fallback)") {
-			activePacketAdapter = nil
-			activeAdapterName = ""
-			xrayFallbackReason += "; HEV fallback failed to start"
-			return false
+		if startHevLocked("HEV (automatic fallback)") {
+			return true
 		}
-		return true
+		xrayFallbackReason += "; HEV fallback failed to start"
+		if packetAdapterReady(xrayTun) && vpnRecoveryAttempts < maxVpnRecoveryAttempts {
+			vpnRecoveryAttempts++
+			if xrayTun.Start(vpnTunFD, vpnSOCKSEndpoint) && xrayTun.IsRunning() {
+				activePacketAdapter = xrayTun
+				activeAdapterName = "Xray TUN (recovered)"
+				xrayFallbackReason += "; Xray restarted"
+				return true
+			}
+			if detail := xrayTun.LastError(); detail != "" {
+				xrayFallbackReason += "; Xray restart failed: " + detail
+			} else {
+				xrayFallbackReason += "; Xray restart failed"
+			}
+			xrayTun.Stop()
+		}
+		activePacketAdapter = nil
+		activeAdapterName = ""
+		return false
 	case packetAdapter != nil && failed == packetAdapter:
 		packetAdapter.Stop()
 		reason := "HEV packet adapter stopped unexpectedly"
-		if xrayTun != nil && xrayTun.Start(vpnTunFD, vpnSOCKSEndpoint) && xrayTun.IsRunning() {
+		if packetAdapterReady(xrayTun) && xrayTun.Start(vpnTunFD, vpnSOCKSEndpoint) && xrayTun.IsRunning() {
 			activePacketAdapter = xrayTun
 			activeAdapterName = "Xray TUN (recovered)"
 			xrayFallbackReason = reason + "; recovered with Xray"
 			return true
 		}
 		xrayError := ""
-		if xrayTun != nil {
+		if packetAdapterReady(xrayTun) {
 			xrayError = xrayTun.LastError()
 			xrayTun.Stop()
 		}
@@ -327,7 +344,7 @@ func AttachVpnTun(fd int) error {
 	activePacketAdapter = nil
 	activeAdapterName = ""
 	xrayFallbackReason = ""
-	hevAttempted := preferHEV && packetAdapter != nil && packetAdapter.SupportsUDP() && packetAdapter.SupportsIPv6()
+	hevAttempted := preferHEV && packetAdapterReady(packetAdapter)
 	if hevAttempted {
 		if startHevLocked("HEV (Serverless)") {
 			vpnActive = true
@@ -336,7 +353,7 @@ func AttachVpnTun(fd int) error {
 		vpnRecoveryAttempts++
 		xrayFallbackReason = "HEV Serverless startup failed"
 	}
-	if xrayTun != nil {
+	if packetAdapterReady(xrayTun) {
 		if xrayTun.Start(fd, endpoint) && xrayTun.IsRunning() {
 			activePacketAdapter = xrayTun
 			activeAdapterName = "Xray TUN"
