@@ -78,13 +78,18 @@ type score struct{ ok, bad int }
 type Fronter struct {
 	cfg Config
 
-	mu       sync.Mutex
-	scores   map[string]*score
-	media    map[string]*mediaHealth // fronted media caches that keep failing, by family+domain
-	ech      map[string]echEntry     // ECH configurations an edge accepted, by public name
-	accepted int
-	refused  int // total application refusals
-	disabled string
+	mu             sync.Mutex
+	scores         map[string]*score
+	media          map[string]*mediaHealth // fronted media caches that keep failing, by family+domain
+	ech            map[string]echEntry     // ECH configurations an edge accepted, by public name
+	accepted       int
+	refused        int // total application refusals
+	disabled       string
+	verifiedEdges  map[string]string
+	lastEdge       string
+	lastEdgeFamily string
+	lastEdgeStatus int
+	lastEdgeAt     time.Time
 }
 
 func New(cfg Config) *Fronter {
@@ -111,7 +116,7 @@ func New(cfg Config) *Fronter {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		}
 	}
-	return &Fronter{cfg: cfg, scores: map[string]*score{}, media: map[string]*mediaHealth{}}
+	return &Fronter{cfg: cfg, scores: map[string]*score{}, media: map[string]*mediaHealth{}, verifiedEdges: map[string]string{}}
 }
 
 func (f *Fronter) logf(format string, args ...any) {
@@ -273,6 +278,54 @@ func (f *Fronter) Stats() (accepted, refused int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.accepted, f.refused
+}
+
+func (f *Fronter) LastVerifiedEdge() (ip, family string, status int, at time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lastEdge, f.lastEdgeFamily, f.lastEdgeStatus, f.lastEdgeAt
+}
+
+func (f *Fronter) noteVerifiedEdge(fam *Family, conn net.Conn, status int) {
+	if status < 200 || status >= 400 {
+		return
+	}
+	addr := conn.RemoteAddr()
+	if addr == nil {
+		return
+	}
+	raw, _, err := net.SplitHostPort(addr.String())
+	if err != nil || !IsPublicEdgeIP(raw) {
+		return
+	}
+	ip := net.ParseIP(raw).String()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastEdge, f.lastEdgeFamily, f.lastEdgeStatus, f.lastEdgeAt = ip, fam.Name, status, time.Now()
+	for _, candidate := range f.cfg.PreferredEdges[fam.Name] {
+		if candidate == ip {
+			f.verifiedEdges[fam.Name] = ip
+			break
+		}
+	}
+}
+
+func (f *Fronter) preferredEdges(family string) []string {
+	ips := f.cfg.PreferredEdges[family]
+	f.mu.Lock()
+	last := f.verifiedEdges[family]
+	f.mu.Unlock()
+	if last == "" || len(ips) < 2 || ips[0] == last {
+		return ips
+	}
+	out := make([]string, 0, len(ips))
+	out = append(out, last)
+	for _, ip := range ips {
+		if ip != last {
+			out = append(out, ip)
+		}
+	}
+	return out
 }
 
 // Learned lists the fronts that worked, best first, as "family: front".
@@ -558,7 +611,7 @@ func (f *Fronter) try(ctx context.Context, fam *Family, fr Front, name string, p
 		// prevent recursion into this branch.
 		known := *fam
 		candidates := append([]string(nil), fam.Hints...)
-		preferred := f.cfg.PreferredEdges[fam.Name]
+		preferred := f.preferredEdges(fam.Name)
 		if len(preferred) > 0 {
 			// One measured candidate starts first, but a provider-only scan must
 			// not hide the known target-capable edges behind an entire pool.
@@ -583,7 +636,7 @@ func (f *Fronter) try(ctx context.Context, fam *Family, fr Front, name string, p
 			}
 		}
 	}
-	if preferred := f.cfg.PreferredEdges[fam.Name]; len(preferred) > 0 && (fr.ECH == "" || len(fam.Hints) == 0) {
+	if preferred := f.preferredEdges(fam.Name); len(preferred) > 0 && (fr.ECH == "" || len(fam.Hints) == 0) {
 		// Measured edges must get their attempt before a blocked resolver can
 		// consume the budget. A failed target TLS handshake can still fall back
 		// to the ordinary resolver/hints without changing front strategy.
@@ -837,6 +890,7 @@ func (s *session) Serve(client net.Conn, flight []byte) error {
 			firstStatus = status
 		}
 		s.f.note(s.fam, s.fr, status >= 200 && status < 400)
+		s.f.noteVerifiedEdge(s.fam, s.up, status)
 	})
 	if up > 0 {
 		s.f.noteMedia(s.fam, s.name, down > 0 && (firstStatus == 0 || firstStatus < 400 || firstStatus == 416))
