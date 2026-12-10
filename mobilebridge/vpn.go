@@ -1,5 +1,3 @@
-// Package mobilebridge exposes the KTest Go core to Android's UI and
-// VpnService. The Android platform does not choose network strategies.
 package mobilebridge
 
 import (
@@ -11,12 +9,6 @@ import (
 	"sync"
 )
 
-// AndroidVpnPacketAdapter is the HEV packet adapter for Android's TUN fd.
-// Implementations only run packet forwarding; they do not choose routes or
-// establish a separate Internet exit. Both HEV and Xray TUN forward flows
-// to the session's chosen loopback SOCKS endpoint.
-//
-// All methods intentionally use gomobile-bind-compatible primitive types.
 type AndroidVpnPacketAdapter interface {
 	Start(fd int, socksAddress string) bool
 	Stop()
@@ -30,8 +22,6 @@ type androidXrayTun interface {
 	LastError() string
 }
 
-// vpnTunPlan contains the address/route policy owned by the Go core. The
-// Kotlin VpnService only translates these values to Android Builder calls.
 type vpnTunPlan struct {
 	MTU         int    `json:"mtu"`
 	IPv4Address string `json:"ipv4_address"`
@@ -52,8 +42,6 @@ var defaultTunPlan = vpnTunPlan{
 	IPv4DNS: "1.1.1.1", IPv6DNS: "2606:4700:4700::1111",
 }
 
-// VpnTunPlan is Android's OS-level configuration translation input. The
-// existing Go networking core remains the single source of route policy.
 func VpnTunPlan() string {
 	raw, err := json.Marshal(defaultTunPlan)
 	if err != nil {
@@ -88,14 +76,9 @@ var xrayFallbackReason string
 var vpnRecoveryAttempts int
 var vpnActive bool
 
-// The Go SOCKS path implements UDP ASSOCIATE and encrypted packet DNS.
-// Non-DNS UDP is only relayed through a verified foreign exit and never sent
-// directly. The Android adapter still has to prove that it can start.
 var coreSOCKSUDPReady = true
 var coreIPv6VPNReady = true
 
-// SetAndroidVpnPacketAdapter registers HEV for the session's packet policy. No
-// transport or routing policy is implemented in this Kotlin adapter.
 func SetAndroidVpnPacketAdapter(adapter AndroidVpnPacketAdapter) {
 	vpnMu.Lock()
 	if vpnActive {
@@ -106,8 +89,6 @@ func SetAndroidVpnPacketAdapter(adapter AndroidVpnPacketAdapter) {
 	vpnMu.Unlock()
 }
 
-// SetAndroidXrayTunPaths configures the pinned Xray TUN adapter. At runtime,
-// Go chooses the adapter order by connection mode.
 func SetAndroidXrayTunPaths(nativeDir, privateDir string) {
 	vpnMu.Lock()
 	defer vpnMu.Unlock()
@@ -142,20 +123,20 @@ func startHevFallbackLocked() bool {
 
 const maxVpnRecoveryAttempts = 3
 
-// recoverStoppedPacketAdapterLocked runs only while vpnMu is held. It gives
-// each detected dataplane failure a bounded recovery cycle and never reports
-// an adapter active unless its process/native backend is running.
-func recoverStoppedPacketAdapterLocked() {
+func recoverStoppedPacketAdapterLocked() bool {
 	failed := activePacketAdapter
-	if !vpnActive || failed == nil || failed.IsRunning() {
-		return
+	if !vpnActive || failed == nil {
+		return false
+	}
+	if failed.IsRunning() {
+		return true
 	}
 	if vpnRecoveryAttempts >= maxVpnRecoveryAttempts {
 		failed.Stop()
 		activePacketAdapter = nil
 		activeAdapterName = ""
 		xrayFallbackReason = "Automatic packet-adapter recovery budget exhausted"
-		return
+		return false
 	}
 	vpnRecoveryAttempts++
 
@@ -171,7 +152,9 @@ func recoverStoppedPacketAdapterLocked() {
 			activePacketAdapter = nil
 			activeAdapterName = ""
 			xrayFallbackReason += "; HEV fallback failed to start"
+			return false
 		}
+		return true
 	case packetAdapter != nil && failed == packetAdapter:
 		packetAdapter.Stop()
 		reason := "HEV packet adapter stopped unexpectedly"
@@ -179,7 +162,7 @@ func recoverStoppedPacketAdapterLocked() {
 			activePacketAdapter = xrayTun
 			activeAdapterName = "Xray TUN (recovered)"
 			xrayFallbackReason = reason + "; recovered with Xray"
-			return
+			return true
 		}
 		xrayError := ""
 		if xrayTun != nil {
@@ -192,16 +175,18 @@ func recoverStoppedPacketAdapterLocked() {
 				xrayFallbackReason += ": " + xrayError
 			}
 			xrayFallbackReason += "; HEV restarted"
-			return
+			return true
 		}
 		activePacketAdapter = nil
 		activeAdapterName = ""
 		xrayFallbackReason = reason + "; Xray retry and HEV restart both failed"
+		return false
 	default:
 		failed.Stop()
 		activePacketAdapter = nil
 		activeAdapterName = ""
 		xrayFallbackReason = "Unknown Android packet adapter stopped"
+		return false
 	}
 }
 
@@ -237,12 +222,13 @@ func vpnReportWithRecoveryLocked(recoverAdapter bool) vpnReport {
 	default:
 		state.Available = true
 		if vpnActive {
-			// Recover the packet adapter itself without requiring a manual
-			// disconnect/reconnect. Each failure consumes a bounded retry budget.
+			runningAdapter := false
 			if recoverAdapter {
-				recoverStoppedPacketAdapterLocked()
+				runningAdapter = recoverStoppedPacketAdapterLocked()
+			} else if activePacketAdapter != nil {
+				runningAdapter = activePacketAdapter.IsRunning()
 			}
-			if activePacketAdapter != nil && activePacketAdapter.IsRunning() {
+			if runningAdapter {
 				state.Active = true
 				state.PacketAdapter = activeAdapterName
 				state.FallbackReason = xrayFallbackReason
@@ -269,14 +255,10 @@ func vpnReportWithRecoveryLocked(recoverAdapter bool) vpnReport {
 	return state
 }
 
-// VpnCapability is a machine-readable live capability check, not a promise
-// that a TUN session or network egress exists. Used by the owning service.
 func VpnCapability() string {
 	return vpnCapabilityJSON(true)
 }
 
-// VpnStatus observes the packet path without starting or recovering adapters.
-// Android UI must not compete with the service that owns tunnel lifecycle.
 func VpnStatus() string {
 	return vpnCapabilityJSON(false)
 }
@@ -292,9 +274,6 @@ func vpnCapabilityJSON(recoverAdapter bool) string {
 	return string(body)
 }
 
-// vpnPacketEndpoint chooses the packet path once for the whole TUN lifetime.
-// Dual-stack Serverless uses one official Xray mixed inbound across proxy,
-// TUN and adapter recovery. Single-family modes retain Go's family enforcement.
 func vpnPacketEndpoint(s *proxySession) (address string, preferHEV bool, err error) {
 	if s.mode == "serverless" && s.family == "both" {
 		if s.split || s.localCores == nil || len(s.localCores.upstreams) != 1 {
@@ -314,9 +293,6 @@ func vpnPacketEndpoint(s *proxySession) (address string, preferHEV bool, err err
 	return s.socks.Addr().String(), false, nil
 }
 
-// AttachVpnTun is called only AFTER Android consent + Builder.establish().
-// Dual-stack Serverless prefers HEV and one native profile. Xray's thin
-// SOCKS TUN is the fallback. Other modes retain their Xray-first policy.
 func AttachVpnTun(fd int) error {
 	if fd < 0 {
 		return errors.New("invalid Android TUN file descriptor")
@@ -407,19 +383,13 @@ func AttachVpnTun(fd int) error {
 	return nil
 }
 
-// StopVpnTun stops every possible packet process before Android closes its fd
-// or the Go SOCKS listener disappears.
 func StopVpnTun() {
 	vpnMu.Lock()
 	defer vpnMu.Unlock()
 	stopVpnTunLocked()
 }
 
-// stopVpnTunLocked requires vpnMu and never acquires proxyMu itself.
 func stopVpnTunLocked() {
-	// Android may call StopVpnTun from both proxy teardown and VpnService
-	// destruction. Once the fd and active adapter have been cleared, repeated
-	// calls must be cheap and must not stop a newly attached adapter.
 	if !vpnActive && vpnTunFD < 0 && vpnSOCKSEndpoint == "" &&
 		activePacketAdapter == nil && activeAdapterName == "" {
 		return
@@ -436,9 +406,6 @@ func stopVpnTunLocked() {
 	xrayFallbackReason = ""
 	vpnRecoveryAttempts = 0
 
-	// Keep the lifecycle lock until every old adapter has stopped. Otherwise a
-	// fast reconnect could attach a new TUN while this stale stop still tears
-	// down the newly started Xray/HEV process.
 	if driver != nil {
 		driver.Stop()
 	}
