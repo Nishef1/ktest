@@ -416,6 +416,7 @@ private fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRefr
     var busyDirect by remember(displayFamily, connected) { mutableStateOf(false) }
     var directError by remember(displayFamily, connected) { mutableStateOf<String?>(null) }
     var refresh by remember(displayFamily, connected) { mutableIntStateOf(0) }
+    var handledRefresh by remember(displayFamily, connected) { mutableIntStateOf(0) }
     // Bumped whenever the real (non-VPN) default network changes, so the
     // "Before" address follows Wi-Fi/cellular switches without restarting the app.
     var networkKey by remember { mutableIntStateOf(0) }
@@ -444,10 +445,21 @@ private fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRefr
         }.isSuccess
         onDispose { if (registered) runCatching { cm.unregisterNetworkCallback(cb) } }
     }
-    // Only a deliberate user action performs an IP lookup. A network
-    // change invalidates the display but does not wake the radio.
-    LaunchedEffect(refresh, displayFamily, connected) {
-        if (refresh == 0) return@LaunchedEffect
+    // One automatic lookup per app process, only while offline. Network
+    // changes invalidate the display but do not trigger additional lookups.
+    // Cancel the UI request on connection start; never publish a stale direct IP.
+    LaunchedEffect(refresh, displayFamily, connected, canRefresh) {
+        if (refresh == 0) {
+            if (connected) {
+                initialDirectIpCheck.set(true)
+                return@LaunchedEffect
+            }
+            if (!canRefresh || ProxyService.connectionState !in setOf("disconnected", "failed") ||
+                !initialDirectIpCheck.compareAndSet(false, true)) return@LaunchedEffect
+        } else {
+            if (refresh == handledRefresh || !canRefresh) return@LaunchedEffect
+            handledRefresh = refresh
+        }
         if (connected) {
             try {
                 context.startService(android.content.Intent(context, ProxyService::class.java).apply {
@@ -523,7 +535,7 @@ private fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRefr
                     color = K.amber, fontSize = 11.sp, lineHeight = 15.sp)
             }
         }
-        Text("Tap refresh to check IP. IPv4 and IPv6 are independent; an unavailable family does not mean the connection failed.",
+        Text("IP is checked once on app launch. Tap refresh for a new check. IPv4 and IPv6 are independent.",
             color = K.muted, fontSize = 11.sp, lineHeight = 15.sp)
         if (!error.isNullOrBlank()) {
             Text(error.take(150), color = K.amber, fontSize = 11.sp, lineHeight = 15.sp)
@@ -556,6 +568,7 @@ private fun IpRow(label: String, info: JSONObject?, tint: androidx.compose.ui.gr
 /** Survives tab switches/recomposition within the process. */
 private data class DirectIpSnapshot(val networkHandle: Long, val family: String, val report: JSONObject)
 private var lastDirectIp: DirectIpSnapshot? = null
+private val initialDirectIpCheck = java.util.concurrent.atomic.AtomicBoolean(false)
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
