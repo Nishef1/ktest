@@ -93,7 +93,7 @@ Packet DNS failures appear separately in proxy status and the connection screen.
 
 ## Source verification without APK/AAR output
 
-`bash android/scripts/check-sources.sh` generates the actual gomobile Java API, then compiles Kotlin against the unchanged checksum-pinned HEV 2.21.0 AAR and merges its actual manifest in a temporary copy. It requires Linux, Go, JDK 17+, Android platforms 36 and 37.1 and Gradle 9.6.0. It leaves `go.mod`/`go.sum` unchanged and builds **no native libraries, AARs or APKs**; the existing HEV AAR is downloaded and verified, not rebuilt. Go CI includes this source check and formatting of `mobilebridge`.
+`bash android/scripts/check-sources.sh` generates the actual gomobile Java API, then compiles Kotlin against the unchanged checksum-pinned HEV 2.21.0 AAR and merges its actual manifest in a temporary copy. It requires Linux, Go, JDK 17+, Android platforms 36 and 37.1 and Gradle 9.9.3. It leaves `go.mod`/`go.sum` unchanged and builds **no native libraries, AARs or APKs**; the existing HEV AAR is downloaded and verified, not rebuilt. Go CI includes this source check and formatting of `mobilebridge`.
 
 Passing it establishes Java/Kotlin source compatibility, including callback signatures. It does not establish native linkage, JNI loading, rendered UI, device traffic, leaks, battery use or reconnect on a phone. Production release publication remains separate from preview Actions artifacts.
 

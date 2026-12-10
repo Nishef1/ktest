@@ -35,7 +35,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
         with:
-          gradle-version: '9.6.0'
+          gradle-version: '9.9.3'
           cache-provider: basic
       - name: Install Android 36 and 37.1 with pinned NDK
         shell: bash
@@ -55,7 +55,7 @@ jobs:
         run: |
           set -euo pipefail
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-          MOBILE_VERSION=v0.0.0-20261011034528-197770444867
+          MOBILE_VERSION=v0.0.0-20261210021432-8278c22f72ca
           go install golang.org/x/mobile/cmd/gomobile@$MOBILE_VERSION
           go get -tool golang.org/x/mobile/cmd/gobind@$MOBILE_VERSION
           gomobile init
