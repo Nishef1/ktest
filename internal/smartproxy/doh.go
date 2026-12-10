@@ -20,13 +20,13 @@ type Resolver func(ctx context.Context, host string) ([]string, error)
 type DialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
 type DoHEndpoint struct {
-	URL        string // e.g. https://dns.google/resolve
-	Accept     string // optional Accept header
-	Addr       string // optional IP:port to dial instead of resolving the URL host
-	ServerName string // certificate name when Addr is used (default: URL host)
+	URL         string // e.g. https://dns.google/resolve
+	Accept      string // optional Accept header
+	Addr        string // optional IP:port to dial instead of resolving the URL host
+	ServerName  string // certificate name when Addr is used (default: URL host)
 	FrontSNI    string
 	VerifyNames []string
-	DialTLS func(ctx context.Context) (net.Conn, error)
+	DialTLS     func(ctx context.Context) (net.Conn, error)
 }
 
 var DefaultDoH = []DoHEndpoint{
