@@ -1,9 +1,9 @@
 # Engineering roadmap (reviewed 2026-10-21)
 
-## Upstream refresh (2026-11-23)
+## Upstream refresh (2026-12-10)
 
 - **Included:** pinned PattNG Xray-core v26.11.23 for Windows and Android; pinned
-  HEV 2.20.0 AAR matching PattNG P74 submodule; Serverless-for-Iran v65 A/B/OOB
+  HEV 2.21.0 AAR matching PattNG P81 submodule; Serverless-for-Iran v65 A/B/OOB
   on Windows and Android as separately selected, localhost-only direct-IP modes.
 - **Routing:** shared Go SmartProxy now periodically challenges an eligible
   alternative on application traffic; no idle phone network sweep. Windows
