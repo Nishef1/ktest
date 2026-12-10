@@ -60,7 +60,7 @@ jobs:
           go get -tool golang.org/x/mobile/cmd/gobind@$MOBILE_VERSION
           gomobile init
           mkdir -p android/app/libs
-          gomobile bind -target=android/arm64 -androidapi=26 -o android/app/libs/mobilebridge.aar ./mobilebridge
+          gomobile bind -target=android/arm64 -androidapi=26 -trimpath -ldflags='-s -w' -o android/app/libs/mobilebridge.aar ./mobilebridge
       - name: Prepare SHA-pinned HEV and Aether/Xray/ByeDPI executables
         shell: bash
         run: |

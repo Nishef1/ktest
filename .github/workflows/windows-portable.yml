@@ -28,7 +28,7 @@ jobs:
           # Full Go tests/vet run in the separate 'verify' workflow. Build and
           # native Windows smoke tests are sufficient for this packaging job.
           New-Item -ItemType Directory -Force -Path portable/ktest/cores, portable/ktest/profiles, portable/ktest/THIRD_PARTY, build/xray, build/byedpi, build/singbox, build/wintun | Out-Null
-          go build -trimpath -o portable/ktest/ktest.exe ./cmd/ktest
+          go build -trimpath -ldflags="-s -w" -o portable/ktest/ktest.exe ./cmd/ktest
           if ($LASTEXITCODE -ne 0) { throw "Build failed" }
       - name: Download and verify official cores
         shell: pwsh
@@ -256,6 +256,17 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "sing-box rejected production TUN $family config" }
           }
           Compress-Archive -Path portable/ktest -DestinationPath $zip -CompressionLevel Optimal
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
+          try {
+            "## Windows ZIP size: $((Get-Item $zip).Length) bytes" >> $env:GITHUB_STEP_SUMMARY
+            "| Largest ZIP entries | Uncompressed bytes | Compressed bytes |" >> $env:GITHUB_STEP_SUMMARY
+            "| --- | ---: | ---: |" >> $env:GITHUB_STEP_SUMMARY
+            $archive.Entries | Sort-Object CompressedLength -Descending | Select-Object -First 25 | ForEach-Object {
+              "| $($_.FullName) | $($_.Length) | $($_.CompressedLength) |" >> $env:GITHUB_STEP_SUMMARY
+            }
+          } finally {
+            $archive.Dispose()
+          }
           (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant() + "  $zip" | Set-Content -Encoding ascii "$zip.sha256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

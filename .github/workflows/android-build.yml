@@ -105,7 +105,7 @@ jobs:
           go get -tool golang.org/x/mobile/cmd/gobind@$MOBILE_VERSION
           gomobile init
           mkdir -p android/app/libs
-          gomobile bind -target=android/arm64 -androidapi=26 -o android/app/libs/mobilebridge.aar ./mobilebridge
+          gomobile bind -target=android/arm64 -androidapi=26 -trimpath -ldflags='-s -w' -o android/app/libs/mobilebridge.aar ./mobilebridge
       - name: Fetch pinned HEV Android tun2socks adapter
         run: bash android/scripts/fetch-hev-aar.sh
       - name: Prepare pinned official native cores
@@ -164,6 +164,20 @@ jobs:
           mkdir -p android/dist
           cp "$APK" "android/dist/KTest-Connection-android-arm64-v8a-v${{ steps.version.outputs.name }}.apk"
           sha256sum android/dist/*.apk
+          python3 - "$APK" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import os
+          import sys
+          import zipfile
+
+          path = sys.argv[1]
+          print(f"## APK size: {os.path.getsize(path):,} bytes")
+          print("| Largest APK entries | Uncompressed bytes | Compressed bytes |")
+          print("| --- | ---: | ---: |")
+          with zipfile.ZipFile(path) as apk:
+              entries = sorted(apk.infolist(), key=lambda item: item.compress_size, reverse=True)
+              for item in entries[:25]:
+                  print(f"| `{item.filename}` | {item.file_size:,} | {item.compress_size:,} |")
+          PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: KTest-Connection-android-arm64-v8a-v${{ steps.version.outputs.name }}
