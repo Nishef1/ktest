@@ -67,8 +67,9 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 	var client *net.UDPAddr
 	slots := make(chan struct{}, 8)
 	buffer := make([]byte, 65535)
+	const idle = 2 * time.Minute
+	_ = socket.SetReadDeadline(time.Now().Add(idle))
 	for {
-		_ = socket.SetReadDeadline(time.Now().Add(2 * time.Minute))
 		n, source, err := socket.ReadFromUDP(buffer)
 		if err != nil {
 			return
@@ -80,6 +81,7 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 		if err != nil {
 			continue
 		}
+		_ = socket.SetReadDeadline(time.Now().Add(idle))
 		if client == nil {
 			clientPort, client = source.Port, source
 		}
@@ -142,6 +144,7 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 					if err != nil {
 						continue
 					}
+					_ = conn.SetReadDeadline(time.Now().Add(idle))
 					entry = directSocket{conn: conn, done: make(chan struct{})}
 					directSockets[key] = entry
 					jobs.Add(1)
@@ -155,13 +158,16 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 							if err != nil {
 								return
 							}
+							_ = conn.SetReadDeadline(time.Now().Add(idle))
 							packet, err := udpPacket(host, port, buf[:n])
 							if err == nil {
+								_ = socket.SetReadDeadline(time.Now().Add(idle))
 								_, _ = socket.WriteToUDP(packet, target)
 							}
 						}
 					}(conn, entry.done, destination, dstPort, source)
 				}
+				_ = entry.conn.SetReadDeadline(time.Now().Add(idle))
 				if _, err := entry.conn.Write(payload); err != nil {
 					_ = entry.conn.Close()
 					delete(directSockets, key)
@@ -225,6 +231,7 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 						if received != nil {
 							received.Store(time.Now().UnixNano())
 						}
+						_ = socket.SetReadDeadline(time.Now().Add(idle))
 						_, _ = socket.WriteToUDP(buf[:n], target)
 					}
 				}
