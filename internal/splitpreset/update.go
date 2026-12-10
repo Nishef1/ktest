@@ -18,7 +18,7 @@ import (
 const cacheName = "iran-direct-rules.json"
 
 var updateMu sync.Mutex
-var cacheMu sync.Mutex // serialize local reads and publication, not network I/O
+var cacheMu sync.Mutex
 
 type cacheFile struct {
 	Data string `json:"data"`
@@ -26,7 +26,6 @@ type cacheFile struct {
 }
 
 func LoadIranCache(dir string) error {
-	// Cache publication is atomic; readers must never wait for a network fetch.
 	cacheMu.Lock()
 	defer cacheMu.Unlock()
 	if dir == "" {
@@ -97,7 +96,12 @@ type checkState struct {
 
 func readCheck(dir string) checkState {
 	var state checkState
-	raw, err := os.ReadFile(filepath.Join(dir, checkName))
+	file, err := os.Open(filepath.Join(dir, checkName))
+	if err != nil {
+		return state
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, 1025))
 	if err == nil && len(raw) <= 1024 {
 		_ = json.Unmarshal(raw, &state)
 	}
@@ -115,7 +119,6 @@ func checkDelay(state checkState, now time.Time) time.Duration {
 	return max(0, interval-now.Sub(state.At))
 }
 
-// CheckSummary describes the last actual check, not the upstream release date.
 func CheckSummary(dir string) string {
 	state := readCheck(dir)
 	if state.At.IsZero() {
@@ -128,8 +131,6 @@ func CheckSummary(dir string) string {
 	return IranSet().Summary() + " | " + result + " " + state.At.Local().Format("2006-01-02 15:04")
 }
 
-// RefreshIran is the explicit manual action; automatic checks use the session's
-// SOCKS listener instead of relying on direct access to GitHub.
 func RefreshIran(dir string) (string, error) {
 	return refresh(context.Background(), dir, "", true)
 }
@@ -150,7 +151,6 @@ func refresh(ctx context.Context, dir, socks string, force bool) (string, error)
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	defer transport.CloseIdleConnections()
 	if socks != "" {
-		// Never fall back to direct HTTP when the selected session cannot fetch.
 		transport.Proxy = http.ProxyURL(&url.URL{Scheme: "socks5h", Host: socks})
 	}
 	client := &http.Client{Transport: transport, Timeout: 12 * time.Second}
@@ -162,14 +162,12 @@ func refresh(ctx context.Context, dir, socks string, force bool) (string, error)
 	return summary, err
 }
 
-// AutoRefresh owns at most one sleeping timer per connected session.
-// It checks only the small hash when unchanged; shutdown cancels network I/O.
 func AutoRefresh(ctx context.Context, dir, socks string) {
 	if dir == "" || socks == "" {
 		return
 	}
+	delay := checkDelay(readCheck(dir), time.Now())
 	for ctx.Err() == nil {
-		delay := checkDelay(readCheck(dir), time.Now())
 		if delay > 0 {
 			timer := time.NewTimer(delay)
 			select {
@@ -179,19 +177,13 @@ func AutoRefresh(ctx context.Context, dir, socks string) {
 			case <-timer.C:
 			}
 		}
+		if ctx.Err() != nil {
+			return
+		}
 		_, _ = refresh(ctx, dir, socks, false)
-		// Respect persisted success/failure cadence, with a bounded fallback
-		// when metadata is unavailable or another updater holds the lock.
 		delay = checkDelay(readCheck(dir), time.Now())
 		if delay <= 0 {
 			delay = retryInterval
-		}
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
 		}
 	}
 }
