@@ -2,8 +2,8 @@
 
 ## Upstream refresh (2026-12-10)
 
-- **Included:** pinned PattNG Xray-core v26.11.23 for Windows and Android; pinned
-  HEV 2.21.0 AAR matching PattNG P81 submodule; Serverless-for-Iran v65 A/B/OOB
+- **Included:** pinned PattNG Xray-core v26.12.8 for Windows and Android; pinned
+  HEV 2.21.0 AAR matching PattNG P81 submodule; Serverless-for-Iran v68 A/B/OOB
   on Windows and Android as separately selected, localhost-only direct-IP modes.
 - **Routing:** shared Go SmartProxy now periodically challenges an eligible
   alternative on application traffic; no idle phone network sweep. Windows
