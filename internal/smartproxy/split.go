@@ -19,16 +19,12 @@ var splitFake4 = netip.MustParsePrefix("198.19.0.0/16")
 var splitFake6 = netip.MustParsePrefix("2001:2:0:ffff::/64")
 var splitPoison = netip.MustParsePrefix("10.10.34.0/24")
 
-// Reserve identities across reconnects within the process. A stale address
-// cannot be reassigned to another name while an Android DNS cache holds it.
 var splitIdentities = struct {
 	sync.Mutex
 	byName map[string]netip.Addr
 	used   map[netip.Addr]bool
 }{byName: map[string]netip.Addr{}, used: map[netip.Addr]bool{}}
 
-// SplitPolicy is owned by one Android VPN session. Only explicit rules can
-// open a direct socket. Real shared CDN addresses are never learned as bypasses.
 type SplitPolicy struct {
 	iran   *splitpreset.DomainSet
 	exact  map[string]bool
@@ -117,8 +113,6 @@ func splitSafeIP(ip netip.Addr) bool {
 		!splitFake(ip) && !splitPoison.Contains(ip)
 }
 
-// target returns a direct target and the address family. Unknown synthetic
-// addresses must be rejected, never repurposed as real or shared IP routes.
 func (p *SplitPolicy) target(host string) (name, family string, direct, reject bool) {
 	if p == nil {
 		return "", "", false, false
@@ -153,8 +147,6 @@ func (p *SplitPolicy) target(host string) (name, family string, direct, reject b
 	return "", "", false, false
 }
 
-// fake allocates stable addresses for this session, without eviction or reuse.
-// Random allocation avoids sequential cross-session aliasing; TTL is short.
 func (p *SplitPolicy) fake(name string, v6 bool) (netip.Addr, error) {
 	key := name + "/4"
 	if v6 {
@@ -230,8 +222,6 @@ func (p *SplitPolicy) exchange(next func(context.Context, []byte) ([]byte, error
 	}
 }
 
-// Android excludes KTest's own UID from the VPN. Resolve only an explicitly
-// bypassed destination on that network, then dial a validated numeric address.
 func (p *Proxy) splitDial(ctx context.Context, network, name, port, family string) (net.Conn, error) {
 	if p.singleFamily() {
 		if p.cfg.DestinationFamily == "ipv4" {
@@ -243,9 +233,11 @@ func (p *Proxy) splitDial(ctx context.Context, network, name, port, family strin
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	var ips []netip.Addr
+	resolved := false
 	if ip, err := netip.ParseAddr(name); err == nil {
 		ips = []netip.Addr{ip}
 	} else {
+		resolved = true
 		var err error
 		ips, err = net.DefaultResolver.LookupNetIP(ctx, "ip"+family, name)
 		if err != nil {
@@ -255,7 +247,8 @@ func (p *Proxy) splitDial(ctx context.Context, network, name, port, family strin
 	var last error = errors.New("no safe direct destination address")
 	for _, ip := range ips {
 		ip = ip.Unmap()
-		if !splitSafeIP(ip) || family == "4" && !ip.Is4() || family == "6" && ip.Is4() {
+		if !splitSafeIP(ip) || resolved && (ip.IsPrivate() || ip.IsLinkLocalUnicast()) ||
+			family == "4" && !ip.Is4() || family == "6" && ip.Is4() {
 			continue
 		}
 		conn, err := (&net.Dialer{Timeout: 4 * time.Second}).DialContext(ctx, network+family, net.JoinHostPort(ip.String(), port))
