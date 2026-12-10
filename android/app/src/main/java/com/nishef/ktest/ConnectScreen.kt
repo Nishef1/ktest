@@ -121,7 +121,8 @@ internal fun ConnectScreen(
                     ActivePacketDetails(vpnReport, ipv6RouteInstalled)
                 }
             }
-            EndpointsPanel(status, routeReport, checkingRoute, onCheckRoute, onCopy)
+            EndpointsPanel(status, routeReport, checkingRoute, onCheckRoute, onCopy,
+                nativePacketRoute = vpnActive && vpnReport.optString("packet_route") == "Native Serverless SOCKS")
         }
         // Connection details are below the core controls.
         CoverageCard(coverage, onCoverage, !locked)
@@ -165,7 +166,20 @@ internal fun ActivePacketDetails(report: JSONObject, ipv6RouteInstalled: Boolean
     if (report.has("domain_inspection")) {
         KeyValue("TUN domain inspection", if (report.optBoolean("domain_inspection")) "Enabled" else "Off · original destination")
     }
-    KeyValue("IPv6 route", if (ipv6RouteInstalled) "Installed" else "Not installed")
+    val family = report.optString("destination_family")
+    if (family.isNotBlank()) {
+        KeyValue("Destination policy", when (family) {
+            "ipv4" -> "IPv4 only"
+            "ipv6" -> "IPv6 only"
+            "both" -> "IPv4 + IPv6"
+            else -> family
+        })
+    }
+    KeyValue("IPv6 route", when {
+        ipv6RouteInstalled -> "Installed"
+        family == "ipv4" -> "Not requested"
+        else -> "Not installed"
+    })
     report.optInt("mtu").takeIf { it > 0 }?.let { KeyValue("MTU", "$it bytes") }
     report.optInt("recovery_limit").takeIf { it > 0 }?.let {
         KeyValue("Recovery budget used", "${report.optInt("recovery_used")} / $it")
@@ -889,7 +903,7 @@ private fun UpstreamPanel(mode: String, upstream: String, onUpstream: (String) -
 @Composable
 private fun EndpointsPanel(
     status: JSONObject, routeReport: JSONObject?, checking: Boolean,
-    onCheckRoute: () -> Unit, onCopy: (String) -> Unit
+    onCheckRoute: () -> Unit, onCopy: (String) -> Unit, nativePacketRoute: Boolean
 ) {
     Panel {
         SectionLabel("Local proxy")
@@ -915,16 +929,17 @@ private fun EndpointsPanel(
         }
         if (status.optString("mode") == "serverless") {
             KeyValue("DNS policy", status.optString("dns_policy").ifBlank { "Pinned Xray DNS" })
-            Note("Go DNS counters do not cover the native profile's internal DNS queries.")
+            Note(if (nativePacketRoute) "Device traffic goes directly to native Serverless SOCKS; Go counters only cover the local Go proxy."
+                else "Go DNS counters do not cover the native profile's internal DNS queries.")
         }
         if (status.optString("dns_error").isNotBlank()) {
             Note("Last DNS transport failure (${status.optInt("dns_failures")}): ${status.optString("dns_error")}", Tone.Warn)
         }
         // Aggregate transport observations contain no URLs, IPs, headers,
         // cookies or account data. They do not prove a particular app used QUIC.
-        if (status.optInt("tcp_attempts") > 0 || status.optInt("udp_failures") > 0) {
-            KeyValue("TCP", "${status.optInt("tcp_attempts")} attempts · ${status.optInt("tcp_failures")} failed")
-            KeyValue("UDP", "${status.optInt("udp_associations")} sessions · ${status.optInt("udp_failures")} failed")
+        if (status.optInt("tcp_attempts") > 0 || status.optInt("udp_associations") > 0 || status.optInt("udp_failures") > 0) {
+            KeyValue("Go TCP", "${status.optInt("tcp_attempts")} attempts · ${status.optInt("tcp_failures")} failed")
+            KeyValue("Go UDP", "${status.optInt("udp_associations")} sessions · ${status.optInt("udp_failures")} failed")
             val method = status.optString("last_route")
             if (method.isNotBlank()) Note("Last observed route: $method · first response: ${status.optLong("last_route_ms")} ms · connect: ${status.optLong("last_connect_ms")} ms")
             val lastFailure = status.optString("last_failure")
