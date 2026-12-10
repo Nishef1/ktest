@@ -89,11 +89,23 @@ func TestDoHResolvesCachesAndVerifiesCertificates(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
-		if r.URL.Query().Get("name") != "youtube.com" || r.URL.Query().Get("type") != "A" {
+		if r.URL.Query().Get("type") != "A" {
 			http.Error(w, "bad query", 400)
 			return
 		}
-		w.Write([]byte(`{"Status":0,"Answer":[{"type":5,"TTL":60,"data":"alias.example."},{"type":1,"TTL":120,"data":"142.250.1.1"}]}`))
+		switch r.URL.Query().Get("name") {
+		case "youtube.com":
+			_, _ = fmt.Fprint(w, `{"Status":0,"Answer":[{"type":5,"TTL":60,"data":"alias.example."},{"type":1,"TTL":120,"data":"142.250.1.1"}]}`)
+		case "zero.example":
+			_, _ = fmt.Fprint(w, `{"Status":0,"Answer":[{"type":1,"TTL":0,"data":"142.250.1.1"}]}`)
+		case "alias.example":
+			_, _ = fmt.Fprint(w, `{"Status":0,"Answer":[{"type":5,"TTL":0,"data":"target.example."},{"type":1,"TTL":120,"data":"142.250.1.1"}]}`)
+		case "aged.example":
+			w.Header().Set("Age", "60")
+			_, _ = fmt.Fprint(w, `{"Status":0,"Answer":[{"type":1,"TTL":60,"data":"142.250.1.1"}]}`)
+		default:
+			http.Error(w, "bad query", 400)
+		}
 	}))
 	defer srv.Close()
 	pool := x509.NewCertPool()
@@ -110,6 +122,17 @@ func TestDoHResolvesCachesAndVerifiesCertificates(t *testing.T) {
 	}
 	if hits.Load() != 1 {
 		t.Fatalf("answer not cached: %d requests", hits.Load())
+	}
+	for _, host := range []string{"zero.example", "alias.example", "aged.example"} {
+		before := hits.Load()
+		for i := 0; i < 2; i++ {
+			if ips, err := r(context.Background(), host); err != nil || len(ips) != 1 {
+				t.Fatalf("%s: %v %v", host, ips, err)
+			}
+		}
+		if hits.Load()-before != 2 {
+			t.Fatalf("%s: expired answer was cached", host)
+		}
 	}
 	if ips, _ := r(context.Background(), "10.1.2.3"); len(ips) != 1 || ips[0] != "10.1.2.3" {
 		t.Fatalf("IP literal changed: %v", ips)
