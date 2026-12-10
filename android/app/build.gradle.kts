@@ -5,9 +5,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Dedicated preview signing is optional for local developers. The preview APK
-// workflow requires it explicitly; partial configuration must never fall back
-// to a new developer debug key. Production signing is configured separately.
 val previewSigningEnv = listOf(
     "KTEST_PREVIEW_KEYSTORE_PATH", "KTEST_PREVIEW_KEYSTORE_PASSWORD",
     "KTEST_PREVIEW_KEY_ALIAS", "KTEST_PREVIEW_KEY_PASSWORD"
@@ -30,15 +27,10 @@ android {
 
     defaultConfig {
         applicationId = "com.nishef.ktest"
-        // Pinned HEV 2.20.0 requires Android 10; do not override its manifest.
         minSdk = 29
         targetSdk = 35
-        // Monotonic Android package revision; not a CPU architecture version.
-        // Release builds pass -PktestVersionCode / -PktestVersionName.
         versionCode = providers.gradleProperty("ktestVersionCode").orNull?.toInt() ?: 26
         versionName = providers.gradleProperty("ktestVersionName").orNull ?: "0.5.6-preview"
-        // The default device build remains ARM. Explicit x86_64 selection is
-        // for emulator validation against the same packaged upstream cores.
         ndk { abiFilters += (providers.gradleProperty("ktestAbis").orNull
             ?.split(",") ?: listOf("armeabi-v7a", "arm64-v8a")) }
     }
@@ -60,8 +52,6 @@ android {
         }
     }
 
-    // R8 shrinks code and resources; keep rules for the gomobile and HEV JNI
-    // classes live in proguard-rules.pro. -PktestMinify=false turns it off.
     val minify = providers.gradleProperty("ktestMinify").orNull != "false"
     buildTypes {
         listOf("debug", "release").forEach { name ->
@@ -83,11 +73,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    // The existing native cores are separate executables, invoked from the
-    // read-only package nativeLibraryDir rather than writable app storage.
     packaging {
         jniLibs.useLegacyPackaging = true
-        // Runtime hashes refer to the unmodified upstream executables.
         jniLibs.keepDebugSymbols += setOf(
             "**/libaether.so", "**/libpsiphon-tunnel-core.so", "**/liblyrebird.so", "**/libciadpi.so", "**/libxray.so"
         )
@@ -97,10 +84,7 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
-    // Built from the real ktest Go core; not a placeholder/mock.
     implementation(files("libs/mobilebridge.aar"))
-    // Transport adapter only; the KTest Go core owns routing/verification.
-    // SHA-256 pinned and fetched only in a manually approved Android build.
     implementation(files("libs/hev-socks5-tunnel.aar"))
     val composeBom = platform("androidx.compose:compose-bom:2025.09.01")
     implementation(composeBom)
