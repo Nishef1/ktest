@@ -22,24 +22,26 @@ import (
 type cdnScanResult = edges.ScanResult
 
 type cdnScan struct {
-	Running       bool            `json:"running"`
-	Canceled      bool            `json:"canceled"`
-	Attempted     int             `json:"attempted"`
-	Budget        int             `json:"budget"`
-	Goal          int             `json:"goal"`
-	VerifiedHTTP  []string        `json:"verified_http"`
-	ReachedGoal   bool            `json:"reached_goal"`
-	ElapsedMS     int64           `json:"elapsed_ms"`
-	Error         string          `json:"error,omitempty"`
-	Note          string          `json:"note"`
-	Provider      string          `json:"provider"`
-	Family        string          `json:"family"`
-	Source        string          `json:"source,omitempty"`
-	Results       []cdnScanResult `json:"results"`
-	TotalVerified int             `json:"total_verified"`
-	Unlimited     bool            `json:"unlimited"`
-	Exhausted     bool            `json:"exhausted"`
-	ExportPath    string          `json:"export_path"`
+	Running        bool            `json:"running"`
+	Canceled       bool            `json:"canceled"`
+	NetworkChanged bool           `json:"network_changed"`
+	CacheSaved     bool            `json:"cache_saved"`
+	Attempted      int             `json:"attempted"`
+	Budget         int             `json:"budget"`
+	Goal           int             `json:"goal"`
+	VerifiedHTTP   []string        `json:"verified_http"`
+	ReachedGoal    bool            `json:"reached_goal"`
+	ElapsedMS      int64           `json:"elapsed_ms"`
+	Error          string          `json:"error,omitempty"`
+	Note           string          `json:"note"`
+	Provider       string          `json:"provider"`
+	Family         string          `json:"family"`
+	Source         string          `json:"source,omitempty"`
+	Results        []cdnScanResult `json:"results"`
+	TotalVerified  int             `json:"total_verified"`
+	Unlimited      bool            `json:"unlimited"`
+	Exhausted      bool            `json:"exhausted"`
+	ExportPath     string          `json:"export_path"`
 }
 
 var scanMu sync.Mutex
@@ -212,20 +214,23 @@ func runCDNScan(ctx context.Context, cancel context.CancelFunc, provider, family
 	if writeFailed {
 		failure = "could not complete private scan export"
 	}
-	if dir != "" && len(best) > 0 && !writeFailed {
-		if cdnCacheNetwork() != network {
-			cacheFailed = true
-			failure = "network changed during scan; results exported but not saved for connection"
-		} else if saveVerifiedCDNEdges(dir, edges.VerifiedCache{Provider: provider, Network: network, Family: family, Source: preset.Source, VerifiedAt: time.Now().UTC(), Results: best}) != nil {
+	scanMu.Lock()
+	defer scanMu.Unlock()
+	if scanState.NetworkChanged || cdnCacheNetwork() != network {
+		scanState.NetworkChanged = true
+		cacheFailed = true
+		failure = "network changed during scan; results not saved for connection"
+	} else if dir != "" && len(best) > 0 && !writeFailed {
+		if saveVerifiedCDNEdges(dir, edges.VerifiedCache{Provider: provider, Network: network, Family: family, Source: preset.Source, VerifiedAt: time.Now().UTC(), Results: best}) != nil {
 			cacheFailed = true
 			failure = "scan finished but verified provider edges could not be saved"
+		} else {
+			scanState.CacheSaved = true
 		}
 	}
 	if file != nil {
 		os.Remove(file.Name())
 	}
-	scanMu.Lock()
-	defer scanMu.Unlock()
 	if scanState.Canceled && errors.Is(err, context.Canceled) && !writeFailed && !cacheFailed {
 		failure = ""
 	}
@@ -308,6 +313,16 @@ func CancelCDNScan() {
 	scanMu.Lock()
 	defer scanMu.Unlock()
 	if scanCancel != nil {
+		scanState.Canceled = true
+		scanCancel()
+	}
+}
+
+func InvalidateCDNScanNetwork() {
+	scanMu.Lock()
+	defer scanMu.Unlock()
+	if scanCancel != nil {
+		scanState.NetworkChanged = true
 		scanState.Canceled = true
 		scanCancel()
 	}
