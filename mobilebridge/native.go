@@ -30,6 +30,35 @@ type nativeOptions struct {
 	// deliberately keeps its existing identity serialization.
 	identityChecks       map[string]error
 	preferCachedIdentity bool
+	profileHelp          *nativeProfileHelp
+}
+
+// Session-owned cache, used only by the sequential Aether/Psiphon launchers.
+// Every launch still validates its effective profile against the same executable.
+type nativeProfileHelp struct {
+	binary string
+	help   string
+}
+
+func inspectNativeProfiles(ctx context.Context, cache *nativeProfileHelp, binary string, profiles []aether.Profile) ([]aether.Profile, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if cache == nil {
+		return aether.InspectProfiles(ctx, binary, profiles)
+	}
+	if cache.binary != binary || cache.help == "" {
+		help, err := aether.InspectProfileHelp(ctx, binary)
+		if err != nil {
+			return nil, err
+		}
+		cache.binary, cache.help = binary, help
+	}
+	return aether.SupportedProfiles(profiles, cache.help), nil
+}
+
+func nativeSelectionUsesECH(method string) bool {
+	return method == "" || method == "auto" || aether.UsesMASQUE(method)
 }
 
 type nativeCore struct {
@@ -234,7 +263,8 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	memoryKey := sharedOuterHistoryKey(o)
 	_, warm := freshNativeHint(o.privateDir, memoryKey)
 	ech, ip := "", ""
-	if !warm {
+	allowECH := nativeSelectionUsesECH(o.method)
+	if !warm && allowECH {
 		ech, ip = discoverNativeECH(ctx)
 	}
 	profiles, err := nativeAutoCandidatesWithECHAndPrivateDir(o.carrier != "", ech, ip, o.privateDir)
@@ -253,8 +283,9 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	attempts = preferNativeTLSHistory(attempts, o.privateDir, hintKey)
 	var lastErr error
 	o.identityChecks = make(map[string]error)
+	o.profileHelp = &nativeProfileHelp{}
 	for i := 0; i < len(attempts); i++ {
-		if i == 1 && warm {
+		if i == 1 && warm && allowECH {
 			// The remembered route did not connect. Discover independent ECH
 			// once, as a fallback, without repeating existing candidates.
 			ech, ip = discoverNativeECH(ctx)
@@ -352,7 +383,7 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 			return nil, fmt.Errorf("migrate existing Android WARP identity: %w", err)
 		}
 	}
-	supported, err := aether.InspectProfiles(ctx, paths.Aether, []aether.Profile{p})
+	supported, err := inspectNativeProfiles(ctx, o.profileHelp, paths.Aether, []aether.Profile{p})
 	if err != nil {
 		return nil, err
 	}
@@ -376,7 +407,7 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 		gatewayMemory.restore()
 	}
 	if region := aether.WithPsiphonRegion(p, currentPsiphonRegion()); region.Has("--psiphon-region") && !p.Has("--psiphon-region") {
-		if ok, inspectErr := aether.InspectProfiles(ctx, paths.Aether, []aether.Profile{region}); inspectErr == nil && len(ok) > 0 {
+		if ok, inspectErr := inspectNativeProfiles(ctx, o.profileHelp, paths.Aether, []aether.Profile{region}); inspectErr == nil && len(ok) > 0 {
 			p = ok[0]
 		}
 	}
@@ -384,7 +415,7 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 		// Edges this network verified in CDN scans are tried first by
 		// Psiphon's fronting; its own built-in lists still follow.
 		withEdges := aether.Profile{Label: p.Label, Args: append(append([]string(nil), p.Args...), "--psiphon-cdn-ips", strings.Join(edges, ","))}
-		if ok, inspectErr := aether.InspectProfiles(ctx, paths.Aether, []aether.Profile{withEdges}); inspectErr == nil && len(ok) > 0 {
+		if ok, inspectErr := inspectNativeProfiles(ctx, o.profileHelp, paths.Aether, []aether.Profile{withEdges}); inspectErr == nil && len(ok) > 0 {
 			p = ok[0]
 		}
 	}
