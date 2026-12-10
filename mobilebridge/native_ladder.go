@@ -235,6 +235,9 @@ func launchPsiphonTorLadder(ctx context.Context, mode string, o nativeOptions) (
 		attempts = preferRememberedStandalone(attempts, o.privateDir, standaloneKey)
 	}
 	o.identityChecks = make(map[string]error)
+	if mode == "psiphon" {
+		o.profileHelp = &nativeProfileHelp{}
+	}
 	chainCtx := ctx
 	if mode == "psiphon" && (o.method == "" || o.method == "auto") {
 		if deadline, ok := ctx.Deadline(); ok {
