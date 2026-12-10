@@ -117,6 +117,12 @@ internal fun ConnectScreen(
         }
         if (scanBusy) Note("A CDN scan is running. Stop it in Tools before connecting or testing routes.", Tone.Warn)
         if (state != LinkState.Active) ModeCard(activeMode, !locked, onMode)
+        var connectionOptionsOpen by rememberSaveable { mutableStateOf(false) }
+        if (state != LinkState.Active) ConnectionOptionsSummary(coverage, destinationFamily, locked, connectionOptionsOpen) {
+            connectionOptionsOpen = !connectionOptionsOpen
+        }
+        if (state != LinkState.Active && connectionOptionsOpen) ConnectionOptionsControls(
+            coverage, destinationFamily, locked, onCoverage, onDestinationFamily)
         PublicIpPanel(state == LinkState.Active, destinationFamily, !locked || state == LinkState.Active,
             verifiedExit, exitBusy, exitError)
         if (state == LinkState.Active) {
@@ -138,32 +144,11 @@ internal fun ConnectScreen(
             EndpointsPanel(status, routeReport, checkingRoute, onCheckRoute, onCopy,
                 nativePacketRoute = vpnActive && vpnReport.optString("packet_route") == "Native Serverless SOCKS")
         }
-        var connectionOptionsOpen by rememberSaveable { mutableStateOf(false) }
-        Panel(onClick = { connectionOptionsOpen = !connectionOptionsOpen }) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconTile(KIcons.Route, K.cyan)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Connection options", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text((if (coverage == "proxy") "Proxy" else "VPN") + " · " +
-                        when (destinationFamily) { "ipv4" -> "IPv4 only"; "ipv6" -> "IPv6 only"; else -> "IPv4 + IPv6" } +
-                        if (locked) " · Locked" else "", color = K.muted, fontSize = 12.sp)
-                }
-                Icon(KIcons.ExpandMore, null, tint = K.muted,
-                    modifier = Modifier.rotate(if (connectionOptionsOpen) 180f else 0f))
-            }
+        if (state == LinkState.Active) ConnectionOptionsSummary(coverage, destinationFamily, locked, connectionOptionsOpen) {
+            connectionOptionsOpen = !connectionOptionsOpen
         }
-        if (connectionOptionsOpen) {
-        CoverageCard(coverage, onCoverage, !locked)
-        Panel {
-            SectionLabel("Destination IP family")
-            Segmented(listOf("ipv4" to "IPv4 only", "both" to "Both", "ipv6" to "IPv6 only"),
-                destinationFamily, onDestinationFamily, enabled = !locked)
-            Text("Enforced for KTest-managed TCP and UDP destinations. DNS uses the selected address family; incompatible destinations fail instead of falling back. The native carrier and DNS infrastructure may use a different family. TLS fronting is disabled in single-family modes.",
-                color = K.muted, fontSize = 12.sp, lineHeight = 17.sp)
-            if (locked) Text("Disconnect to change the destination family.", color = K.faint, fontSize = 11.sp)
-        }
-        }
+        if (state == LinkState.Active && connectionOptionsOpen) ConnectionOptionsControls(
+            coverage, destinationFamily, locked, onCoverage, onDestinationFamily)
         if (activeMode.id == "serverless") {
             Note("Serverless uses the ISP's public IP. VPN coverage routes device apps through the local Xray core; it does not create a foreign exit.", Tone.Warn)
             if (destinationFamily != "both") Note("Single-family mode disables FakeDNS and CDN destination rewrites to enforce numeric destinations. Both preserves the native profile.", Tone.Warn)
@@ -456,6 +441,39 @@ private fun PowerOrb(state: LinkState, exitConfirmed: Boolean, connectBlocked: B
 }
 
 @Composable
+private fun ConnectionOptionsSummary(coverage: String, destinationFamily: String, locked: Boolean,
+                                     expanded: Boolean, onToggle: () -> Unit) {
+    Panel(onClick = onToggle) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(KIcons.Route, K.cyan)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Connection options", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text((if (coverage == "proxy") "Proxy" else "VPN") + " · " +
+                    when (destinationFamily) { "ipv4" -> "IPv4 only"; "ipv6" -> "IPv6 only"; else -> "IPv4 + IPv6" } +
+                    if (locked) " · Locked" else "", color = K.muted, fontSize = 12.sp)
+            }
+            Icon(KIcons.ExpandMore, null, tint = K.muted,
+                modifier = Modifier.rotate(if (expanded) 180f else 0f))
+        }
+    }
+}
+
+@Composable
+private fun ConnectionOptionsControls(coverage: String, destinationFamily: String, locked: Boolean,
+                                      onCoverage: (String) -> Unit, onDestinationFamily: (String) -> Unit) {
+    CoverageCard(coverage, onCoverage, !locked)
+    Panel {
+        SectionLabel("Destination IP family")
+        Segmented(listOf("ipv4" to "IPv4 only", "both" to "Both", "ipv6" to "IPv6 only"),
+            destinationFamily, onDestinationFamily, enabled = !locked)
+        Text("Enforced for KTest-managed TCP and UDP destinations. DNS uses the selected address family; incompatible destinations fail instead of falling back. The native carrier and DNS infrastructure may use a different family. TLS fronting is disabled in single-family modes.",
+            color = K.muted, fontSize = 12.sp, lineHeight = 17.sp)
+        if (locked) Text("Disconnect to change the destination family.", color = K.faint, fontSize = 11.sp)
+    }
+}
+
+@Composable
 private fun CoverageCard(coverage: String, onCoverage: (String) -> Unit, enabled: Boolean) {
     val vpn = coverage != "proxy"
     Panel {
@@ -695,9 +713,9 @@ private fun ModeCard(active: ConnectionMode, enabled: Boolean, onMode: (String) 
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text("Connection mode", color = K.text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-            Text("Each mode keeps the desktop client's routing policy.", color = K.muted, fontSize = 13.sp)
-            Spacer(Modifier.height(6.dp))
-            modes.forEach { mode ->
+            Text("Choose the connection profile for your next session.", color = K.muted, fontSize = 13.sp)
+            Spacer(Modifier.height(4.dp))
+            modes.sortedByDescending { it.available }.forEach { mode ->
                 val selected = mode.id == active.id
                 val shape = RoundedCornerShape(18.dp)
                 Row(
@@ -719,9 +737,10 @@ private fun ModeCard(active: ConnectionMode, enabled: Boolean, onMode: (String) 
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(mode.title, color = if (mode.available) K.text else K.muted, fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
-                            if (!mode.available) { Spacer(Modifier.width(8.dp)); Tag("Coming later", K.amber) }
+                            if (!mode.available) { Spacer(Modifier.width(8.dp)); Tag("Unavailable", K.amber) }
+                            else if (selected) { Spacer(Modifier.width(8.dp)); Tag("Selected", K.mint) }
                         }
-                        Text(mode.subtitle, color = K.muted, fontSize = 12.sp)
+                        Text(mode.subtitle, color = K.muted, fontSize = 12.sp, lineHeight = 17.sp)
                         if (mode.limitation.isNotBlank() && (selected || !mode.available))
                             Text(mode.limitation, color = if (mode.available) K.faint else K.amber.copy(alpha = .8f),
                                 fontSize = 11.sp, lineHeight = 15.sp)
