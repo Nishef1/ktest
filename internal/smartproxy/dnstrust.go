@@ -10,10 +10,6 @@ import (
 	"time"
 )
 
-// Bogus reports addresses that a correct public answer never contains. A
-// filtering resolver typically answers blocked names with a private block-page
-// address (for example 10.10.34.x), so such an answer means "poisoned", not
-// "the site lives there".
 func Bogus(ip net.IP) bool {
 	if ip == nil {
 		return true
@@ -24,24 +20,19 @@ func Bogus(ip net.IP) bool {
 	}
 	if v4 := ip.To4(); v4 != nil {
 		switch {
-		case v4[0] == 0, v4[0] >= 240: // "this network", reserved, broadcast
+		case v4[0] == 0, v4[0] >= 240:
 			return true
-		case v4[0] == 100 && v4[1]&0xC0 == 64: // 100.64.0.0/10 shared address space
+		case v4[0] == 100 && v4[1]&0xC0 == 64:
 			return true
 		case v4[0] == 192 && v4[1] == 0 && v4[2] == 2, v4[0] == 198 && v4[1] == 51 && v4[2] == 100, v4[0] == 203 && v4[1] == 0 && v4[2] == 113:
-			return true // documentation ranges
+			return true
 		}
 	}
 	return false
 }
 
-// ErrPoisoned means the system resolver returned only bogus addresses.
 var ErrPoisoned = errors.New("system DNS answered with private or reserved addresses only (poisoned)")
 
-// googleFamily are names served by Google's front ends. Any front end IP can
-// answer for them, so when DNS is poisoned and encrypted DNS is unreachable the
-// address of www.google.com (which filters leave alone) is a usable stand-in.
-// Endpoints that do not actually serve the name simply lose the race.
 var googleFamily = []string{
 	"youtube.com", "youtu.be", "ytimg.com", "ggpht.com",
 	"googleusercontent.com", "gstatic.com", "googleapis.com", "google.com",
@@ -58,25 +49,14 @@ func inGoogleFamily(host string) bool {
 	return false
 }
 
-// TrustedOptions configures NewTrusted.
 type TrustedOptions struct {
-	// System resolves with the operating system's resolver; nil uses net.
 	System func(ctx context.Context, network, host string) ([]net.IP, error)
-	// DoH is an encrypted resolver tried when the system answer is unusable.
 	DoH Resolver
-	// DoHGeneration changes when a new transport can carry encrypted DNS.
-	// It reopens a failed-DNS circuit without disabling its ordinary backoff.
 	DoHGeneration func() uint64
-	// IPv6 asks for AAAA instead of A.
 	IPv6 bool
-	// Logf receives one line per fallback; nil is silent.
 	Logf func(format string, args ...any)
 }
 
-// NewTrusted returns a cached resolver that never hands out a poisoned answer:
-// system DNS first (fast, and fine for unblocked names), then encrypted DNS by
-// IP literal, then the Google-family stand-in. Bogus addresses are discarded at
-// every step.
 func NewTrusted(o TrustedOptions) Resolver {
 	network := "ip4"
 	if o.IPv6 {
@@ -103,8 +83,6 @@ func NewTrusted(o TrustedOptions) Resolver {
 		}
 		return out
 	}
-	// Encrypted DNS is itself filtered on many networks: after three failures
-	// in a row it is skipped for five minutes instead of slowing every lookup.
 	var (
 		bmu           sync.Mutex
 		dohFails      int
@@ -127,7 +105,7 @@ func NewTrusted(o TrustedOptions) Resolver {
 		bmu.Lock()
 		defer bmu.Unlock()
 		if generation != dohGeneration {
-			return // an older blocked transport cannot disable its replacement
+			return
 		}
 		if ok {
 			dohFails = 0
@@ -142,6 +120,9 @@ func NewTrusted(o TrustedOptions) Resolver {
 		sctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		ips, err := system(sctx, network, host)
 		cancel()
+		if err := ctx.Err(); err != nil {
+			return nil, 0, err
+		}
 		if ok := good(ips); err == nil && len(ok) > 0 {
 			return ok, 5 * time.Minute, nil
 		}
@@ -152,7 +133,13 @@ func NewTrusted(o TrustedOptions) Resolver {
 		allowed, generation := dohAllowed()
 		if o.DoH != nil && allowed {
 			got, derr := o.DoH(ctx, host)
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return nil, 0, ctx.Err()
+			}
 			dohResult(generation, derr == nil && len(got) > 0)
+			if err := ctx.Err(); err != nil {
+				return nil, 0, err
+			}
 			if derr == nil && len(got) > 0 {
 				return got, 5 * time.Minute, nil
 			}
