@@ -221,11 +221,15 @@ internal fun Segmented(
     enabled: Boolean = true
 ) {
     val shape = RoundedCornerShape(14.dp)
-    Column(
-        Modifier.fillMaxWidth().selectableGroup().clip(shape).background(K.bg).border(1.dp, K.stroke, shape).padding(4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().selectableGroup().clip(shape).background(K.bg).border(1.dp, K.stroke, shape).padding(4.dp)
     ) {
-        val rows = if (options.size == 4) options.chunked(2) else listOf(options)
+        val rows = when {
+            maxWidth < 244.dp && options.size > 2 -> options.chunked(1)
+            maxWidth < 440.dp && options.size == 4 -> options.chunked(2)
+            else -> listOf(options)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         for (row in rows) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for ((value, label) in row) {
@@ -245,6 +249,7 @@ internal fun Segmented(
                     }
                 }
             }
+        }
         }
     }
 }
