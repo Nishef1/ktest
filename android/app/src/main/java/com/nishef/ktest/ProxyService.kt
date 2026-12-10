@@ -446,7 +446,7 @@ class ProxyService : Service() {
                             if (wanted) {
                                 // Set network identity before native profile selection and TLS-cache lookup.
                                 prepareUnderlyingNetwork(this@ProxyService)
-                                options.applyToBridge(family)
+                                options.applyToBridge(family, vpn)
                                 if (!wanted || generation != sessionGeneration) throw CancellationException("Connection canceled before native startup")
                                 if (mode == "serverless") {
                                     // Upstream Serverless has its own DNS/outbound rules.

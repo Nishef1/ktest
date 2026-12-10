@@ -115,6 +115,7 @@ type FrozenRoutes struct {
 }
 
 type Config struct {
+	Split *SplitPolicy // explicit Android session bypass; nil preserves original routing
 	// DestinationFamily governs managed application destinations, not the
 	// native tunnel's gateway, loopback IPC, or encrypted DNS bootstrap.
 	// Empty and "both" preserve the existing adaptive dual-stack behavior.
@@ -336,6 +337,12 @@ func New(cfg Config) (*Proxy, error) {
 	}
 	if cfg.DestinationFamily == "" {
 		cfg.DestinationFamily = "both"
+	}
+	if cfg.Split != nil {
+		if cfg.NativeLocalProfile || cfg.ExchangeDNS == nil {
+			return nil, errors.New("split routing needs the Go packet DNS path")
+		}
+		cfg.ExchangeDNS = cfg.Split.exchange(cfg.ExchangeDNS)
 	}
 	if cfg.DestinationFamily != "both" {
 		if cfg.Resolve == nil && cfg.DestinationFamily == "ipv4" ||
@@ -737,6 +744,17 @@ func (p *Proxy) handle(ctx context.Context, client net.Conn) {
 		_, _ = client.Write([]byte{5, 8, 0, 1, 0, 0, 0, 0, 0, 0})
 		p.emit(ctx, Event{Host: host, Port: port, Site: siteKey(host), Blocked: true, Err: "destination IP family is prohibited"})
 		return
+	}
+	if port != "53" {
+		name, family, direct, reject := p.cfg.Split.target(host)
+		if reject {
+			_, _ = client.Write([]byte{5, 2, 0, 1, 0, 0, 0, 0, 0, 0})
+			return
+		}
+		if direct {
+			p.serveSplitTCP(ctx, client, name, port, family)
+			return
+		}
 	}
 	if p.cfg.NativeLocalProfile && !(port == "53" && p.cfg.ExchangeDNS != nil) {
 		p.serveNativeLocal(ctx, client, host, port)

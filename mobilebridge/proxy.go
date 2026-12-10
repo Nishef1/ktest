@@ -22,6 +22,7 @@ import (
 // This is not a system VPN and starting listeners is not proof of Internet access.
 type proxySession struct {
 	generation   uint64
+	split        bool
 	family       string
 	mode         string
 	upstream     string
@@ -304,6 +305,17 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 	// calls ProxyStatus on the UI thread. Serialize only start calls here.
 	proxyStartMu.Lock()
 	defer proxyStartMu.Unlock()
+	var split *smartproxy.SplitPolicy
+	if !testOnly && (localStateDir != "" || native != nil) {
+		var err error
+		split, err = smartproxy.NewSplitPolicy(pendingSplitDomains, pendingSplitCIDRs, pendingSplitLAN)
+		if err != nil {
+			return "", err
+		}
+		if mode == "serverless" && split != nil {
+			return "", errors.New("Serverless owns its FakeDNS pool; disable domain/IP split rules for this mode")
+		}
+	}
 	if nativeComparisonActive.Load() {
 		return "", errors.New("finish or cancel the Aether comparison before connecting")
 	}
@@ -610,6 +622,7 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 		return "", err
 	}
 	config.ExchangeDNS = exchange
+	config.Split = split
 	if mode == "serverless" && family == "both" {
 		// The original Xray profile intercepts TCP and UDP port 53 itself.
 		// Preserve its FakeDNS answers and native timeout instead of imposing
@@ -742,7 +755,7 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 		return "", listenerError("HTTP", httpBind, err)
 	}
 	// The session owns the listeners; Android only consumes their addresses.
-	session := &proxySession{generation: generation, family: family, mode: mode, upstream: upstream, exitLocation: location, socks: core.SOCKS, httpAddress: httpAddress, ctx: ctx, cancel: cancel, core: core, closeDNS: closeDNS, dnsOverride: savedDNS, dnsPolicy: dnsPolicy, diagnostics: diagnostics, native: managed, carrier: carrier, localCores: localCores, fronter: fronter, xrayError: xrayError, automatic: automatic}
+	session := &proxySession{generation: generation, split: split != nil, family: family, mode: mode, upstream: upstream, exitLocation: location, socks: core.SOCKS, httpAddress: httpAddress, ctx: ctx, cancel: cancel, core: core, closeDNS: closeDNS, dnsOverride: savedDNS, dnsPolicy: dnsPolicy, diagnostics: diagnostics, native: managed, carrier: carrier, localCores: localCores, fronter: fronter, xrayError: xrayError, automatic: automatic}
 	activeProxy = session
 	session.frontDir = frontDir
 	// Android uses packaged/cached CDN ranges and starts foreign exits only

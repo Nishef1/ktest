@@ -107,16 +107,21 @@ func TunConfig(socksPort, mtu int) ([]byte, error) {
 }
 
 func TunConfigForFamily(socksPort, mtu int, family string) ([]byte, error) {
-	return tunConfigForFamily(socksPort, mtu, family, false)
+	return tunConfigForFamily(socksPort, mtu, family, false, false)
 }
 
 // TunConfigForNativeProfile preserves original packet destinations. The
 // pinned Serverless core behind SOCKS performs its own sniffing/FakeDNS.
 func TunConfigForNativeProfile(socksPort, mtu int, family string) ([]byte, error) {
-	return tunConfigForFamily(socksPort, mtu, family, true)
+	return tunConfigForFamily(socksPort, mtu, family, true, false)
 }
 
-func tunConfigForFamily(socksPort, mtu int, family string, nativeProfile bool) ([]byte, error) {
+// TunConfigForSplit keeps the actual destination, including synthetic IPs.
+func TunConfigForSplit(socksPort, mtu int, family string) ([]byte, error) {
+	return tunConfigForFamily(socksPort, mtu, family, false, true)
+}
+
+func tunConfigForFamily(socksPort, mtu int, family string, nativeProfile, split bool) ([]byte, error) {
 	if family != "both" && family != "ipv4" && family != "ipv6" {
 		return nil, errors.New("invalid Android TUN destination family")
 	}
@@ -135,7 +140,7 @@ func tunConfigForFamily(socksPort, mtu int, family string, nativeProfile bool) (
 			"sniffing": map[string]any{
 				"enabled":      !nativeProfile,
 				"destOverride": []string{"http", "tls", "quic"},
-				"routeOnly":    family != "both",
+				"routeOnly":    split || family != "both",
 			},
 		}},
 		"outbounds": []any{map[string]any{

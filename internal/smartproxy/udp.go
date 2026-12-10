@@ -38,6 +38,7 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 	ctx, cancel := context.WithCancel(parent)
 	stop := context.AfterFunc(ctx, func() { _ = socket.Close(); _ = control.Close() })
 	var exit *udpExit
+	directSockets := map[string]net.Conn{}
 	var jobs sync.WaitGroup
 	// Close both directions before joining workers, even if cancellation's
 	// AfterFunc has not been scheduled yet.
@@ -48,6 +49,9 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 		_ = control.Close()
 		if exit != nil {
 			exit.close()
+		}
+		for _, conn := range directSockets {
+			_ = conn.Close()
 		}
 		jobs.Wait()
 	}()
@@ -105,6 +109,46 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 				}
 			}()
 			continue
+		}
+		if dstPort != "53" && p.familyAllows(destination) {
+			name, family, direct, reject := p.cfg.Split.target(destination)
+			if reject {
+				continue
+			}
+			if direct {
+				key := net.JoinHostPort(destination, dstPort)
+				conn := directSockets[key]
+				if conn == nil {
+					if len(directSockets) >= 32 {
+						continue
+					}
+					conn, err = p.splitDial(ctx, "udp", name, dstPort, family)
+					if err != nil {
+						continue
+					}
+					directSockets[key] = conn
+					jobs.Add(1)
+					go func(conn net.Conn, host, port string, target *net.UDPAddr) {
+						defer jobs.Done()
+						buf := make([]byte, 65535)
+						for {
+							n, err := conn.Read(buf)
+							if err != nil {
+								return
+							}
+							packet, err := udpPacket(host, port, buf[:n])
+							if err == nil {
+								_, _ = socket.WriteToUDP(packet, target)
+							}
+						}
+					}(conn, destination, dstPort, source)
+				}
+				if _, err := conn.Write(payload); err != nil {
+					_ = conn.Close()
+					delete(directSockets, key)
+				}
+				continue // never substitute an exit or another direct destination
+			}
 		}
 		// Keep the original domain for exit authorization. For a selected
 		// family, the relay receives only a trusted numeric destination.

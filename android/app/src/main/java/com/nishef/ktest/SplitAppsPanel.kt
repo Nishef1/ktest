@@ -40,6 +40,9 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
     var selected by remember(saved.splitPackages) { mutableStateOf(saved.splitPackages) }
     var apps by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var search by remember { mutableStateOf("") }
+    var domains by remember(saved.splitDomains) { mutableStateOf(saved.splitDomains) }
+    var cidrs by remember(saved.splitCIDRs) { mutableStateOf(saved.splitCIDRs) }
+    var lan by remember(saved.splitLAN) { mutableStateOf(saved.splitLAN) }
     var listError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(open) {
         if (open) try {
@@ -79,9 +82,18 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                     }
                 }
             }
-            SecondaryButton("Save app routing", {
+            KField(domains, { domains = it }, "Direct domains (one per line; *.example.org)", enabled = editable, singleLine = false)
+            KField(cidrs, { cidrs = it }, "Direct IP prefixes (CIDR)", enabled = editable, singleLine = false)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(lan, { lan = it }, enabled = editable)
+                Text("Bypass private LAN addresses", color = K.text, fontSize = 14.sp)
+            }
+            Note("Domain rules require ordinary VPN DNS or a named SOCKS destination. Serverless retains its own DNS: clear domain/IP rules before using that mode.")
+            SecondaryButton("Save split routing", {
                 if (canStart()) preferences.edit().putString("split_mode", mode)
-                    .putString("split_packages", selected.sorted().joinToString("\n")).apply()
+                    .putString("split_packages", selected.sorted().joinToString("\n"))
+                    .putString("split_domains", domains).putString("split_cidrs", cidrs)
+                    .putBoolean("split_lan", lan).apply()
             }, Modifier.fillMaxWidth(), enabled = editable && (mode != "include" || selected.isNotEmpty()))
             Note("VPN mode only. Changes apply on the next manual connection. Bypassed apps use your ordinary Internet and DNS; apps sharing an Android UID cannot be isolated from one another.")
         }

@@ -14,7 +14,17 @@ import (
 // ConfigureConnection validates the whole next-session snapshot before
 // publishing any field, using the existing offline admission lock. A rejected
 // value cannot leave a half-applied combination of DNS, TLS and listener ports.
+var pendingSplitDomains, pendingSplitCIDRs string
+var pendingSplitLAN bool // protected by proxyStartMu
+
 func ConfigureConnection(family, dns, fingerprint, sni, fragment, region string, viaAether bool, socks, http int) error {
+	return ConfigureConnectionSplit(family, dns, fingerprint, sni, fragment, region, viaAether, socks, http, "", "", false)
+}
+
+func ConfigureConnectionSplit(family, dns, fingerprint, sni, fragment, region string, viaAether bool, socks, http int, domains, cidrs string, lan bool) error {
+	if _, err := smartproxy.NewSplitPolicy(domains, cidrs, lan); err != nil {
+		return err
+	}
 	if family == "" || !smartproxy.ValidDestinationFamily(family) {
 		return errors.New("invalid destination family")
 	}
@@ -55,6 +65,7 @@ func ConfigureConnection(family, dns, fingerprint, sni, fragment, region string,
 	psiphonRegion = region
 	viaAetherFirst = viaAether
 	listenerSOCKS, listenerHTTP = socks, http
+	pendingSplitDomains, pendingSplitCIDRs, pendingSplitLAN = domains, cidrs, lan
 	listenerPortMu.Unlock()
 	nativeSettingsMu.Unlock()
 	aetherTLSMu.Unlock()

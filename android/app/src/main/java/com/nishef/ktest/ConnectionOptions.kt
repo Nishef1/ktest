@@ -18,7 +18,10 @@ internal data class ConnectionOptions(
     val httpPort: Int,
     val fronting: Boolean,
     val splitMode: String = "all",
-    val splitPackages: Set<String> = emptySet()
+    val splitPackages: Set<String> = emptySet(),
+    val splitDomains: String = "",
+    val splitCIDRs: String = "",
+    val splitLAN: Boolean = false
 ) {
     companion object {
         fun read(context: Context): ConnectionOptions = from(
@@ -43,7 +46,10 @@ internal data class ConnectionOptions(
                 fronting = flag("fronting_opt_in", false),
                 splitMode = string("split_mode", "all"),
                 splitPackages = string("split_packages", "").lineSequence().map { it.trim() }
-                    .filter { it.isNotEmpty() }.toSet()
+                    .filter { it.isNotEmpty() }.toSet(),
+                splitDomains = string("split_domains", ""),
+                splitCIDRs = string("split_cidrs", ""),
+                splitLAN = flag("split_lan", false)
             )
         }
     }
@@ -56,9 +62,10 @@ internal data class ConnectionOptions(
 
     /** Used only before starting an offline measurement or connection. Do not
      * silently overwrite saved values or inherit stale native globals on error. */
-    fun applyToBridge(family: String) {
-        Mobilebridge.configureConnection(family, dns, fingerprint, sni, fragmentation,
-            psiphonRegion, nativeViaAether, socksPort.toLong(), httpPort.toLong())
+    fun applyToBridge(family: String, vpn: Boolean = false) {
+        Mobilebridge.configureConnectionSplit(family, dns, fingerprint, sni, fragmentation,
+            psiphonRegion, nativeViaAether, socksPort.toLong(), httpPort.toLong(),
+            if (vpn) splitDomains else "", if (vpn) splitCIDRs else "", vpn && splitLAN)
     }
 
     fun checkedFronting(privateDir: String): Boolean {

@@ -548,7 +548,10 @@ private fun ActiveSettingsPanel(
             Triple("HTTP port", saved.httpPort.toString(), session?.httpPort?.toString()),
             Triple("Fronting opt-in", yesNo(saved.fronting), session?.fronting?.let(::yesNo)),
             Triple("App routing", "${saved.splitMode} · ${saved.splitPackages.size}",
-                session?.let { if (active?.vpn == true) "${it.splitMode} · ${it.splitPackages.size}" else "Not applied (proxy only)" })
+                session?.let { if (active?.vpn == true) "${it.splitMode} · ${it.splitPackages.size}" else "Not applied (proxy only)" }),
+            Triple("Direct domains", display(saved.splitDomains), session?.let { if (active?.vpn == true) display(it.splitDomains) else "Not applied" }),
+            Triple("Direct CIDRs", display(saved.splitCIDRs), session?.let { if (active?.vpn == true) display(it.splitCIDRs) else "Not applied" }),
+            Triple("Bypass LAN", yesNo(saved.splitLAN), session?.let { if (active?.vpn == true) yesNo(it.splitLAN) else "Not applied" })
         )
         if (active != null && (saved != session || savedMode != active.mode ||
             savedMethod != active.requestedMethod || savedFamily != active.family ||
