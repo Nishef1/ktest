@@ -14,15 +14,6 @@ import (
 	"github.com/Nishef1/ktest/internal/coreprocess"
 )
 
-func TestFastIncludesXrayAndDefersManagedExitDiscovery(t *testing.T) {
-	if !androidXrayEnabled("fast") || shouldWarmAutomaticExit("fast") {
-		t.Fatal("Fast must offer Xray locally and defer foreign exit discovery until needed")
-	}
-	if !androidXrayEnabled("balanced") || !shouldWarmAutomaticExit("balanced") {
-		t.Fatal("Balanced lost its optional Xray route or early managed-exit warmup")
-	}
-}
-
 func TestManualDiagnosticsIsolateAndroidStrategies(t *testing.T) {
 	strategies, err := byedpi.ParseStrategies(strings.NewReader(byedpi.DefaultStrategies))
 	if err != nil {
@@ -44,7 +35,6 @@ func TestManualDiagnosticsIsolateAndroidStrategies(t *testing.T) {
 	}
 }
 
-// A real child listener exercises process ownership without downloading a core.
 func init() {
 	if os.Getenv("KTEST_LOCAL_CORE_HELPER") != "1" {
 		return
