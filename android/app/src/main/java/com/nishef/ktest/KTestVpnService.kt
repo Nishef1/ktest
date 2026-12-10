@@ -26,17 +26,6 @@ import kotlinx.coroutines.flow.update
 import mobilebridge.Mobilebridge
 import org.json.JSONObject
 
-/**
- * Android-only OS adapter for the existing KTest Go core.
- *
- * All packet-routing decisions remain in Go. In particular, this service
- * MUST NOT claim the VPN is active just because Builder.establish() returned
- * a TUN fd; a real, healthy Go-selected packet adapter is required first.
- *
- * Go coordinates packet-adapter selection and lifecycle. Dual-stack Serverless
- * uses one native Xray routing/DNS profile; other modes retain the Go policy.
- * Either HEV or the pinned Xray TUN can forward the session's packets.
- */
 class KTestVpnService : VpnService() {
     companion object {
         const val ACTION_START = "com.nishef.ktest.VPN_START"
@@ -47,7 +36,6 @@ class KTestVpnService : VpnService() {
         internal const val EXTRA_SPLIT_PACKAGES = "vpn_split_packages"
         @Volatile private var startToken = 0L
         internal fun currentStartToken(): Long = startToken
-        // Share the foreground notification with ProxyService: one status icon.
         private const val CHANNEL = ProxyService.CHANNEL
         private const val NOTIFICATION_ID = ProxyService.NOTIFICATION_ID
         private val mutableSnapshot = MutableStateFlow(VpnServiceSnapshot())
@@ -66,7 +54,7 @@ class KTestVpnService : VpnService() {
             get() = mutableSnapshot.value.ipv6RouteInstalled
             private set(value) { mutableSnapshot.update { it.copy(ipv6RouteInstalled = value) } }
 
-        /** Called by ProxyService right before ACTION_START so stale state is never observed. */
+        
         fun markStarting(): Long {
             check(!snapshot.value.cleanupPending && state in setOf("disconnected", "failed", "revoked"))
             startToken++
@@ -74,8 +62,6 @@ class KTestVpnService : VpnService() {
             return startToken
         }
 
-        // Called on Main, before the queued ACTION_START can run. No adapter
-        // has been acquired while the state is still "starting".
         internal fun cancelPendingStart(error: String? = null): Boolean {
             if (state != "starting") return false
             startToken++
@@ -99,8 +85,6 @@ class KTestVpnService : VpnService() {
 
     override fun onCreate() {
         super.onCreate()
-        // Register Xray's app-private/native paths before registering HEV as
-        // fallback. Go owns selection and keeps both adapters on the same SOCKS policy.
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "KTest connection", NotificationManager.IMPORTANCE_LOW)
         )
@@ -118,8 +102,6 @@ class KTestVpnService : VpnService() {
                 ownsTunnel = true
                 state = "preparing"
                 lastError = null
-                // Android requires foreground promotion immediately, before
-                // any slow Go/OS operation that could exceed the start limit.
                 startForeground(NOTIFICATION_ID, notification("Checking Go core readiness"))
                 val underlyingHandle = intent.getLongExtra(EXTRA_UNDERLYING_NETWORK_HANDLE, -1L)
                 val runGeneration = ++startGeneration
@@ -136,9 +118,6 @@ class KTestVpnService : VpnService() {
                             "Android VPN permission is required"
                         }
 
-                        // The application owns its own upstream Go sockets.
-                        // Excluding only this UID prevents accidental recursion
-                        // through its TUN; it does NOT bypass unrelated apps.
                         val plan = JSONObject(Mobilebridge.vpnTunPlan())
                         val family = ProxyService.destinationFamily
                         require(family in setOf("ipv4", "both", "ipv6")) { "Invalid destination family" }
@@ -150,8 +129,6 @@ class KTestVpnService : VpnService() {
                                 .setSession("KTest")
                                 .setMtu(plan.getInt("mtu"))
                                 .setMetered(false)
-                            // Never silently broaden coverage if an allowlisted package vanished.
-                            // Both the initial builder and the IPv4 retry use the same snapshot.
                             if (split.include) split.packages.forEach { builder.addAllowedApplication(it) }
                             else split.packages.forEach { builder.addDisallowedApplication(it) }
                             if (family != "ipv6") {
@@ -171,22 +148,15 @@ class KTestVpnService : VpnService() {
                             builderFor(enableIPv6).establish()
                                 ?: error("Android did not establish the TUN interface")
                         } catch (e: Exception) {
-                            // Both can retry once if Android refuses IPv6.
-                            // Explicit IPv6-only never silently downgrades.
                             if (!serverless || family != "both" || !enableIPv6 ||
                                 e is SecurityException || e is CancellationException) throw e
                             enableIPv6 = false
                             builderFor(false).establish()
                                 ?: error("Android did not establish the IPv4 fallback TUN")
                         }
-                        // Attaching the packet adapter is time-critical: Android
-                        // has already switched routes after Builder.establish().
                         tun = tunDevice
                         ipv6RouteInstalled = enableIPv6
-                        // Go selects the packet adapter and immutable SOCKS
-                        // endpoint for this session. Kotlin never selects site routes.
                         Mobilebridge.attachVpnTun(tunDevice.fd.toLong())
-                        // Set network metadata AFTER the TUN packet path is live.
                         if (underlyingHandle > 0) {
                             runCatching {
                                 val underlying = android.net.Network.fromNetworkHandle(underlyingHandle)
@@ -217,18 +187,13 @@ class KTestVpnService : VpnService() {
                                 "System tunnel active; destination routes adapt automatically"
                             ))
                         }
-                        // Fail closed if the Go proxy or both packet adapters stop.
-                        // VpnCapability() attempts bounded packet-adapter recovery
-                        // before reporting the packet path inactive.
                         while (isActive) {
-                            delay(3000)
+                            delay(10_000L)
                             val capabilityReport = Mobilebridge.vpnCapability()
                             if (!JSONObject(capabilityReport).optBoolean("active")) {
                                 adapterStopped = true
                                 break
                             }
-                            // Reuse the existing native health report; no extra JNI
-                            // call or UI timer is needed to observe adapter fallback.
                             if (mutableSnapshot.value.capabilityReport != capabilityReport) {
                                 withContext(Dispatchers.Main) {
                                     if (startGeneration == runGeneration && state == "tun_running_unverified") {
@@ -250,7 +215,6 @@ class KTestVpnService : VpnService() {
                             }
                         }
                     } catch (e: CancellationException) {
-                        // User or Android revoked the service while checking.
                         throw e
                     } catch (e: Exception) {
                         val errorMessage = e.message ?: "VPN adapter unavailable"
@@ -279,7 +243,6 @@ class KTestVpnService : VpnService() {
                     if (!ownsTunnel) stopSelfResult(startId)
                     return START_NOT_STICKY
                 }
-                // A stop can arrive before the queued start; invalidate it.
                 if (!ownsTunnel) {
                     cancelPendingStart()
                     stopSelfResult(startId)
@@ -293,8 +256,6 @@ class KTestVpnService : VpnService() {
     }
 
     override fun onRevoke() {
-        // Android may call onRevoke off the main thread. Serialize it with
-        // ACTION_START/STOP and the terminal publication on Main.
         scope.launch(Dispatchers.Main.immediate) {
             if (ownsTunnel) requestTunnelStop("revoked", "Android revoked the VPN permission")
             else if (state == "starting") {
@@ -319,8 +280,6 @@ class KTestVpnService : VpnService() {
         val oldWorkers = scope.coroutineContext[Job]
         scope.cancel()
         destructionScope.launch {
-            // A cancelled JNI attach can finish late. Join before closing its
-            // descriptor, and publish terminal state only after native cleanup.
             oldWorkers?.join()
             val failure = runCatching { closeTunnel() }.exceptionOrNull()
             withContext(Dispatchers.Main) {
@@ -338,20 +297,16 @@ class KTestVpnService : VpnService() {
     private fun verifiedProxyIPv6(): Boolean = runCatching {
         val ipv6 = JSONObject(ProxyService.verifiedExitReport).optJSONObject("ipv6")
             ?.optString("ip").orEmpty()
-        // The Go trace parser already validates global-unicast IPv6 and
-        // certificate-verified HTTPS. This guards against old/empty reports.
         ipv6.contains(':') && ProxyService.connectionState in
             setOf("verifying", "activating_vpn", "connected", "limited")
     }.getOrDefault(false)
 
-
-    /** Stop packet forwarding off the main thread; native process teardown can block. */
+    
     private fun requestTunnelStop(finalState: String, error: String?) {
         startGeneration++
         val starting = pending
         starting?.cancel()
         pending = null
-        // A concurrent normal stop must not erase a permission revocation.
         if (!stopping || finalState == "revoked") {
             stopTargetState = finalState
             stopTargetError = error
@@ -365,8 +320,6 @@ class KTestVpnService : VpnService() {
         stopping = true
         state = "stopping"
         stopJob = scope.launch {
-            // JNI attach or Builder.establish may finish after cancellation.
-            // Wait for the startup owner before closing its fd and publishing stopped.
             starting?.join()
             closeTunnel()
             withContext(Dispatchers.Main) {
@@ -381,9 +334,6 @@ class KTestVpnService : VpnService() {
     }
 
     @Synchronized private fun closeTunnel() {
-        // A service instance that no longer owns a TUN fd must not stop
-        // the process-global Go adapter: a replacement instance may already
-        // have attached a new TUN during a recovery or permission handoff.
         if (tun == null) return
         Mobilebridge.stopVpnTun()
         runCatching { setUnderlyingNetworks(null) }
@@ -392,9 +342,6 @@ class KTestVpnService : VpnService() {
         ipv6RouteInstalled = false
     }
 
-    // A foreground notification may be associated with both running services.
-    // Detach it when the proxy still owns the session; removing it here could
-    // accidentally hide the remaining foreground proxy notification.
     private fun releaseForegroundNotification() {
         if (ProxyService.connectionState in setOf(
                 "connecting", "verifying", "activating_vpn", "connected", "limited", "recovering", "disconnecting"
