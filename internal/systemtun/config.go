@@ -50,10 +50,10 @@ func BuildConfig(socksPort int, physicalNIC string) ([]byte, error) {
 }
 
 type Options struct {
-	DestinationFamily string
-	SocksPort int
-	PhysicalNIC string
-	DirectProcesses []string
+	DestinationFamily  string
+	SocksPort          int
+	PhysicalNIC        string
+	DirectProcesses    []string
 	DirectProcessPaths []string
 	BypassProcessPaths []string
 	BypassDomains      []string
@@ -61,8 +61,8 @@ type Options struct {
 	DisableLANBypass   bool
 	StrictDNS          bool
 	PlainDNS           bool // explicit -no-doh compatibility; never used by strict DNS
-	UDP bool
-	BlockPageCIDRs []string
+	UDP                bool
+	BlockPageCIDRs     []string
 }
 
 var DefaultBlockPage = []string{"10.10.34.0/24"}
@@ -107,8 +107,8 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 	}
 	resolveFake := map[string]any{
 		"ip_cidr": []string{"198.18.0.0/15", "2001:2::/48"},
-		"action": "resolve",
-		"server": "ktest-dns",
+		"action":  "resolve",
+		"server":  "ktest-dns",
 	}
 	if o.DestinationFamily == "ipv4" {
 		resolveFake["strategy"] = "ipv4_only"
@@ -180,7 +180,7 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 		"dns": map[string]any{"servers": dnsServers, "rules": dnsRules, "final": dnsFinal},
 		"inbounds": []any{map[string]any{
 			"type": "tun", "tag": "ktest-tun", "interface_name": "ktest-tun",
-			"address": []string{"172.19.0.1/30", "fdfe:dcba:9876::1/126"},
+			"address":    []string{"172.19.0.1/30", "fdfe:dcba:9876::1/126"},
 			"auto_route": true, "strict_route": singleFamily || o.StrictDNS, "dns_mode": "hijack", "stack": "gvisor",
 		}},
 		"outbounds": []any{
