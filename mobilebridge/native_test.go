@@ -3,6 +3,7 @@ package mobilebridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -486,5 +487,24 @@ func TestAndroidAutoECHProfilesKeepDirectFallbackAndTransportIsolation(t *testin
 	}
 	if !h2Carrier || !h3Direct || !wgDirect {
 		t.Fatalf("Auto must retain direct UDP/H3 and WireGuard and add H2 carrier variants: H2=%v H3=%v WG=%v", h2Carrier, h3Direct, wgDirect)
+	}
+}
+
+func TestNativeVerificationWakesOnReadyMilestone(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	log := newStageLog()
+	core := &nativeCore{done: make(chan struct{}), log: log}
+	calls := 0
+	got, err := waitNativeWithProbe(ctx, "psiphon", core, func(context.Context, string, string) (observedExit, error) {
+		calls++
+		if calls == 1 {
+			_, _ = log.Write([]byte("[2026-10-20T22:00:00Z INFO aether] psiphon is ready; verifying exit\n"))
+			return observedExit{}, errors.New("not ready yet")
+		}
+		return observedExit{IP: "203.0.113.10", Region: "DE"}, nil
+	})
+	if err != nil || calls != 2 || got.IP == "" {
+		t.Fatalf("readiness event did not wake verified retry: %+v, %v, %d calls", got, err, calls)
 	}
 }
