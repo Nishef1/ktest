@@ -72,6 +72,7 @@ type nativeCore struct {
 	advanceOnScanFailure bool // automatic MASQUE attempts yield after a full native scan fails
 	usesExternalCarrier  bool
 	gatewayMemory        *nativeGatewayMemory
+	cdnCandidates        int
 }
 
 // StartNativeProxy runs the packaged Aether core, including its existing Tor
@@ -440,12 +441,14 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 			p = ok[0]
 		}
 	}
+	cdnCandidates := 0
 	if edges := psiphonEdges(p, o.privateDir); len(edges) > 0 {
 		// Edges this network verified in CDN scans are tried first by
 		// Psiphon's fronting; its own built-in lists still follow.
 		withEdges := aether.Profile{Label: p.Label, Args: append(append([]string(nil), p.Args...), "--psiphon-cdn-ips", strings.Join(edges, ","))}
 		if ok, inspectErr := inspectNativeProfiles(ctx, o.profileHelp, paths.Aether, []aether.Profile{withEdges}); inspectErr == nil && len(ok) > 0 {
 			p = ok[0]
+			cdnCandidates = len(edges)
 		}
 	}
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -507,6 +510,7 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 	launched = true
 	n.usesExternalCarrier = usesExternalCarrier
 	n.gatewayMemory = gatewayMemory
+	n.cdnCandidates = cdnCandidates
 	n.advanceOnScanFailure = (mode == "aether" || p.ChainFlag() == "--psiphon") && o.profile != nil && !p.Has("--peer") &&
 		(p.Transport() == "masque-h2" || p.Transport() == "masque-h3")
 	go func() {
