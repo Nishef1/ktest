@@ -222,7 +222,7 @@ func CompareAetherNative(nativeDir, privateDir string) (string, error) {
 	if best.successes == 0 {
 		return strings.Join(lines, "\n") + "\nNo usable native sample; no winner saved.", nil
 	}
-	if err := saveNativeTLSHistory(privateDir, key, best.profile); err != nil {
+	if err := saveNativeTLSHistory(privateDir, key+"|measured-v1", memoryProfile(best.profile, false, false)); err != nil {
 		return "", fmt.Errorf("native comparison winner could not be saved: %w", err)
 	}
 	return strings.Join(lines, "\n") + "\nSaved winner for Auto / MASQUE H2: " + best.profile.Label + " · " + tlsshape.ActiveSummary(best.profile), nil
