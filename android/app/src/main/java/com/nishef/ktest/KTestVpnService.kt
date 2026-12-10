@@ -104,7 +104,7 @@ class KTestVpnService : VpnService() {
                 startForeground(NOTIFICATION_ID, notification("Checking Go core readiness"))
                 val runGeneration = ++startGeneration
                 val job = scope.launch(start = CoroutineStart.LAZY) {
-                    var adapterStopped = false
+                    var adapterFailure: String? = null
                     try {
                         Mobilebridge.setAndroidXrayTunPaths(applicationInfo.nativeLibraryDir, filesDir.canonicalPath)
                         Mobilebridge.setAndroidVpnPacketAdapter(HevPacketAdapter(applicationContext))
@@ -161,7 +161,9 @@ class KTestVpnService : VpnService() {
                         }
                         val report = JSONObject(Mobilebridge.vpnCapability())
                         check(report.optBoolean("active")) {
-                            "Go packet engine did not confirm an active TUN adapter"
+                            report.optString("fallback_reason").ifBlank {
+                                report.optString("reason", "Go packet engine did not confirm an active TUN adapter")
+                            }
                         }
                         withContext(Dispatchers.Main) {
                             if (!isActive || startGeneration != runGeneration) {
@@ -177,8 +179,11 @@ class KTestVpnService : VpnService() {
                         while (isActive) {
                             delay(10_000L)
                             val capabilityReport = Mobilebridge.vpnCapability()
-                            if (!JSONObject(capabilityReport).optBoolean("active")) {
-                                adapterStopped = true
+                            val current = JSONObject(capabilityReport)
+                            if (!current.optBoolean("active")) {
+                                adapterFailure = current.optString("fallback_reason").ifBlank {
+                                    current.optString("reason", "VPN packet adapter became unhealthy")
+                                }
                                 break
                             }
                             if (mutableSnapshot.value.capabilityReport != capabilityReport) {
@@ -192,8 +197,8 @@ class KTestVpnService : VpnService() {
                         withContext(NonCancellable + Dispatchers.IO) { closeTunnel() }
                         withContext(NonCancellable + Dispatchers.Main) {
                             if (startGeneration == runGeneration) {
-                                stopTargetState = if (adapterStopped) "failed" else "disconnected"
-                                stopTargetError = if (adapterStopped) "Connection stopped; VPN packet adapter became unhealthy" else null
+                                stopTargetState = if (adapterFailure != null) "failed" else "disconnected"
+                                stopTargetError = adapterFailure
                                 stopping = true
                                 mutableSnapshot.update { it.copy(state = "stopping", cleanupPending = true,
                                     capabilityReport = "", lastError = stopTargetError) }

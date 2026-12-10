@@ -121,6 +121,10 @@ func TunConfigForSplit(socksPort, mtu int, family string) ([]byte, error) {
 	return tunConfigForFamily(socksPort, mtu, family, false, true)
 }
 
+func TunSniffingEnabled(family string, nativeProfile, split bool) bool {
+	return !nativeProfile && !split && family == "both"
+}
+
 func tunConfigForFamily(socksPort, mtu int, family string, nativeProfile, split bool) ([]byte, error) {
 	if family != "both" && family != "ipv4" && family != "ipv6" {
 		return nil, errors.New("invalid Android TUN destination family")
@@ -138,7 +142,7 @@ func tunConfigForFamily(socksPort, mtu int, family string, nativeProfile, split 
 			"protocol": "tun",
 			"settings": map[string]any{"name": "ktest-tun", "mtu": mtu},
 			"sniffing": map[string]any{
-				"enabled":      !nativeProfile && !split && family == "both",
+				"enabled":      TunSniffingEnabled(family, nativeProfile, split),
 				"destOverride": []string{"http", "tls", "quic"},
 				"routeOnly":    split || family != "both",
 			},

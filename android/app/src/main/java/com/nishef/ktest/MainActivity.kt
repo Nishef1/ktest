@@ -135,7 +135,6 @@ private fun KTestApp(appState: KTestActivityState) {
     // Never call Go/JNI status APIs synchronously during composition: the VPN
     // capability check may inspect or recover native packet adapters.
     var status by remember { mutableStateOf(JSONObject()) }
-    var idleVpnCapability by remember { mutableStateOf(JSONObject()) }
     var connecting by appState::connecting
     var disconnecting by appState::disconnecting
     var connectRequestedAt by appState::connectRequestedAt
@@ -153,10 +152,8 @@ private fun KTestApp(appState: KTestActivityState) {
     }
     val vpnSnapshot by KTestVpnService.snapshot.collectAsStateWithLifecycle()
     val vpnState = vpnSnapshot.state
-    val vpnCapability = remember(vpnSnapshot.capabilityReport, idleVpnCapability) {
-        if (vpnSnapshot.capabilityReport.isNotEmpty()) {
-            runCatching { JSONObject(vpnSnapshot.capabilityReport) }.getOrElse { JSONObject() }
-        } else idleVpnCapability
+    val vpnCapability = remember(vpnSnapshot.capabilityReport) {
+        runCatching { JSONObject(vpnSnapshot.capabilityReport) }.getOrElse { JSONObject() }
     }
     var connectAfterConsent by rememberSaveable { mutableStateOf(false) }
     val tools = appState.tools
@@ -343,22 +340,6 @@ private fun KTestApp(appState: KTestActivityState) {
                 }
                 if (fresh != null && fresh.toString() != status.toString()) status = fresh
                 delay(2_000L)
-            }
-        }
-    }
-
-    // The active tunnel publishes the report from its existing watchdog.
-    // Offline capability needs only a local read on entry/resume or transition.
-    if (tab == 2 && vpnState != "tun_running_unverified") {
-        key(vpnState, serviceConnectionState) {
-            WhileVisible {
-                idleVpnCapability = try {
-                    withContext(Dispatchers.IO) { JSONObject(Mobilebridge.vpnStatus()) }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    JSONObject()
-                }
             }
         }
     }

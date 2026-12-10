@@ -118,11 +118,7 @@ internal fun ConnectScreen(
             if (coverage != "proxy" && vpnActive) {
                 Panel {
                     SectionLabel("Active VPN")
-                    KeyValue("Packet engine", vpnReport.optString("packet_adapter").ifBlank { "Not reported" })
-                    KeyValue("IPv6 route", if (ipv6RouteInstalled) "Installed" else "Not installed")
-                    vpnReport.optInt("mtu").takeIf { it > 0 }?.let { KeyValue("MTU", it.toString()) }
-                    vpnReport.optString("packet_selection").takeIf { it.isNotBlank() }?.let { KeyValue("Selection", it) }
-                    vpnReport.optString("fallback_reason").takeIf { it.isNotBlank() }?.let { Note(it, Tone.Warn) }
+                    ActivePacketDetails(vpnReport, ipv6RouteInstalled)
                 }
             }
             EndpointsPanel(status, routeReport, checkingRoute, onCheckRoute, onCopy)
@@ -157,6 +153,28 @@ internal fun ConnectScreen(
 }
 
 @Composable
+internal fun ActivePacketDetails(report: JSONObject, ipv6RouteInstalled: Boolean) {
+    if (!report.optBoolean("active")) {
+        Note("Packet adapter status is not confirmed.", Tone.Warn)
+        return
+    }
+    KeyValue("Packet engine", report.optString("packet_adapter").ifBlank { "Not reported" })
+    report.optString("packet_selection").takeIf { it.isNotBlank() }?.let { KeyValue("Selection", it) }
+    report.optString("packet_route").takeIf { it.isNotBlank() }?.let { KeyValue("Packet route", it) }
+    report.optString("dns_policy").takeIf { it.isNotBlank() }?.let { KeyValue("DNS policy", it) }
+    if (report.has("domain_inspection")) {
+        KeyValue("TUN domain inspection", if (report.optBoolean("domain_inspection")) "Enabled" else "Off · original destination")
+    }
+    KeyValue("IPv6 route", if (ipv6RouteInstalled) "Installed" else "Not installed")
+    report.optInt("mtu").takeIf { it > 0 }?.let { KeyValue("MTU", "$it bytes") }
+    report.optInt("recovery_limit").takeIf { it > 0 }?.let {
+        KeyValue("Recovery budget used", "${report.optInt("recovery_used")} / $it")
+    }
+    report.optString("fallback_reason").takeIf { it.isNotBlank() }?.let { Note(it, Tone.Warn) }
+    Note("Underlying network follows Android. Packet readiness does not independently verify device traffic.")
+}
+
+@Composable
 private fun Hero(
     mode: ConnectionMode, state: LinkState, status: JSONObject, upstream: String,
     coverage: String, vpnActive: Boolean, exitConfirmed: Boolean, connectBlocked: Boolean, manualTesting: Boolean,
@@ -176,7 +194,7 @@ private fun Hero(
                     coverage != "proxy" -> "VPN active"
                     else -> "Connected"
                 }
-                LinkState.Connecting -> "Connecting…"
+                LinkState.Connecting -> if (servicePhase == "recovering") "Recovering…" else "Connecting…"
                 LinkState.Disconnecting -> "Disconnecting…"
                 LinkState.Unavailable -> "Not available yet"
                 LinkState.Idle -> if (manualTesting) "Testing routes…" else if (connectBlocked) "Connection paused" else "Tap to connect"
@@ -202,7 +220,8 @@ private fun Hero(
                 }
             }
             LinkState.Connecting -> Text(
-                if (servicePhase == "verifying") "Checking public HTTPS access before VPN activation"
+                if (servicePhase == "recovering") "Restoring the selected connection after a network or core change"
+                else if (servicePhase == "verifying") "Checking public HTTPS access before VPN activation"
                 else if (servicePhase == "activating_vpn") "Activating VPN and attaching packet forwarding"
                 else when (phase) {
                     "starting_core" -> status.optString("detail").takeIf { it.isNotBlank() && it != "Preparing connection" }
@@ -225,7 +244,7 @@ private fun Hero(
                 color = K.muted, fontSize = 13.sp, textAlign = TextAlign.Center
             )
         }
-        if (state == LinkState.Connecting) {
+        if (state == LinkState.Connecting && servicePhase != "recovering") {
             val native = mode.id in nativeModes && (mode.id != "aether" || upstream.isBlank())
             // At most three steps: start, verify, activate VPN.
             val steps = buildList {

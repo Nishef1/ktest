@@ -213,7 +213,7 @@ internal fun SettingsScreen(
 
         Panel {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconTile(KIcons.Shield, if (vpn.optBoolean("available")) K.mint else K.faint)
+                IconTile(KIcons.Shield, if (vpnServiceState == "tun_running_unverified" && vpn.optBoolean("active")) K.mint else K.faint)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text("System-wide VPN", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -235,11 +235,7 @@ internal fun SettingsScreen(
                 color = K.muted, fontSize = 12.sp, lineHeight = 17.sp
             )
             if (vpnServiceState == "tun_running_unverified") {
-                KeyValue("Packet engine", vpn.optString("packet_adapter").ifBlank { "Not reported" }, mono = true)
-                KeyValue("IPv6 route", if (ipv6RouteInstalled) "Installed" else "Not installed")
-                vpn.optInt("mtu").takeIf { it > 0 }?.let { KeyValue("MTU", it.toString()) }
-                vpn.optString("packet_selection").takeIf { it.isNotBlank() }?.let { KeyValue("Selection", it) }
-                vpn.optString("fallback_reason").takeIf { it.isNotBlank() }?.let { Note(it, Tone.Warn) }
+                ActivePacketDetails(vpn, ipv6RouteInstalled)
             }
             vpnError?.let { Note(it, Tone.Danger) }
             Note("Choose System-wide VPN on Connect before starting a connection. Start and stop the entire connection there.")

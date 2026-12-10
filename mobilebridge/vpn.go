@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/Nishef1/ktest/internal/xraycfg"
 )
 
 type AndroidVpnPacketAdapter interface {
@@ -59,6 +61,12 @@ type vpnReport struct {
 	PacketAdapter          string `json:"packet_adapter,omitempty"`
 	PacketSelection        string `json:"packet_selection,omitempty"`
 	MTU                    int    `json:"mtu,omitempty"`
+	PacketRoute            string `json:"packet_route,omitempty"`
+	DNSPolicy              string `json:"dns_policy,omitempty"`
+	DestinationFamily      string `json:"destination_family,omitempty"`
+	DomainInspection       bool   `json:"domain_inspection"`
+	RecoveryUsed           int    `json:"recovery_used"`
+	RecoveryLimit          int    `json:"recovery_limit"`
 	FallbackReason         string `json:"fallback_reason,omitempty"`
 	XrayError              string `json:"xray_error,omitempty"`
 	UDPReady               bool   `json:"udp_ready"`
@@ -226,7 +234,13 @@ func vpnReportLocked() vpnReport {
 func vpnReportWithRecoveryLocked(recoverAdapter bool) vpnReport {
 	proxyMu.Lock()
 	running := activeProxy != nil
-	serverlessDirect := running && activeProxy.mode == "serverless" && activeProxy.family == "both"
+	var family, dnsPolicy string
+	var nativeProfile, split, serverlessDirect bool
+	if running {
+		family, dnsPolicy = activeProxy.family, activeProxy.dnsPolicy
+		nativeProfile, split = activeProxy.mode == "serverless", activeProxy.split
+		serverlessDirect = nativeProfile && family == "both"
+	}
 	proxyMu.Unlock()
 	state := vpnReport{
 		ProxyRunning:           running,
@@ -262,9 +276,14 @@ func vpnReportWithRecoveryLocked(recoverAdapter bool) vpnReport {
 				state.PacketAdapter = activeAdapterName
 				state.PacketSelection = vpnPacketSelection
 				state.MTU = defaultTunPlan.MTU
+				state.PacketRoute = "Go SOCKS"
+				state.DNSPolicy = dnsPolicy
+				state.DestinationFamily = family
+				state.DomainInspection = activePacketAdapter == xrayTun && xraycfg.TunSniffingEnabled(family, nativeProfile, split)
 				state.FallbackReason = xrayFallbackReason
 				state.Reason = "Packet adapter is running; per-connection route selection remains owned by Go."
 				if serverlessDirect {
+					state.PacketRoute = "Native Serverless SOCKS"
 					state.Reason = "Packet adapter is running; the selected native Serverless profile owns DNS and routing."
 				}
 			} else {
@@ -275,13 +294,13 @@ func vpnReportWithRecoveryLocked(recoverAdapter bool) vpnReport {
 					state.Reason = "The packet adapter stopped and automatic fallback failed; VPN traffic is not verified."
 				}
 			}
-		} else if serverlessDirect && packetAdapter != nil {
-			state.Reason = "Serverless packet routing is available. HEV is preferred; Xray TUN is the fallback."
-		} else if xrayTun != nil {
-			state.Reason = "Packet routing is available. Xray TUN will be attempted first; HEV is the automatic fallback."
 		} else {
-			state.Reason = "HEV packet routing is available; Android VPN permission is required."
+			state.Reason = "Packet routing is available. A compatible engine will be selected at attachment."
 		}
+	}
+	if vpnActive {
+		state.RecoveryUsed = vpnRecoveryAttempts
+		state.RecoveryLimit = maxVpnRecoveryAttempts
 	}
 	return state
 }

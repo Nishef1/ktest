@@ -188,7 +188,8 @@ func TestServerlessAdapterRecoveryKeepsNativeEndpoint(t *testing.T) {
 	if err := json.Unmarshal([]byte(VpnCapability()), &report); err != nil {
 		t.Fatal(err)
 	}
-	if !report.Active || xray.starts != 1 || xray.address != endpoint || report.PacketAdapter != "Xray TUN (recovered)" {
+	if !report.Active || xray.starts != 1 || xray.address != endpoint || report.PacketAdapter != "Xray TUN (recovered)" ||
+		report.PacketRoute != "Native Serverless SOCKS" || report.DomainInspection || report.RecoveryUsed != 1 {
 		t.Fatalf("adapter recovery changed the profile endpoint: report=%+v Xray=%+v", report, xray)
 	}
 }
@@ -211,7 +212,8 @@ func TestVpnPrefersXrayTUNWhenHealthy(t *testing.T) {
 	if err := json.Unmarshal([]byte(VpnCapability()), &report); err != nil {
 		t.Fatal(err)
 	}
-	if !report.Active || report.PacketAdapter != "Xray TUN" || xray.starts != 1 || hev.starts != 0 {
+	if !report.Active || report.PacketAdapter != "Xray TUN" || xray.starts != 1 || hev.starts != 0 ||
+		report.PacketRoute != "Go SOCKS" || !report.DomainInspection || report.RecoveryLimit != maxVpnRecoveryAttempts {
 		t.Fatalf("Xray was not selected as the primary packet engine: report=%+v xray=%+v hev=%+v", report, xray, hev)
 	}
 	StopVpnTun()
@@ -282,7 +284,8 @@ func TestVpnRemembersCompatibleStartupFallbackOnlyForSameNetwork(t *testing.T) {
 	if err := json.Unmarshal([]byte(VpnStatus()), &report); err != nil {
 		t.Fatal(err)
 	}
-	if xray.starts != 1 || hev.starts != 2 || report.PacketSelection != "Recent startup fallback" || report.MTU != defaultTunPlan.MTU {
+	if xray.starts != 1 || hev.starts != 2 || report.PacketSelection != "Recent startup fallback" ||
+		report.MTU != defaultTunPlan.MTU || report.DomainInspection || report.RecoveryUsed != 0 {
 		t.Fatalf("recent compatible fallback not reused: %+v", report)
 	}
 	StopVpnTun()
