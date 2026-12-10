@@ -42,6 +42,25 @@ func TestVerifiedEdgesArePerProviderAndNetwork(t *testing.T) {
 	}
 }
 
+func TestVerifiedFamiliesDoNotOverwriteEachOther(t *testing.T) {
+	dir := t.TempDir()
+	for _, c := range []VerifiedCache{
+		{Provider: "cloudflare", Network: "ab", Family: "ipv4", Source: "test", Results: []ScanResult{verifiedResult("104.16.0.1", 20)}},
+		{Provider: "cloudflare", Network: "ab", Family: "ipv6", Source: "test", Results: []ScanResult{verifiedResult("2606:4700::1", 10)}},
+	} {
+		if err := SaveVerified(dir, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for family, want := range map[string][]string{
+		"ipv4": {"104.16.0.1"}, "ipv6": {"2606:4700::1"}, "": {"104.16.0.1", "2606:4700::1"},
+	} {
+		if got := LoadVerified(dir, "cloudflare", "ab", family); !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: got %v want %v", family, got, want)
+		}
+	}
+}
+
 func TestVerifiedEdgesRefuseBadInput(t *testing.T) {
 	dir := t.TempDir()
 	ok := []ScanResult{verifiedResult("104.16.0.1", 10)}
