@@ -184,9 +184,10 @@ func currentReportLocked() proxyReport {
 		report.NativeCDNCandidates = activeProxy.native.cdnCandidates
 	}
 	if activeProxy.automatic != nil {
-		if address, method, location, tlsSummary := activeProxy.automatic.snapshot(); address != "" {
+		if address, method, location, tlsSummary, candidates := activeProxy.automatic.snapshotWithCandidates(); address != "" {
 			report.Upstream, report.Method, report.ExitLocation, report.Native = address, method, location, true
 			report.TLSSummary = tlsSummary
+			report.NativeCDNCandidates = candidates
 		}
 	}
 	report.XrayError = activeProxy.xrayError
