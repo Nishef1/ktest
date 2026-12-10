@@ -71,6 +71,26 @@ func preferSharedOuterProfiles(profiles []aether.Profile, dir, key string) []aet
 	return profiles
 }
 
+// Preserve all effective transport and TLS options, including explicit
+// no-fragment, while normalizing only the startup scan policy.
+func measuredNativeProfile(p aether.Profile) aether.Profile {
+	q := aether.Profile{Label: p.Label}
+	for i := 0; i < len(p.Args); i++ {
+		name, _, inline := strings.Cut(p.Args[i], "=")
+		switch name {
+		case "--scan", "--startup-secs":
+			if !inline {
+				i++
+			}
+			continue
+		case "--turbo", "--balanced", "--thorough", "--verified", "--ironclad":
+			continue
+		}
+		q.Args = append(q.Args, p.Args[i])
+	}
+	return q
+}
+
 // A comparison measures an actual profile, not its scan duration. Match the
 // same canonical profile across quick/full variants without bypassing selection.
 func preferMeasuredNative(profiles []aether.Profile, dir, key string) []aether.Profile {
@@ -82,7 +102,7 @@ func preferMeasuredNative(profiles []aether.Profile, dir, key string) []aether.P
 		return profiles
 	}
 	for i, p := range profiles {
-		if tlsshape.HistoryKey(memoryProfile(p, false, false)) == hint.ID {
+		if tlsshape.HistoryKey(measuredNativeProfile(p)) == hint.ID {
 			out := append([]aether.Profile(nil), profiles...)
 			copy(out[1:i+1], out[:i])
 			out[0] = p
