@@ -19,6 +19,8 @@ import (
 type localCoreSet struct {
 	cores     []*nativeCore
 	upstreams []smartproxy.Upstream
+	// Exact generated profile, immutable after startup; the VPN adapter owns its copy.
+	serverlessConfig []byte
 }
 
 func androidXrayEnabled(mode string) bool { return mode == "balanced" || mode == "fast" }

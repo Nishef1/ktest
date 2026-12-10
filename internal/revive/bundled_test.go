@@ -2,6 +2,7 @@ package revive
 
 import (
 	"encoding/json"
+	"reflect"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -134,6 +135,80 @@ func TestPinnedServerlessFamiliesAndNativeParser(t *testing.T) {
 					t.Fatalf("%s/%s manual=%v: native parser: %v: %s", variant, family, manual, err, out)
 				}
 			}
+		}
+	}
+}
+
+func TestNativeServerlessTUNPreservesProfile(t *testing.T) {
+	for _, variant := range []string{"A", "B", "OOB"} {
+		for _, manual := range []bool{false, true} {
+			raw, err := SelectPinnedProfileForFamily(variant, DefaultPort, "both")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if manual {
+				raw, err = WithManualDNS(raw, "9.9.9.9:53")
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			tun, err := TunProfile(raw, 1500)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var before, after map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &before); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(tun, &after); err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{"dns", "outbounds", "routing", "policy"} {
+				var a, b any
+				if json.Unmarshal(before[key], &a) != nil || json.Unmarshal(after[key], &b) != nil || !reflect.DeepEqual(a, b) {
+					t.Fatalf("%s: native TUN changed %s", variant, key)
+				}
+			}
+			var in []struct {
+				Protocol string          `json:"protocol"`
+				Tag      string          `json:"tag"`
+				Sniffing json.RawMessage `json:"sniffing"`
+				Port     int             `json:"port"`
+			}
+			if err := json.Unmarshal(after["inbounds"], &in); err != nil || len(in) != 1 ||
+				in[0].Protocol != "tun" || in[0].Tag != "mixed-in" || in[0].Port != 0 {
+				t.Fatalf("%s: invalid native TUN inbound: %s, %v", variant, after["inbounds"], err)
+			}
+			var original []struct {
+				Sniffing json.RawMessage `json:"sniffing"`
+			}
+			if err := json.Unmarshal(before["inbounds"], &original); err != nil || len(original) != 1 {
+				t.Fatal("missing original inbound")
+			}
+			var originalSniff, tunSniff any
+			if json.Unmarshal(original[0].Sniffing, &originalSniff) != nil || json.Unmarshal(in[0].Sniffing, &tunSniff) != nil || !reflect.DeepEqual(originalSniff, tunSniff) {
+				t.Fatalf("%s: original sniffing not preserved", variant)
+			}
+			if bin := os.Getenv("KTEST_XRAY_BIN"); bin != "" {
+				path := filepath.Join(t.TempDir(), "tun.json")
+				if err := os.WriteFile(path, tun, 0600); err != nil {
+					t.Fatal(err)
+				}
+				cmd := exec.Command(bin, "run", "-test", "-c", path)
+				cmd.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+filepath.Dir(bin))
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("%s: Xray rejected native TUN: %v: %s", variant, err, out)
+				}
+			}
+		}
+	}
+	for _, family := range []string{"ipv4", "ipv6"} {
+		raw, err := SelectPinnedProfileForFamily("A", DefaultPort, family)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := TunProfile(raw, 1500); err == nil {
+			t.Fatalf("native TUN bypassed %s family policy", family)
 		}
 	}
 }

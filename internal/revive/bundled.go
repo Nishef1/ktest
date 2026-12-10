@@ -46,6 +46,44 @@ func SelectPinnedProfileForFamily(variant string, port int, family string) ([]by
 	return constrainProfileFamily(payload, family)
 }
 
+// TunProfile replaces the one pinned mixed listener with a TUN inbound.
+// The VPN process owns DNS and FakeDNS in the same Xray instance as its
+// packet ingress. The separate loopback proxy keeps its own listener and DNS.
+// Never use this for single-family profiles: Go enforces those numerically.
+func TunProfile(payload []byte, mtu int) ([]byte, error) {
+	if mtu < 1280 || mtu > 9000 {
+		return nil, errors.New("invalid Serverless TUN MTU")
+	}
+	var root map[string]any
+	if err := json.Unmarshal(payload, &root); err != nil {
+		return nil, err
+	}
+	inbounds, ok := root["inbounds"].([]any)
+	if !ok || len(inbounds) != 1 {
+		return nil, errors.New("expected one pinned Serverless inbound")
+	}
+	inbound, ok := inbounds[0].(map[string]any)
+	if !ok || inbound["protocol"] != "mixed" || inbound["tag"] != "mixed-in" {
+		return nil, errors.New("unexpected pinned Serverless inbound")
+	}
+	dns, ok := root["dns"].(map[string]any)
+	if !ok || dns["queryStrategy"] != "UseSystem" {
+		return nil, errors.New("native Serverless TUN requires dual-stack DNS policy")
+	}
+	// Preserve the original tag and exact sniffing configuration, including
+	// FakeDNS recovery, rather than adding another DNS or routing policy.
+	sniffing, ok := inbound["sniffing"].(map[string]any)
+	if !ok || sniffing["enabled"] != true || sniffing["routeOnly"] != false {
+		return nil, errors.New("unexpected Serverless sniffing policy")
+	}
+	root["inbounds"] = []any{map[string]any{
+		"tag": "mixed-in", "protocol": "tun",
+		"settings": map[string]any{"name": "ktest-serverless", "mtu": mtu},
+		"sniffing": sniffing,
+	}}
+	return json.MarshalIndent(root, "", "  ")
+}
+
 func constrainProfileFamily(payload []byte, family string) ([]byte, error) {
 	if family == "" || family == "both" {
 		return payload, nil

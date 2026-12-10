@@ -195,7 +195,8 @@ func launchAndroidServerless(ctx context.Context, nativeDir, privateDir, variant
 		return nil, errors.New("Serverless Xray did not complete a local SOCKS5 handshake; verify the pinned native core and profile")
 	}
 	return &localCoreSet{
-		cores: []*nativeCore{core},
+		cores:            []*nativeCore{core},
+		serverlessConfig: payload,
 		upstreams: []smartproxy.Upstream{{
 			Name: core.method, Addr: core.address, LocalBypass: true,
 			// Xray has its own validated DNS chain; give it the requested name.
