@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,8 +12,6 @@ import (
 	"time"
 )
 
-// A calibration that reached the gateway is good for hours; one that reached
-// nothing (offline, or every hello refused) is asked again soon.
 const (
 	CacheTTL       = 6 * time.Hour
 	FailedCacheTTL = 10 * time.Minute
@@ -25,7 +24,6 @@ type cacheFile struct {
 
 var cacheMu sync.Mutex
 
-// Cached returns the fresh calibration of a network for these options.
 func Cached(path, network string, o Options) (Result, bool) {
 	if path == "" || network == "" {
 		return Result{}, false
@@ -47,7 +45,6 @@ func Cached(path, network string, o Options) (Result, bool) {
 	return r, true
 }
 
-// Save stores a calibration, keeping the 16 most recent networks.
 func Save(path, network string, r Result) error {
 	if path == "" || network == "" {
 		return errors.New("no calibration cache")
@@ -65,7 +62,7 @@ func Save(path, network string, r Result) error {
 		}
 		delete(c.Networks, oldest)
 	}
-	data, err := json.MarshalIndent(c, "", "  ")
+	data, err := json.Marshal(c)
 	if err != nil {
 		return err
 	}
@@ -91,7 +88,12 @@ func Save(path, network string, r Result) error {
 
 func readCache(path string) cacheFile {
 	c := cacheFile{Version: 1, Networks: map[string]Result{}}
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
+	if err != nil {
+		return c
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, (1<<20)+1))
 	if err != nil || len(data) > 1<<20 {
 		return c
 	}
@@ -102,9 +104,6 @@ func readCache(path string) cacheFile {
 	return c
 }
 
-// Ensure returns this network's calibration for the options, measuring it
-// when the cached one is missing or stale. Nothing is measured when every
-// choice is fixed to one value, and a cancelled measurement is not saved.
 func Ensure(ctx context.Context, path, network string, o Options, c Config) (Result, bool) {
 	if r, ok := Cached(path, network, o); ok {
 		return r, true
@@ -116,10 +115,6 @@ func Ensure(ctx context.Context, path, network string, o Options, c Config) (Res
 	if ctx.Err() != nil && !r.Reached() {
 		return Result{}, false
 	}
-	if err := Save(path, network, r); err != nil {
-		// The caller may still use the in-memory measurement; an explicit
-		// Measure action reports the persistence error separately.
-		return r, true
-	}
+	_ = Save(path, network, r)
 	return r, true
 }
