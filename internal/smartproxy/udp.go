@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Nishef1/ktest/internal/sockswire"
 )
 
 func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port string) {
@@ -395,51 +397,30 @@ func dialUDPExit(ctx context.Context, route *upstreamState, timeout time.Duratio
 	stopHandshake := context.AfterFunc(ctx, func() { _ = control.Close() })
 	defer stopHandshake()
 	_ = control.SetDeadline(time.Now().Add(timeout))
-	if _, err = control.Write([]byte{5, 1, 0}); err != nil {
+	reply, err := sockswire.Associate(control)
+	if err != nil {
 		return nil, err
 	}
-	var greeting [2]byte
-	if _, err = io.ReadFull(control, greeting[:]); err != nil {
-		return nil, err
-	}
-	if greeting != [2]byte{5, 0} {
-		return nil, errors.New("SOCKS UDP authentication refused")
-	}
-	if _, err = control.Write([]byte{5, 3, 0, 1, 0, 0, 0, 0, 0, 0}); err != nil {
-		return nil, err
-	}
-	var header [4]byte
-	if _, err = io.ReadFull(control, header[:]); err != nil {
-		return nil, err
-	}
-	if header[0] != 5 || header[1] != 0 || header[2] != 0 {
-		return nil, errors.New("SOCKS UDP association refused")
-	}
-	length := 4
-	if header[3] == 4 {
-		length = 16
-	} else if header[3] != 1 {
+	ip := reply.IP
+	if ip == nil {
 		return nil, errors.New("SOCKS UDP relay must use a numeric address")
 	}
-	address := make([]byte, length+2)
-	if _, err = io.ReadFull(control, address); err != nil {
-		return nil, err
-	}
-	ip := net.IP(address[:length])
 	peer := control.RemoteAddr().(*net.TCPAddr).IP
 	if ip.IsUnspecified() {
 		ip = peer
 	}
+	// Never resolve a relay name or redirect native UDP off loopback.
 	if !ip.IsLoopback() || !peer.IsLoopback() {
 		return nil, errors.New("SOCKS UDP relay must remain on loopback")
 	}
-	port := int(binary.BigEndian.Uint16(address[length:]))
-	if port == 0 {
-		return nil, errors.New("invalid UDP relay port")
-	}
+	port := reply.Port
 	socket, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: ip, Port: port})
 	if err != nil {
 		return nil, err
+	}
+	if !stopHandshake() || ctx.Err() != nil {
+		_ = socket.Close()
+		return nil, ctx.Err()
 	}
 	_ = control.SetDeadline(time.Time{})
 	e := &udpExit{control: control, socket: socket, route: route, done: make(chan struct{})}

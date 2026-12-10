@@ -17,6 +17,7 @@ import (
 	"github.com/Nishef1/ktest/internal/coreprocess"
 	"github.com/Nishef1/ktest/internal/revive"
 	"github.com/Nishef1/ktest/internal/smartproxy"
+	"github.com/Nishef1/ktest/internal/sockswire"
 	"github.com/Nishef1/ktest/internal/xraycfg"
 )
 
@@ -58,67 +59,29 @@ func serverlessSOCKSReady(ctx context.Context, address string) bool {
 		return false
 	}
 	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
 	if err := conn.SetDeadline(time.Now().Add(time.Second)); err != nil {
 		return false
 	}
-	if _, err := conn.Write([]byte{5, 1, 0}); err != nil {
-		return false
-	}
-	var reply [2]byte
-	_, err = io.ReadFull(conn, reply[:])
-	return err == nil && reply == [2]byte{5, 0}
+	return sockswire.Negotiate(conn) == nil && ctx.Err() == nil
 }
 
-// serverlessSOCKSUDPReady checks the local SOCKS5 UDP ASSOCIATE contract
-// without generating Internet traffic. A SOCKS greeting alone does not prove
-// that the packet path needed by DNS/QUIC is available.
+// serverlessSOCKSUDPReady checks the local association contract without
+// sending Internet traffic; it does not prove an end-to-end UDP data path.
 func serverlessSOCKSUDPReady(ctx context.Context, address string) bool {
 	conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp4", address)
 	if err != nil {
 		return false
 	}
 	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
 	if err := conn.SetDeadline(time.Now().Add(time.Second)); err != nil {
 		return false
 	}
-	if _, err := conn.Write([]byte{5, 1, 0}); err != nil {
-		return false
-	}
-	var greeting [2]byte
-	if _, err := io.ReadFull(conn, greeting[:]); err != nil || greeting != [2]byte{5, 0} {
-		return false
-	}
-	// Request an association only; no destination datagram is ever sent.
-	if _, err := conn.Write([]byte{5, 3, 0, 1, 0, 0, 0, 0, 0, 0}); err != nil {
-		return false
-	}
-	var response [4]byte
-	if _, err := io.ReadFull(conn, response[:]); err != nil ||
-		response[0] != 5 || response[1] != 0 || response[2] != 0 {
-		return false
-	}
-	// SOCKS5 replies can contain IPv4, IPv6 or domain-format bind addresses.
-	size := 0
-	switch response[3] {
-	case 1:
-		size = 4
-	case 4:
-		size = 16
-	case 3:
-		var length [1]byte
-		if _, err := io.ReadFull(conn, length[:]); err != nil || length[0] == 0 {
-			return false
-		}
-		size = int(length[0])
-	default:
-		return false
-	}
-	remaining := make([]byte, size+2)
-	if _, err := io.ReadFull(conn, remaining); err != nil {
-		return false
-	}
-	// A zero port is not a usable UDP relay.
-	return remaining[size] != 0 || remaining[size+1] != 0
+	_, err = sockswire.Associate(conn)
+	return err == nil && ctx.Err() == nil
 }
 
 // launchAndroidServerless runs a pinned upstream v68 configuration behind

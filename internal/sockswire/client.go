@@ -1,4 +1,4 @@
-// Package sockswire owns the shared SOCKS5 CONNECT client handshake.
+// Package sockswire owns the shared SOCKS5 client handshake.
 // Routing, address-family enforcement and listener policy belong to callers.
 package sockswire
 
@@ -20,18 +20,25 @@ func (e ReplyError) Error() string {
 	return fmt.Sprintf("upstream CONNECT failed (reply %d)", e.Code)
 }
 
-// Connect is the client side: it sends the host as a name so the
-// upstream resolves it (remote DNS), or as an address when it is an IP.
-func Connect(c net.Conn, host, port string) error {
+// Negotiate selects SOCKS5 no-authentication on a connection with a deadline.
+func Negotiate(c net.Conn) error {
 	if _, err := c.Write([]byte{5, 1, 0}); err != nil {
 		return err
 	}
-	resp := make([]byte, 2)
-	if _, err := io.ReadFull(c, resp); err != nil {
+	var resp [2]byte
+	if _, err := io.ReadFull(c, resp[:]); err != nil {
 		return err
 	}
-	if resp[0] != 5 || resp[1] != 0 {
+	if resp != [2]byte{5, 0} {
 		return errors.New("upstream refused SOCKS5 no-auth")
+	}
+	return nil
+}
+
+// Connect sends a name for remote DNS, or a numeric destination address.
+func Connect(c net.Conn, host, port string) error {
+	if err := Negotiate(c); err != nil {
+		return err
 	}
 	pn, err := strconv.Atoi(port)
 	if err != nil || pn < 1 || pn > 65535 {
@@ -54,36 +61,74 @@ func Connect(c net.Conn, host, port string) error {
 	if _, err := c.Write(req); err != nil {
 		return err
 	}
-	head := make([]byte, 4)
-	if _, err := io.ReadFull(c, head); err != nil {
-		return err
+	_, err = readReply(c)
+	return err
+}
+
+// BindReply retains the address type: callers must never resolve a domain
+// reply as a way to bypass numeric-loopback-only relay policy.
+type BindReply struct {
+	IP   net.IP
+	Name string
+	Port int
+}
+
+func readReply(c net.Conn) (BindReply, error) {
+	var head [4]byte
+	if _, err := io.ReadFull(c, head[:]); err != nil {
+		return BindReply{}, err
 	}
 	if head[0] != 5 || head[2] != 0 {
-		return errors.New("invalid upstream SOCKS5 CONNECT reply header")
+		return BindReply{}, errors.New("invalid upstream SOCKS5 reply header")
 	}
 	if head[1] != 0 {
-		return ReplyError{Code: head[1]}
+		return BindReply{}, ReplyError{Code: head[1]}
 	}
-	var skip int
+	var size int
 	switch head[3] {
 	case 1:
-		skip = 4 + 2
+		size = 4
 	case 4:
-		skip = 16 + 2
+		size = 16
 	case 3:
-		l := make([]byte, 1)
-		if _, err := io.ReadFull(c, l); err != nil {
-			return err
+		var length [1]byte
+		if _, err := io.ReadFull(c, length[:]); err != nil {
+			return BindReply{}, err
 		}
-		if l[0] == 0 {
-			return errors.New("invalid upstream SOCKS5 empty reply address")
+		if length[0] == 0 {
+			return BindReply{}, errors.New("invalid upstream SOCKS5 empty reply address")
 		}
-		skip = int(l[0]) + 2
+		size = int(length[0])
 	default:
-		return errors.New("bad upstream reply")
+		return BindReply{}, errors.New("bad upstream reply")
 	}
-	_, err = io.CopyN(io.Discard, c, int64(skip))
-	return err
+	data := make([]byte, size+2)
+	if _, err := io.ReadFull(c, data); err != nil {
+		return BindReply{}, err
+	}
+	reply := BindReply{Port: int(binary.BigEndian.Uint16(data[size:]))}
+	if head[3] == 3 {
+		reply.Name = string(data[:size])
+	} else {
+		reply.IP = net.IP(data[:size])
+	}
+	return reply, nil
+}
+
+// Associate requests a UDP relay. It sends no destination datagrams.
+// The caller owns the control connection and validates the returned endpoint.
+func Associate(c net.Conn) (BindReply, error) {
+	if err := Negotiate(c); err != nil {
+		return BindReply{}, err
+	}
+	if _, err := c.Write([]byte{5, 3, 0, 1, 0, 0, 0, 0, 0, 0}); err != nil {
+		return BindReply{}, err
+	}
+	reply, err := readReply(c)
+	if err == nil && reply.Port == 0 {
+		err = errors.New("invalid UDP relay port")
+	}
+	return reply, err
 }
 
 // Dial opens host:port through a SOCKS5 proxy at socksAddr.
