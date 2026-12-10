@@ -255,9 +255,22 @@ jobs:
             & ./portable/ktest/cores/sing-box.exe check -c "build/tun-system-$family.json"
             if ($LASTEXITCODE -ne 0) { throw "sing-box rejected production TUN $family config" }
           }
-          Compress-Archive -Path portable/ktest -DestinationPath $zip -CompressionLevel Optimal
+          $source = (Resolve-Path portable/ktest).Path
+          $zipPath = Join-Path (Get-Location).Path $zip
+          [System.IO.Compression.ZipFile]::CreateFromDirectory(
+            $source, $zipPath, [System.IO.Compression.CompressionLevel]::SmallestSize, $true)
           $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
           try {
+            $expected = @(Get-ChildItem -LiteralPath $source -Recurse -Force -File)
+            $actual = @($archive.Entries | Where-Object { $_.Name })
+            if ($expected.Count -ne $actual.Count) { throw "ZIP payload file count mismatch" }
+            foreach ($file in $expected) {
+              $name = "ktest/" + [System.IO.Path]::GetRelativePath($source, $file.FullName).Replace('\', '/')
+              $entry = $archive.GetEntry($name)
+              if ($null -eq $entry -or $entry.Length -ne $file.Length) {
+                throw "ZIP payload missing or truncated: $name"
+              }
+            }
             "## Windows ZIP size: $((Get-Item $zip).Length) bytes" >> $env:GITHUB_STEP_SUMMARY
             "| Largest ZIP entries | Uncompressed bytes | Compressed bytes |" >> $env:GITHUB_STEP_SUMMARY
             "| --- | ---: | ---: |" >> $env:GITHUB_STEP_SUMMARY
