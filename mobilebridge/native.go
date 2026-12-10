@@ -284,14 +284,7 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	if err != nil {
 		return nil, observedExit{}, err
 	}
-	warm := false
-	for _, p := range attempts {
-		if (outerKnown && tlsshape.HistoryKey(memoryProfile(p, false, true)) == outerHint.ID) ||
-			(exactKnown && tlsshape.HistoryKey(p) == exactHint.ID) {
-			warm = true
-			break
-		}
-	}
+	warm := hasRememberedNativeRoute(attempts, outerHint, outerKnown, exactHint, exactKnown)
 	if !warm && allowECH {
 		ech, ip := discoverNativeECH(ctx)
 		if ech != "" {
@@ -371,6 +364,16 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		selection = "Auto"
 	}
 	return nil, observedExit{}, fmt.Errorf("no Aether %s profile passed HTTPS carrier verification: %w", selection, lastErr)
+}
+
+func hasRememberedNativeRoute(attempts []aether.Profile, outerHint nativeHint, outerKnown bool, exactHint nativeHint, exactKnown bool) bool {
+	for _, p := range attempts {
+		if (outerKnown && tlsshape.HistoryKey(memoryProfile(p, false, true)) == outerHint.ID) ||
+			(exactKnown && tlsshape.HistoryKey(p) == exactHint.ID) {
+			return true
+		}
+	}
+	return false
 }
 
 func discoverNativeECH(ctx context.Context) (string, string) {
