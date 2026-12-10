@@ -264,18 +264,36 @@ jobs:
             $expected = @(Get-ChildItem -LiteralPath $source -Recurse -Force -File)
             $actual = @($archive.Entries | Where-Object { $_.Name })
             if ($expected.Count -ne $actual.Count) { throw "ZIP payload file count mismatch" }
+            $digests = @{}
             foreach ($file in $expected) {
               $name = "ktest/" + [System.IO.Path]::GetRelativePath($source, $file.FullName).Replace('\', '/')
               $entry = $archive.GetEntry($name)
               if ($null -eq $entry -or $entry.Length -ne $file.Length) {
                 throw "ZIP payload missing or truncated: $name"
               }
+              $sourceHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+              $stream = $entry.Open()
+              try {
+                $entryHash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash
+              } finally {
+                $stream.Dispose()
+              }
+              if ($entryHash -ne $sourceHash) { throw "ZIP payload hash mismatch: $name" }
+              if ($file.Length -ge 65536) {
+                if ($digests.ContainsKey($sourceHash)) {
+                  "Duplicate payload ($($file.Length) bytes each): $($digests[$sourceHash]), $name" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+                } else {
+                  $digests[$sourceHash] = $name
+                }
+              }
             }
-            "## Windows ZIP size: $((Get-Item $zip).Length) bytes" >> $env:GITHUB_STEP_SUMMARY
+            $size = (Get-Item $zip).Length
+            if ($size -gt 80000000) { Write-Host "::warning::Windows ZIP exceeds 80 MB review threshold: $size bytes" }
+            "## Windows ZIP size: $size bytes" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
             "| Largest ZIP entries | Uncompressed bytes | Compressed bytes |" >> $env:GITHUB_STEP_SUMMARY
             "| --- | ---: | ---: |" >> $env:GITHUB_STEP_SUMMARY
             $archive.Entries | Sort-Object CompressedLength -Descending | Select-Object -First 25 | ForEach-Object {
-              "| $($_.FullName) | $($_.Length) | $($_.CompressedLength) |" >> $env:GITHUB_STEP_SUMMARY
+              "| $($_.FullName) | $($_.Length) | $($_.CompressedLength) |" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
             }
           } finally {
             $archive.Dispose()
