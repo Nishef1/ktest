@@ -130,6 +130,7 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 					jobs.Add(1)
 					go func(conn net.Conn, host, port string, target *net.UDPAddr) {
 						defer jobs.Done()
+						defer conn.Close()
 						buf := make([]byte, 65535)
 						for {
 							n, err := conn.Read(buf)
@@ -282,6 +283,7 @@ func (p *Proxy) udpRouteEligibleLocked(u *upstreamState, host string, carrier bo
 }
 
 func (p *Proxy) udpExitAllowed(u *upstreamState, host string) bool {
+	protected := p.exitOnly(host)
 	carrier := p.udpCarrierAllowed(host)
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -290,6 +292,11 @@ func (p *Proxy) udpExitAllowed(u *upstreamState, host string) bool {
 			return false
 		}
 	} else if p.cfg.LocalOnly || p.cfg.RejectExits || !p.udpRouteEligibleLocked(u, host, carrier) {
+		return false
+	}
+	// An association opened for an ordinary destination must not evade the
+	// frozen protected route when its next datagram targets a protected name.
+	if protected && p.cfg.Frozen != nil && p.cfg.Frozen.Protected != u.Name {
 		return false
 	}
 	for _, active := range p.ups {

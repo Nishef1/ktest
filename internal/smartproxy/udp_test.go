@@ -230,6 +230,9 @@ func TestBalancedUDPUsesVerifiedExitInsteadOfFrozenLocalTCPMethod(t *testing.T) 
 	}
 	p.aiPinned = ""
 	p.cfg.Frozen.Protected = ""
+	if p.udpExitAllowed(udp[0], "private.example") {
+		t.Fatal("existing ordinary association escaped empty frozen protected pin")
+	}
 	if got := p.udpCandidates("private.example"); len(got) != 0 {
 		t.Fatalf("protected UDP escaped empty frozen exit pin: %+v", got)
 	}
