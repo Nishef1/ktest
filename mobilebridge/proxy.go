@@ -444,6 +444,32 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 	if localDir != "" {
 		if mode == "serverless" {
 			localCores, err = launchAndroidServerless(startContext, localDir, localStateDir, serverlessVariant, family)
+		} else if localStateDir != "" && androidXrayEnabled(mode) {
+			// Independent local processes can start in parallel. Keep their sets
+			// separate until both workers finish; no shared slice mutations.
+			xray := &localCoreSet{}
+			xrayCtx, cancelXray := context.WithCancel(startContext)
+			xrayDone := make(chan error, 1)
+			go func() {
+				xrayDone <- attachAndroidXray(xrayCtx, xray, localDir, localStateDir)
+			}()
+			localCores, err = launchAndroidLocalCores(startContext, localDir, testOnly)
+			if err != nil {
+				cancelXray()
+			}
+			xerr := <-xrayDone
+			cancelXray()
+			if err != nil {
+				xray.stop()
+				return "", err
+			}
+			if xerr != nil {
+				xrayError = xerr.Error()
+				xray.stop()
+			} else {
+				localCores.cores = append(localCores.cores, xray.cores...)
+				localCores.upstreams = append(localCores.upstreams, xray.upstreams...)
+			}
 		} else {
 			localCores, err = launchAndroidLocalCores(startContext, localDir, testOnly)
 		}
@@ -455,13 +481,6 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 				localCores.stop()
 			}
 		}()
-		if localStateDir != "" && androidXrayEnabled(mode) {
-			// Xray is an optional local route in both Balanced and Fast.
-			// A failed Xray start never removes the verified ByeDPI fallbacks.
-			if err := attachAndroidXray(startContext, localCores, localDir, localStateDir); err != nil {
-				xrayError = err.Error()
-			}
-		}
 		upstreams = append(upstreams, localCores.upstreams...)
 	}
 	location := ""
