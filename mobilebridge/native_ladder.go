@@ -178,6 +178,30 @@ func planLadderAttempts(profiles []aether.Profile, carrier string) []ladderAttem
 	return attempts
 }
 
+// Standalone evidence never promotes a chain or overrides WARP-first ordering.
+func preferRememberedStandalone(attempts []ladderAttempt, dir, key string) []ladderAttempt {
+	hint, ok := freshNativeHint(dir, key)
+	if !ok {
+		return attempts
+	}
+	first := -1
+	for i, attempt := range attempts {
+		if attempt.profile.ChainFlag() != "" {
+			continue
+		}
+		if first < 0 {
+			first = i
+		}
+		if tlsshape.HistoryKey(memoryProfile(attempt.profile, attempt.carrier != "", false)) == hint.ID {
+			out := append([]ladderAttempt(nil), attempts...)
+			// Swap only standalone slots; chain attempts retain their positions.
+			out[first], out[i] = out[i], out[first]
+			return out
+		}
+	}
+	return attempts
+}
+
 func ladderAttemptBudget(p aether.Profile) time.Duration {
 	return aether.AttemptTimeout(p) + 15*time.Second
 }
@@ -205,6 +229,11 @@ func launchPsiphonTorLadder(ctx context.Context, mode string, o nativeOptions) (
 	}
 	outerKey, chainKey := sharedOuterHistoryKey(o), chainHistoryKey(o)
 	attempts = preferRememberedChain(attempts, o.privateDir, outerKey, chainKey)
+	standaloneKey := ""
+	if mode == "psiphon" && chainKey != "" {
+		standaloneKey = chainKey + "|standalone-v1"
+		attempts = preferRememberedStandalone(attempts, o.privateDir, standaloneKey)
+	}
 	o.identityChecks = make(map[string]error)
 	chainCtx := ctx
 	if mode == "psiphon" && (o.method == "" || o.method == "auto") {
@@ -260,6 +289,9 @@ func launchPsiphonTorLadder(ctx context.Context, mode string, o nativeOptions) (
 				if p.ChainFlag() == "--psiphon" && outerKey == sharedOuterHistoryKey(o) && chainKey == chainHistoryKey(o) {
 					_ = saveNativeTLSHistory(o.privateDir, outerKey, memoryProfile(p, route.carrier != "", true))
 					_ = saveNativeTLSHistory(o.privateDir, chainKey, memoryProfile(p, route.carrier != "", false))
+				}
+				if p.ChainFlag() == "" && standaloneKey != "" && chainKey == chainHistoryKey(o) {
+					_ = saveNativeTLSHistory(o.privateDir, standaloneKey, memoryProfile(p, route.carrier != "", false))
 				}
 				return core, checked, nil
 			}
