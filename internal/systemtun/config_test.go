@@ -60,15 +60,16 @@ func TestSystemConfigKeepsOwnProcessesOutOfTheTunnelAndMapsNamesBack(t *testing.
 	if err := json.Unmarshal(buf, &root); err != nil {
 		t.Fatal(err)
 	}
-	// The exemption must come before DNS hijacking, or the proxy's own name
-	// lookups would be answered with fake addresses and loop.
 	if root.Route.Rules[0]["outbound"] != "physical" || root.Route.Rules[0]["process_name"] == nil {
 		t.Fatalf("own processes must be the first rule: %s", buf)
 	}
-	hijack, block, private := -1, -1, -1
+	hijack, block, resolve, private := -1, -1, -1, -1
 	for i, r := range root.Route.Rules {
 		if r["action"] == "hijack-dns" {
 			hijack = i
+		}
+		if r["action"] == "resolve" && r["server"] == "ktest-dns" {
+			resolve = i
 		}
 		if cidr, ok := r["ip_cidr"].([]any); ok && len(cidr) == 1 && cidr[0] == "10.10.34.0/24" {
 			block = i
@@ -80,10 +81,8 @@ func TestSystemConfigKeepsOwnProcessesOutOfTheTunnelAndMapsNamesBack(t *testing.
 	if hijack < 1 {
 		t.Fatalf("DNS hijack missing or before the exemption: %s", buf)
 	}
-	// The block-page range must reach the proxy before the private-range rule
-	// sends it to the LAN, where it would just show the block page.
-	if block < 0 || private < 0 || block > private {
-		t.Fatalf("block-page range must precede the private rule (block %d, private %d)", block, private)
+	if block < 0 || resolve < 0 || private < 0 || block > resolve || resolve > private {
+		t.Fatalf("DNS and private routing order is unsafe: block=%d resolve=%d private=%d", block, resolve, private)
 	}
 	if root.Route.Final != "ktest" || root.DNS.Final != "ktest-dns" {
 		t.Fatalf("final routes: %s", buf)
@@ -133,8 +132,6 @@ func TestUDPRejectionSignalsFailureWithoutWaitingForTimeouts(t *testing.T) {
 	}
 }
 
-// Whole-PC mode only exempts exact installed helper executables; a random
-// process with the same basename cannot bypass the system TUN.
 func TestSystemConfigExactProcessPathExemptions(t *testing.T) {
 	paths := []string{`C:\Users\Me\ktest.exe`, `C:\ktest\cores\aether.exe`, `C:\ktest\cores\sing-box.exe`}
 	buf, err := BuildSystemConfig(Options{
@@ -220,6 +217,17 @@ func TestProductionTunDestinationFamilies(t *testing.T) {
 			}
 			if root.DNS.Servers[1]["inet6_range"] != "2001:2::/48" {
 				t.Fatal("IPv6 FakeIP pool missing")
+			}
+			resolveStrategy := ""
+			for _, rule := range root.Route.Rules {
+				if rule["action"] == "resolve" && rule["server"] == "ktest-dns" {
+					resolveStrategy, _ = rule["strategy"].(string)
+				}
+			}
+			if family == "ipv4" && resolveStrategy != "ipv4_only" ||
+				family == "ipv6" && resolveStrategy != "ipv6_only" ||
+				family == "both" && resolveStrategy != "" {
+				t.Fatalf("wrong FakeIP resolve strategy for %s: %q", family, resolveStrategy)
 			}
 			if family == "both" {
 				if root.DNS.Rules[0]["action"] != "route" {
