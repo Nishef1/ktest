@@ -9,7 +9,7 @@ import (
 )
 
 // needsLegacyDNSBootstrap restricts the Google DNS preflight to old imported
-// profiles. New v65 subscriptions use the upstream h2c+one resolver and must
+// profiles. New v68 subscriptions use the upstream h2c+one resolver and must
 // not wait for an unrelated 8.8.8.8 reachability test at every connection.
 func needsLegacyDNSBootstrap(profile []byte) bool {
 	var parsed struct {

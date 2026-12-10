@@ -9,17 +9,17 @@ import (
 	"os"
 )
 
-// The upstream Serverless-for-Iran v65 subscription is GPL-3.0 config data.
-// Source: patterniha/Serverless-for-Iran at 9b62ddf9e8bc83432d4b0bcf8be4c963bc8cb300.
-// Pinned Git blob: eac9ad0260d0c886b2118cf8590f866e862bfe82.
+// The upstream Serverless-for-Iran v68 subscription is GPL-3.0 config data.
+// Source: patterniha/Serverless-for-Iran at 0dd80f979ef687c26903bc046faea59bde7d1eb2.
+// Pinned Git blob: db2c88e196a9fb271b80bd6b18845cb059536093.
 //
-//go:embed subscription-v65.json
-var pinnedServerlessV65 []byte
+//go:embed subscription-v68.json
+var pinnedServerlessV68 []byte
 
 // SelectPinnedProfileOnPort selects a published A/B/OOB profile and forces
 // its only SOCKS/HTTP inbound onto loopback, without changing its routing.
 func SelectPinnedProfileOnPort(variant string, port int) ([]byte, error) {
-	return SelectProfileOnPort(pinnedServerlessV65, variant, "", port)
+	return SelectProfileOnPort(pinnedServerlessV68, variant, "", port)
 }
 
 // VerifyPinnedSubscriptionFile requires byte-identical bundled data. The
@@ -29,8 +29,8 @@ func VerifyPinnedSubscriptionFile(path string) error {
 	if err != nil {
 		return fmt.Errorf("read pinned Serverless subscription: %w", err)
 	}
-	if !bytes.Equal(content, pinnedServerlessV65) {
-		return errors.New("Serverless profile differs from the pinned upstream v65")
+	if !bytes.Equal(content, pinnedServerlessV68) {
+		return errors.New("Serverless profile differs from the pinned upstream v68")
 	}
 	return nil
 }

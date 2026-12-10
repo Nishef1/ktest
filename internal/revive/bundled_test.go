@@ -39,13 +39,13 @@ func TestPinnedServerlessVariants(t *testing.T) {
 
 func TestPortableSubscriptionMatchesEmbeddedUpstream(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "Serverless-for-Iran.json")
-	if err := os.WriteFile(path, pinnedServerlessV65, 0600); err != nil {
+	if err := os.WriteFile(path, pinnedServerlessV68, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := VerifyPinnedSubscriptionFile(path); err != nil {
 		t.Fatal(err)
 	}
-	modified := append([]byte(nil), pinnedServerlessV65...)
+	modified := append([]byte(nil), pinnedServerlessV68...)
 	modified[len(modified)-1] ^= 1
 	if err := os.WriteFile(path, modified, 0600); err != nil {
 		t.Fatal(err)

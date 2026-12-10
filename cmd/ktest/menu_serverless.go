@@ -30,7 +30,7 @@ func validServerlessVariant(variant string) bool {
 func (t *terminal) serverlessMenu(base string, in *input) bool {
 	for {
 		t.ui.menuView()
-		t.ui.Heading("Serverless v65", "PattNG Xray · local ISP route, NOT Psiphon or a foreign VPN")
+		t.ui.Heading("Serverless v68", "PattNG Xray · local ISP route, NOT Psiphon or a foreign VPN")
 		t.ui.Note("Your public IP remains the ISP's. Configure apps to use this local proxy.")
 		for _, option := range serverlessVariants {
 			t.ui.menuOption(option.key, option.label, "HTTP/SOCKS5 · 127.0.0.1:10808")

@@ -70,7 +70,7 @@ func serverlessSOCKSReady(ctx context.Context, address string) bool {
 	return err == nil && reply == [2]byte{5, 0}
 }
 
-// launchAndroidServerless runs a pinned upstream v65 configuration behind
+// launchAndroidServerless runs a pinned upstream v68 configuration behind
 // loopback, without system routes or an imported user-controlled profile.
 // Its original DNS/fragment/OOB policy belongs to Xray and uses the ISP IP.
 func launchAndroidServerless(ctx context.Context, nativeDir, privateDir, variant string, family ...string) (*localCoreSet, error) {
