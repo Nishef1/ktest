@@ -20,11 +20,11 @@ type savedScore struct {
 	Kind      string  `json:"kind,omitempty"`
 }
 type savedDestination struct {
-	Winner  string                `json:"winner"`
-	Updated time.Time             `json:"updated"`
-	Routes  map[string]savedScore `json:"routes"`
-	Kind     string `json:"kind,omitempty"`
-	Credited string `json:"credited,omitempty"`
+	Winner   string                `json:"winner"`
+	Updated  time.Time             `json:"updated"`
+	Routes   map[string]savedScore `json:"routes"`
+	Kind     string                `json:"kind,omitempty"`
+	Credited string                `json:"credited,omitempty"`
 }
 
 type savedPrior struct {
