@@ -12,13 +12,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sync/atomic"
 	"time"
 )
 
-// NewWireDoH preserves complete RFC 8484 DNS messages, including AAAA, HTTPS,
-// DNSSEC and negative answers. Unlike an A/AAAA-only resolver this can serve
-// the DNS traffic from a TUN. No plaintext DNS fallback is performed.
-// Call closeIdle when the owning connection session ends.
 func NewWireDoH(endpoints []DoHEndpoint, dial DialFunc, roots *x509.CertPool) (
 	exchange func(context.Context, []byte) ([]byte, error), closeIdle func(),
 ) {
@@ -31,6 +28,7 @@ func NewWireDoH(endpoints []DoHEndpoint, dial DialFunc, roots *x509.CertPool) (
 			client.CloseIdleConnections()
 		}
 	}
+	var preferred atomic.Int64
 	exchange = func(ctx context.Context, query []byte) ([]byte, error) {
 		questionEnd, err := dnsQuestionEnd(query)
 		if err != nil || query[2]&0x80 != 0 || query[2]&0x78 != 0 {
@@ -70,33 +68,46 @@ func NewWireDoH(endpoints []DoHEndpoint, dial DialFunc, roots *x509.CertPool) (
 			return body, nil
 		}
 		type result struct {
-			body []byte
-			err  error
+			index int
+			body  []byte
+			err   error
 		}
 		results := make(chan result, len(endpoints))
-		for i, ep := range endpoints {
+		first := int(preferred.Load())
+		next, pending := 0, 0
+		launch := func() {
+			if next >= len(endpoints) {
+				return
+			}
+			i := (first + next) % len(endpoints)
+			next++
+			pending++
 			go func() {
-				timer := time.NewTimer(min(time.Duration(i)*150*time.Millisecond, 400*time.Millisecond))
-				defer timer.Stop()
-				select {
-				case <-working.Done():
-					return
-				case <-timer.C:
-				}
-				body, err := queryOne(i, ep)
-				results <- result{body, err}
+				body, err := queryOne(i, endpoints[i])
+				results <- result{i, body, err}
 			}()
 		}
+		launch()
+		hedge := time.NewTicker(150 * time.Millisecond)
+		defer hedge.Stop()
 		var last error
-		for range endpoints {
+		for pending > 0 {
 			select {
 			case <-working.Done():
 				return nil, working.Err()
+			case <-hedge.C:
+				launch()
+				if next >= len(endpoints) {
+					hedge.Stop()
+				}
 			case found := <-results:
+				pending--
 				if found.err == nil {
+					preferred.Store(int64(found.index))
 					return found.body, nil
 				}
 				last = found.err
+				launch()
 			}
 		}
 		return nil, fmt.Errorf("encrypted packet DNS unavailable: %w; resolver IP, TLS/SNI or protocol may be blocked; no plaintext fallback", last)
@@ -132,8 +143,6 @@ func (p *Proxy) serveDNSStream(ctx context.Context, client net.Conn) {
 	}
 }
 
-// A single ordinary uncompressed DNS question is required. Resource records
-// (including OPT) are preserved; malformed or compressed questions fail closed.
 func dnsQuestionEnd(message []byte) (int, error) {
 	if len(message) < 17 || len(message) > 65535 || binary.BigEndian.Uint16(message[4:6]) != 1 {
 		return 0, errors.New("DNS must contain one question")
