@@ -187,6 +187,32 @@ func TestCDNContinuousScanHasNoSessionDeadlineAndExportsCancellation(t *testing.
 	}
 }
 
+func TestCDNNetworkChangeDoesNotSaveCandidates(t *testing.T) {
+	dir := t.TempDir()
+	ready := make(chan struct{}, 1)
+	if err := startCDNScan("cloudflare", 1, 0, dir, nil, func(ctx context.Context, _ probe.Config) (probe.Result, error) {
+		ready <- struct{}{}
+		<-ctx.Done()
+		return probe.Result{Success: true, TLSVersion: "TLS 1.3", Status: 204, ElapsedMS: 10}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { CancelCDNScan(); waitCDNScan(t) })
+	select {
+	case <-ready:
+	case <-time.After(time.Second):
+		t.Fatal("scan did not start")
+	}
+	InvalidateCDNScanNetwork()
+	s := waitCDNScan(t)
+	if !s.NetworkChanged || s.CacheSaved || s.Error == "" || s.ExportPath == "" {
+		t.Fatalf("invalidated scan published as reusable: %+v", s)
+	}
+	if got := loadVerifiedCDNEdges(dir, "cloudflare"); len(got) != 0 {
+		t.Fatalf("invalidated candidates reused: %v", got)
+	}
+}
+
 func TestCDNRealSmallInventoryExhaustsWithoutFalseGreen(t *testing.T) {
 	var calls atomic.Int32
 	dir := t.TempDir()
