@@ -2,10 +2,10 @@ package revive
 
 import (
 	"encoding/json"
-	"reflect"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
