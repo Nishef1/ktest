@@ -22,8 +22,6 @@ const networkCacheTTL = 24 * time.Hour
 
 var networkCacheMu sync.Mutex
 
-// Measurements are hints. Every new process still validates the live tunnel
-// and the current exit before any protected traffic can use it.
 type aetherMeasurement struct {
 	ID             string    `json:"id"`
 	Label          string    `json:"label"`
@@ -132,10 +130,24 @@ func saveMeasurement(key, core string, result aetherMeasurement) error {
 	if p.Core != core || p.Results == nil {
 		p = networkProfile{Core: core, Results: map[string]aetherMeasurement{}}
 	}
-	p.Updated = time.Now()
+	now := time.Now()
+	if previous, ok := p.Results[result.ID]; ok && previous.Checked.After(result.Checked) {
+		return nil
+	}
+	p.Updated = now
+	for id, measurement := range p.Results {
+		if now.Sub(measurement.Checked) > networkCacheTTL || measurement.Checked.After(now.Add(time.Minute)) {
+			delete(p.Results, id)
+		}
+	}
 	p.Results[result.ID] = result
 	c.Networks[key] = p
-	if len(c.Networks) > 16 {
+	for k, profile := range c.Networks {
+		if k != key && (now.Sub(profile.Updated) > networkCacheTTL || profile.Updated.After(now.Add(time.Minute))) {
+			delete(c.Networks, k)
+		}
+	}
+	for len(c.Networks) > 16 {
 		oldest := ""
 		var at time.Time
 		for k, v := range c.Networks {
@@ -149,8 +161,6 @@ func saveMeasurement(key, core string, result aetherMeasurement) error {
 }
 
 func measurementScore(r aetherMeasurement, mode ConnectionMode) float64 {
-	// Aether accepts a working WARP whose IP geolocates to Iran, as PattNG
-	// does; such an exit never serves AI destinations (see connectionpolicy).
 	carrierAllowed := mode == ModeWindscribeAether || mode == ModeFast || mode == ModeBalanced || mode == ModeAether
 	if (r.State != "verified" && !(carrierAllowed && r.State == "carrier")) || r.Attempts == 0 || r.Successes == 0 || r.LatencyMS <= 0 || (mode != ModeWindscribeAether && r.Successes < 2) {
 		return 1e15
@@ -168,8 +178,6 @@ func measurementScore(r aetherMeasurement, mode ConnectionMode) float64 {
 		weight = 500
 	}
 	score := r.LatencyMS + penalty*weight
-	// A Windscribe OpenVPN stream is a bulk transfer over this carrier, so a
-	// route that is only marginally lower-latency but much slower must not win.
 	if (mode == ModeFast || mode == ModeWindscribeAether) && r.BytesPerSecond > 0 {
 		score /= 1 + min(2.0, r.BytesPerSecond/(1<<20))
 	}
@@ -189,7 +197,6 @@ func measuredProfilesFirst(profiles []aetherProfile, history networkProfile, mod
 		return measurementScore(r, mode)
 	}
 	sort.SliceStable(ordered, func(i, j int) bool { return score(ordered[i]) < score(ordered[j]) })
-	// Mixed modes need both an ordinary-site winner and an AI-capable exit.
 	if (mode == ModeFast || mode == ModeBalanced) && len(ordered) > 1 && history.Results[tlsshape.HistoryKey(ordered[0])].State == "carrier" {
 		for i := 1; i < len(ordered); i++ {
 			if r := history.Results[tlsshape.HistoryKey(ordered[i])]; r.State == "verified" && score(ordered[i]) < 1e12 {
