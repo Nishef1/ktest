@@ -30,16 +30,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.TimeoutCancellationException
 import mobilebridge.Mobilebridge
 import org.json.JSONObject
 import java.io.File
 
-/**
- * Android lifecycle adapter for the existing Go proxy.
- * No transport, Tor, VPN or routing policy lives in this Kotlin service.
- */
 class ProxyService : Service() {
     companion object {
         const val ACTION_CONNECT = "com.nishef.ktest.CONNECT"
@@ -55,15 +50,12 @@ class ProxyService : Service() {
         const val EXTRA_VPN = "vpn"
         const val EXTRA_COVERAGE = "coverage"
         const val EXTRA_DESTINATION_FAMILY = "destination_family"
-        // App-wide foreground notification shared with KTestVpnService.
         internal const val CHANNEL = "ktest_proxy"
         internal const val NOTIFICATION_ID = 42
         const val ACTION_VERIFY_EXIT = "com.nishef.ktest.VERIFY_EXIT"
         const val ACTION_REFRESH_NOTIFICATION = "com.nishef.ktest.REFRESH_STATUS"
         private val mutableSnapshot = MutableStateFlow(ProxyServiceSnapshot())
         internal val snapshot = mutableSnapshot.asStateFlow()
-        // Outlives an individual Android Service only for bounded ownership
-        // cleanup. The published gate prevents another owner from starting.
         private val destructionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         var destinationFamily: String
@@ -97,15 +89,12 @@ class ProxyService : Service() {
             get() = mutableSnapshot.value.exitCheckInProgress
             private set(value) { mutableSnapshot.update { it.copy(exitCheckInProgress = value) } }
 
-        /** Set a per-network cache key before connecting or measuring; no SSID/BSSID is stored. */
+        
         internal fun prepareUnderlyingNetwork(context: Context) {
             val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
             val network = cm.activeNetwork ?: error("No underlying Android network available")
             val caps = cm.getNetworkCapabilities(network)
                 ?: error("Android network capabilities are unavailable")
-            // Before starting KTest VPN, an existing third-party VPN can be
-            // the active network in proxy-only mode. Treat it as a distinct
-            // transport instead of forbidding safe layered usage.
             val kind = when {
                 caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) -> "vpn"
                 caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
@@ -124,7 +113,6 @@ class ProxyService : Service() {
             } == true
             Mobilebridge.setOuterIPv6Available(links != null, hasV6Route)
         }
-
 
     }
 
@@ -147,15 +135,10 @@ class ProxyService : Service() {
     @Volatile private var reconnectEpoch = 0
     private var automaticRecoveryAttempts = 0
 
-    // A listening local proxy and an active TUN are not public Internet proof.
-    // The HTTPS trace is requested through KTest's own SOCKS policy. A filtered
-    // trace endpoint gives a limited status without blocking local traffic.
     private suspend fun verifyPublicExit(generation: Long, manual: Boolean = false): Boolean = exitCheckMutex.withLock {
         if (!wanted || generation != sessionGeneration || networkInvalidated) return@withLock false
         exitCheckInProgress = true
         try {
-            // Explicitly measure both destination families through the live
-            // SOCKS policy. A successful IPv4 trace cannot certify IPv6.
             val result = runCatching { JSONObject(Mobilebridge.publicIPForFamily(true, destinationFamily)) }
             if (!wanted || generation != sessionGeneration || networkInvalidated) return@withLock false
             val report = result.getOrNull()
@@ -167,8 +150,6 @@ class ProxyService : Service() {
                 }
                 true
             } else {
-                // A successful check from minutes ago is not current reachability.
-                // Keep the local listener up, but downgrade the displayed proof.
                 mutableSnapshot.update {
                     it.copy(verifiedExitIP = "", verifiedExitCountry = "", verifiedExitReport = "",
                         exitCheckError = result.exceptionOrNull()?.message
@@ -181,9 +162,6 @@ class ProxyService : Service() {
         }
     }
 
-    // Only add a newly proven IPv6 route via the serialized recovery path.
-    // Do not tear down a dual-stack VPN on one transient trace failure;
-    // its already-installed v6 route remains managed and can recover.
     private fun recoverNewIPv6Route(): Boolean {
         if (activeRequest?.getStringExtra(EXTRA_MODE) == "serverless") return false
         if (destinationFamily != "both" || activeRequest?.getBooleanExtra(EXTRA_VPN, false) != true ||
@@ -194,13 +172,10 @@ class ProxyService : Service() {
         return proven && requestAutomaticRecovery()
     }
 
-    // Reconnect after a network handover to refresh DNS and transport state.
     private fun prepareServerlessAssets(): String {
         val directory = File(filesDir, "xray-serverless-assets")
         if (Mobilebridge.serverlessAssetsValid(directory.canonicalPath)) return directory.canonicalPath
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create private Xray asset directory" }
-        // Copy only if absent or damaged; every private copy is checked by Go
-        // against the pinned hashes derived from the signed APK Xray archive.
         for (name in listOf("geoip.dat", "geosite.dat")) {
             val output = File(directory, name)
             val staged = File.createTempFile("xray-", ".tmp", directory)
@@ -225,10 +200,6 @@ class ProxyService : Service() {
         val manager = getSystemService(ConnectivityManager::class.java)
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                // Our own TUN can briefly appear as a new default network on
-                // some devices; it is not an underlying Wi-Fi/cellular handover.
-                // KTest's own VPN is not a physical network handover. Keep
-                // proxy-only compatibility with a user-managed third-party VPN.
                 if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
                     (activeRequest?.getBooleanExtra(EXTRA_VPN, false) == true ||
                         KTestVpnService.state in setOf("starting", "preparing", "tun_running_unverified", "stopping"))) return
@@ -237,16 +208,9 @@ class ProxyService : Service() {
                     invalidateBalancedNetwork(network, this)
                 }
             }
+
             override fun onLost(network: Network) {
-                if (network.networkHandle != expectedHandle) return
-                // onLost can mean "no longer default" rather than physically
-                // gone. Check on the service worker, outside the callback.
-                val watcher = this
-                worker.launch {
-                    delay(350)
-                    val stillPresent = manager.allNetworks.any { it.networkHandle == expectedHandle }
-                    if (!stillPresent) invalidateBalancedNetwork(null, watcher)
-                }
+                if (network.networkHandle == expectedHandle) invalidateBalancedNetwork(null, this)
             }
         }
         networkWatch = cb
@@ -258,89 +222,70 @@ class ProxyService : Service() {
         }
     }
 
-    /** Debounce network handovers, then rebuild the entire session on the new underlying network. */
     @Synchronized private fun invalidateBalancedNetwork(candidate: Network?, watcher: ConnectivityManager.NetworkCallback) {
-        // Old callbacks can still arrive after unregister, including delayed onLost tasks.
         if (networkWatch !== watcher || !wanted || stopping || activeRequest == null) return
-        // The callback already supplied capabilities; revalidate on the worker.
         if (candidate != null) pendingUnderlyingNetwork = candidate
         networkInvalidated = true
         connectionState = "recovering"
         lastError = null
-        if (reconnectJob?.isActive == true) return
+        reconnectJob?.cancel()
         val generation = sessionGeneration
+        val network = pendingUnderlyingNetwork
         reconnectJob = worker.launch {
-            val manager = getSystemService(ConnectivityManager::class.java)
-            val deadline = SystemClock.elapsedRealtime() + 20_000L
-            while (wanted && isActive && networkWatch === watcher && sessionGeneration == generation &&
-                SystemClock.elapsedRealtime() < deadline) {
-                // onLost can arrive without a replacement callback. Re-read the
-                // actual default only during recovery, never start an active scan.
-                if (pendingUnderlyingNetwork == null) {
-                    val current = manager.activeNetwork
-                    val caps = current?.let { manager.getNetworkCapabilities(it) }
-                    val ownVpn = activeRequest?.getBooleanExtra(EXTRA_VPN, false) == true
-                    if (current != null && caps != null &&
-                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                        !(ownVpn && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))) {
-                        synchronized(this@ProxyService) {
-                            if (networkWatch === watcher && sessionGeneration == generation && pendingUnderlyingNetwork == null) {
-                                pendingUnderlyingNetwork = current
-                            }
-                        }
+            if (network == null) {
+                delay(20_000L)
+                withContext(Dispatchers.Main) {
+                    if (wanted && networkInvalidated && networkWatch === watcher && sessionGeneration == generation &&
+                        pendingUnderlyingNetwork == null) {
+                        lastError = "No stable replacement internet network appeared within 20 seconds."
+                        startService(Intent(this@ProxyService, ProxyService::class.java).apply { action = ACTION_STOP })
                     }
                 }
-                val network = pendingUnderlyingNetwork
-                if (network != null) {
-                    val caps = manager.getNetworkCapabilities(network)
-                    val stillPresent = manager.allNetworks.any { it.networkHandle == network.networkHandle }
-                    if (caps != null && stillPresent &&
-                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-                        delay(700)
-                        val stableCaps = manager.getNetworkCapabilities(network)
-                        val stable = manager.allNetworks.any { it.networkHandle == network.networkHandle }
-                        if (wanted && stable && stableCaps != null &&
-                            stableCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-                            val scheduled = withContext(Dispatchers.Main) {
-                                synchronized(this@ProxyService) {
-                                    if (networkWatch !== watcher || sessionGeneration != generation || !wanted ||
-                                        stopping || pendingUnderlyingNetwork != network) return@synchronized false
-                                    val request = activeRequest?.let {
-                                        Intent(it).apply {
-                                            action = ACTION_CONNECT
-                                            putExtra(EXTRA_AUTOMATIC_RECOVERY, true)
-                                        }
-                                    } ?: return@synchronized false
-                                    pendingReconnect = request
-                                    startService(Intent(this@ProxyService, ProxyService::class.java).apply {
-                                        action = ACTION_RECONNECT
-                                    })
-                                    true
-                                }
-                            }
-                            if (scheduled) return@launch
-                        }
-                    } else {
-                        synchronized(this@ProxyService) {
-                            if (networkWatch === watcher && pendingUnderlyingNetwork == network) pendingUnderlyingNetwork = null
-                        }
-                    }
-                }
-                delay(1_000)
+                return@launch
             }
+
+            delay(700L)
+            if (!wanted || stopping || networkWatch !== watcher || sessionGeneration != generation ||
+                pendingUnderlyingNetwork != network) return@launch
+
+            val manager = getSystemService(ConnectivityManager::class.java)
+            val current = manager.activeNetwork
+            val caps = current?.let { manager.getNetworkCapabilities(it) }
+            val ownVpn = activeRequest?.getBooleanExtra(EXTRA_VPN, false) == true
+            if (current?.networkHandle != network.networkHandle || caps == null ||
+                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                (ownVpn && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))) {
+                withContext(Dispatchers.Main) {
+                    synchronized(this@ProxyService) {
+                        if (networkWatch === watcher && sessionGeneration == generation &&
+                            pendingUnderlyingNetwork == network) {
+                            pendingUnderlyingNetwork = null
+                            invalidateBalancedNetwork(null, watcher)
+                        }
+                    }
+                }
+                return@launch
+            }
+
             withContext(Dispatchers.Main) {
-                if (wanted && networkInvalidated && networkWatch === watcher && sessionGeneration == generation) {
-                    lastError = "No stable replacement internet network appeared within 20 seconds."
-                    startService(Intent(this@ProxyService, ProxyService::class.java).apply { action = ACTION_STOP })
+                synchronized(this@ProxyService) {
+                    if (networkWatch !== watcher || sessionGeneration != generation || !wanted ||
+                        stopping || pendingUnderlyingNetwork != network) return@synchronized
+                    val request = activeRequest?.let {
+                        Intent(it).apply {
+                            action = ACTION_CONNECT
+                            putExtra(EXTRA_AUTOMATIC_RECOVERY, true)
+                        }
+                    } ?: return@synchronized
+                    pendingReconnect = request
+                    startService(Intent(this@ProxyService, ProxyService::class.java).apply {
+                        action = ACTION_RECONNECT
+                    })
                 }
             }
         }
     }
 
-    /**
-     * Recover a session that was already active but lost its core or packet adapter.
-     * Reuse the serialized reconnect path at most twice per user-started session.
-     */
     private fun vpnConsentLost(request: Intent?): Boolean =
         request?.getBooleanExtra(EXTRA_VPN, false) == true &&
             (KTestVpnService.snapshot.value.permissionRevoked ||
@@ -399,7 +344,6 @@ class ProxyService : Service() {
                 if (wanted || stopping || startup?.isActive == true ||
                     KTestVpnService.state !in setOf("disconnected", "failed", "revoked")) return START_NOT_STICKY
                 val automaticRecovery = intent.getBooleanExtra(EXTRA_AUTOMATIC_RECOVERY, false)
-                // A queued reconnect must never resurrect a user-stopped session.
                 if (automaticRecovery && (intent.getIntExtra(EXTRA_RECOVERY_EPOCH, -1) != reconnectEpoch ||
                     connectionState != "recovering" || activeOptions == null)) return START_NOT_STICKY
                 if (automaticRecovery && vpnConsentLost(intent)) {
@@ -444,7 +388,6 @@ class ProxyService : Service() {
                     try {
                         mutex.withLock {
                             if (wanted) {
-                                // Set network identity before native profile selection and TLS-cache lookup.
                                 prepareUnderlyingNetwork(this@ProxyService)
                                 if (vpn && options.iranDirect && mode != "serverless") {
                                     runCatching { Mobilebridge.loadIranRules(filesDir.canonicalPath) }
@@ -452,8 +395,6 @@ class ProxyService : Service() {
                                 options.applyToBridge(family, vpn, mode)
                                 if (!wanted || generation != sessionGeneration) throw CancellationException("Connection canceled before native startup")
                                 if (mode == "serverless") {
-                                    // Upstream Serverless has its own DNS/outbound rules.
-                                    // VPN consent controls device coverage, not the public exit IP.
                                     val net = getSystemService(ConnectivityManager::class.java).activeNetwork
                                         ?: error("Underlying network unavailable for Serverless")
                                     watchBalancedNetwork(net.networkHandle)
@@ -462,15 +403,9 @@ class ProxyService : Service() {
                                         applicationInfo.nativeLibraryDir, filesDir.canonicalPath)
                                 } else if (mode in listOf("aether", "tor", "psiphon") &&
                                     (mode != "aether" || upstream.isBlank())) {
-                                    // Wi-Fi <-> cellular handovers leave the native core's
-                                    // QUIC/WireGuard socket on the dead interface: the process
-                                    // lives but nothing flows. Rebuild the session on a handover,
-                                    // exactly as Balanced and Fast do.
                                     runCatching {
                                         getSystemService(ConnectivityManager::class.java).activeNetwork
                                     }.getOrNull()?.let { watchBalancedNetwork(it.networkHandle) }
-                                    // Psiphon and Tor need no WARP: by default they dial out
-                                    // through Fast's local anti-DPI carrier.
                                     val viaFast = options.viaFast(mode)
                                     if (viaFast) Mobilebridge.startNativeModeViaFast(mode, method,
                                         applicationInfo.nativeLibraryDir,
@@ -485,9 +420,6 @@ class ProxyService : Service() {
                                     watchBalancedNetwork(net.networkHandle)
                                     val enabled = destinationFamily == "both" && options.checkedFronting(privateDir)
                                     if (enabled) {
-                                        // The user must explicitly opt in, and the exact CA must
-                                        // still be in Android's user store at *each* session start.
-                                        // App-specific pinning can still prevent this takeover.
                                         Mobilebridge.startAndroidProxyWithFronting(mode, upstream,
                                             applicationInfo.nativeLibraryDir, privateDir)
                                     } else {
@@ -501,19 +433,11 @@ class ProxyService : Service() {
                         }
                         recordStage("core_start")
                         if (wanted && generation == sessionGeneration) {
-                            // Native startup has already proved the selected carrier;
-                            // the public-IP display probe is diagnostic, not TUN admission.
-                            // Activate coverage before spending time on that probe.
                             if (!wanted || generation != sessionGeneration || networkInvalidated) {
                                 throw CancellationException("Connection changed before VPN activation")
                             }
-                            // A live local proxy does not prove a device-wide VPN. Wait
-                            // until VpnService establishes and attaches its selected
-                            // packet adapter; fail instead of claiming device-wide coverage.
                             if (vpn) {
                                 connectionState = "activating_vpn"
-                                // Clear a previous session's failed/revoked state first, or the
-                                // event-driven wait below can observe it before the new start runs.
                                 withContext(Dispatchers.Main) {
                                     if (!wanted || generation != sessionGeneration || networkInvalidated) {
                                         throw CancellationException("Connection changed before VPN activation")
@@ -549,8 +473,6 @@ class ProxyService : Service() {
                                 check(!vpn || KTestVpnService.state == "tun_running_unverified") {
                                     "VPN stopped before session activation"
                                 }
-                                // Publish usable coverage separately from external-IP proof.
-                                // Reserve the single initial check before showing the UI.
                                 mutableSnapshot.update {
                                     it.copy(connectedAt = SystemClock.elapsedRealtime(),
                                         connectionState = if (it.verifiedExitIP.isNotBlank()) "connected" else "limited",
@@ -586,12 +508,38 @@ class ProxyService : Service() {
                             }
                         }
                         while (wanted && isActive) {
+                            if (vpn) {
+                                val vpnStatus = KTestVpnService.snapshot.value
+                                if (vpnStatus.permissionRevoked) {
+                                    withContext(Dispatchers.Main) {
+                                        if (wanted && generation == sessionGeneration) {
+                                            reconnectJob?.cancel()
+                                            pendingReconnect = null
+                                            lastError = vpnStatus.lastError ?: "Android VPN permission was revoked"
+                                            startService(Intent(this@ProxyService, ProxyService::class.java).apply { action = ACTION_STOP })
+                                        }
+                                    }
+                                    break
+                                }
+                                if (vpnStatus.state != "tun_running_unverified") {
+                                    val reason = vpnStatus.lastError
+                                        ?: "Android VPN stopped after startup (${vpnStatus.state})"
+                                    if (networkInvalidated || reconnectJob?.isActive == true || pendingReconnect != null) break
+                                    if (requestAutomaticRecovery()) break
+                                    lastError = reason
+                                    mutableSnapshot.update { it.copy(connectionState = "failed", activeSettings = null, cleanupPending = true) }
+                                    wanted = false
+                                    break
+                                }
+                                KTestVpnService.snapshot.first { it.state != "tun_running_unverified" }
+                                continue
+                            }
+
                             if (!Mobilebridge.proxyRunning()) {
                                 val status = JSONObject(Mobilebridge.proxyStatus())
                                 if (status.optBoolean("running")) continue
                                 val reason = status.optString("error").takeIf { it.isNotBlank() }
                                     ?: "Connection stopped unexpectedly"
-                                // Network handover recovery already owns this failure if pending.
                                 if (networkInvalidated || reconnectJob?.isActive == true || pendingReconnect != null) break
                                 if (requestAutomaticRecovery()) break
                                 lastError = reason
@@ -599,48 +547,15 @@ class ProxyService : Service() {
                                 wanted = false
                                 break
                             }
-                            val vpnStatus = KTestVpnService.snapshot.value
-                            if (vpn && vpnStatus.permissionRevoked) {
-                                // Permission loss is not a transport failure. Cancel
-                                // a pending network handover rather than retrying it.
-                                withContext(Dispatchers.Main) {
-                                    if (wanted && generation == sessionGeneration) {
-                                        reconnectJob?.cancel()
-                                        pendingReconnect = null
-                                        lastError = vpnStatus.lastError ?: "Android VPN permission was revoked"
-                                        startService(Intent(this@ProxyService, ProxyService::class.java).apply { action = ACTION_STOP })
-                                    }
-                                }
-                                break
-                            }
-                            if (vpn && vpnStatus.state != "tun_running_unverified") {
-                                val reason = vpnStatus.lastError
-                                    ?: "Android VPN stopped after startup (${vpnStatus.state})"
-                                if (networkInvalidated || reconnectJob?.isActive == true || pendingReconnect != null) break
-                                if (requestAutomaticRecovery()) break
-                                lastError = reason
-                                mutableSnapshot.update { it.copy(connectionState = "failed", activeSettings = null, cleanupPending = true) }
-                                wanted = false
-                                break
-                            }
-                            // Keep the native watchdog, but wake immediately on a VPN
-                            // lifecycle event instead of waiting for its next health tick.
-                            // Neither branch performs periodic HTTPS/IP verification.
-                            if (vpn) {
-                                withTimeoutOrNull(5_000L) {
-                                    KTestVpnService.snapshot.first { it.state != "tun_running_unverified" }
-                                }
-                            } else delay(5_000L)
+                            delay(10_000L)
                         }
                     } catch (e: TimeoutCancellationException) {
-                        // withTimeout reports expiry as a cancellation; it is a real failure.
                         if (wanted) {
                             lastError = "Android VPN did not start within 20 seconds"
                             mutableSnapshot.update { it.copy(connectionState = "failed", activeSettings = null, cleanupPending = true) }
                         }
                         wanted = false
                     } catch (_: CancellationException) {
-                        // A user-initiated stop is not a connection failure.
                     } catch (e: Exception) {
                         if (wanted) {
                             lastError = e.message ?: "Could not start connection"
@@ -655,8 +570,6 @@ class ProxyService : Service() {
                             withContext(NonCancellable + Dispatchers.IO) {
                                 mutex.withLock { Mobilebridge.stopProxy() }
                                 withContext(Dispatchers.Main) {
-                                    // STOP/RECONNECT own final teardown. A canceled startup must
-                                    // not remove their foreground notification or stop the service.
                                     if (!stopping) {
                                         stopping = true
                                         mutableSnapshot.update { it.copy(cleanupPending = true) }
@@ -674,8 +587,6 @@ class ProxyService : Service() {
                     stopSelfResult(startId)
                     return START_NOT_STICKY
                 }
-                // When the VPN-only foreground owner stops, keep the proxy's
-                // shared notification visible and restore the correct action.
                 if (wanted || stopping) {
                     val title = activeRequest?.getStringExtra(EXTRA_TITLE) ?: "KTest"
                     getSystemService(NotificationManager::class.java).notify(
@@ -693,7 +604,6 @@ class ProxyService : Service() {
                 if (wanted && connectionState in setOf("connected", "limited") && !exitCheckInProgress) {
                     val generation = sessionGeneration
                     val title = activeRequest?.getStringExtra(EXTRA_TITLE) ?: "KTest"
-                    // Reserve before dispatch: rapid taps must not queue duplicate HTTPS probes.
                     exitCheckInProgress = true
                     worker.launch {
                         try {
@@ -740,9 +650,6 @@ class ProxyService : Service() {
                 oldStartup?.cancel()
                 Mobilebridge.cancelProxyStart()
                 teardown = worker.launch {
-                    // Wait for the canceled session's finally block to finish
-                    // before starting another Go session; otherwise stale cleanup
-                    // could stop the replacement immediately after it connects.
                     oldStartup?.join()
                     mutex.withLock { Mobilebridge.stopProxy() }
                     var vpnStopped = true
@@ -758,9 +665,7 @@ class ProxyService : Service() {
                         }
                     }
                     withContext(Dispatchers.Main) {
-                        // A user disconnect or newer session invalidates this restart.
                         if (epoch != reconnectEpoch) {
-                            // A newer user action owns shutdown; preserve its service state.
                             return@withContext
                         }
                         stopping = false
@@ -774,9 +679,6 @@ class ProxyService : Service() {
                             mutableSnapshot.update { it.copy(cleanupPending = true) }
                             stopSelf()
                         } else if (vpnStopped) {
-                            // Keep the foreground service alive until ACTION_CONNECT
-                            // refreshes its notification, avoiding background-start
-                            // restrictions during an automatic handover.
                             request.putExtra(EXTRA_RECOVERY_EPOCH, epoch)
                             try {
                                 startService(request)
@@ -807,8 +709,6 @@ class ProxyService : Service() {
                 }
                 if (connectionState == "disconnecting") return START_NOT_STICKY
                 connectionState = "disconnecting"
-                // A previous teardown may have cleared activeRequest while
-                // Android still owns the old TUN. Retrying STOP must wait too.
                 val wasVpn = activeRequest?.getBooleanExtra(EXTRA_VPN, false) == true ||
                     KTestVpnService.state !in setOf("disconnected", "failed", "revoked")
                 reconnectEpoch++
@@ -832,15 +732,10 @@ class ProxyService : Service() {
                 stopping = true
                 val oldStartup = startup
                 oldStartup?.cancel()
-                // Invalidate a blocked/slow Go startup immediately.
                 Mobilebridge.cancelProxyStart()
                 val previousTeardown = teardown
                 teardown = worker.launch {
-                    // Stop supersedes recovery; wait for its cleanup before
-                    // another teardown touches the native session.
                     previousTeardown?.join()
-                    // Do not mark the service ready for a new connect until the
-                    // canceled startup has completed its own cleanup.
                     oldStartup?.join()
                     mutex.withLock { Mobilebridge.stopProxy() }
                     var vpnStopped = true
@@ -857,18 +752,12 @@ class ProxyService : Service() {
                     }
                     withContext(Dispatchers.Main) {
                         if (vpnStopped) {
-                            // Do not publish Offline until onDestroy has joined
-                            // every worker, including any outstanding IP check.
                             mutableSnapshot.update { it.copy(cleanupPending = true) }
                             stopForeground(STOP_FOREGROUND_REMOVE)
                             stopSelf()
                         } else {
-                            // Fail closed: do not accept another session while
-                            // Android may still have the old TUN interface open.
                             lastError = "The old VPN did not shut down cleanly; reconnect is blocked."
                             connectionState = "failed"
-                            // The CONNECT guard still rejects a nonterminal VPN,
-                            // but a later completed shutdown must permit retry.
                             stopping = false
                             getSystemService(NotificationManager::class.java)
                                 .notify(NOTIFICATION_ID, notification("VPN shutdown needs attention"))
@@ -887,8 +776,6 @@ class ProxyService : Service() {
     }
 
     override fun onDestroy() {
-        // A service created by an obsolete notification/STOP must not stop
-        // a global Go diagnostic or another service's native session.
         if (!ownsCore) {
             worker.cancel()
             super.onDestroy()
@@ -917,8 +804,6 @@ class ProxyService : Service() {
         val oldWorkers = worker.coroutineContext[Job]
         worker.cancel()
         destructionScope.launch {
-            // Joining the entire old scope also waits for its NonCancellable
-            // finally blocks. No previous job can run after the gate opens.
             oldWorkers?.join()
             val failure = runCatching { mutex.withLock { Mobilebridge.stopProxy() } }.exceptionOrNull()
             withContext(Dispatchers.Main) {
@@ -933,8 +818,6 @@ class ProxyService : Service() {
     }
 
     private fun startVpn(token: Long, mode: String, options: ConnectionOptions) {
-        // Errors must propagate to the active connection, not leave the UI
-        // showing a functioning device VPN when only local SOCKS is live.
         val underlyingHandle = getSystemService(ConnectivityManager::class.java).activeNetwork?.networkHandle ?: -1L
         startForegroundService(Intent(this, KTestVpnService::class.java).apply {
             action = KTestVpnService.ACTION_START
@@ -947,8 +830,6 @@ class ProxyService : Service() {
     }
 
     private fun stopVpn() {
-        // The first stop request moves the service to "stopping" immediately.
-        // Do not enqueue a second ACTION_STOP from the canceled startup's finally block.
         if (KTestVpnService.cancelPendingStart()) return
         if (KTestVpnService.state in setOf("disconnected", "stopping", "failed", "revoked")) return
         runCatching {
