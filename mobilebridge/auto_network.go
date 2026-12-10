@@ -61,7 +61,7 @@ func autoPrepareNetworkEdges(parent context.Context, dir, mode string) {
 	defer cancel()
 	var wg sync.WaitGroup
 	for _, provider := range []string{"cloudflare", "fastly"} {
-		if len(edges.LoadVerified(scanDir, provider, network)) > 0 ||
+		if len(edges.LoadVerified(scanDir, provider, network, "ipv4")) > 0 ||
 			!reserveEdgeScan(network, provider, time.Now()) {
 			continue
 		}
@@ -81,7 +81,7 @@ func autoPrepareNetworkEdges(parent context.Context, dir, mode string) {
 				})
 			if len(best) > 0 && parent.Err() == nil && cdnCacheNetwork() == network {
 				_ = edges.SaveVerified(scanDir, edges.VerifiedCache{
-					Provider: provider, Network: network, Source: preset.Source,
+					Provider: provider, Network: network, Family: "ipv4", Source: preset.Source,
 					VerifiedAt: time.Now().UTC(), Results: best,
 				})
 			}
