@@ -26,6 +26,7 @@ type cdnScan struct {
 	Canceled       bool            `json:"canceled"`
 	NetworkChanged bool           `json:"network_changed"`
 	CacheSaved     bool            `json:"cache_saved"`
+	CacheExpiresAt int64           `json:"cache_expires_at,omitempty"`
 	Attempted      int             `json:"attempted"`
 	Budget         int             `json:"budget"`
 	Goal           int             `json:"goal"`
@@ -221,11 +222,13 @@ func runCDNScan(ctx context.Context, cancel context.CancelFunc, provider, family
 		cacheFailed = true
 		failure = "network changed during scan; results not saved for connection"
 	} else if dir != "" && len(best) > 0 && !writeFailed {
-		if saveVerifiedCDNEdges(dir, edges.VerifiedCache{Provider: provider, Network: network, Family: family, Source: preset.Source, VerifiedAt: time.Now().UTC(), Results: best}) != nil {
+		verifiedAt := time.Now().UTC()
+		if saveVerifiedCDNEdges(dir, edges.VerifiedCache{Provider: provider, Network: network, Family: family, Source: preset.Source, VerifiedAt: verifiedAt, Results: best}) != nil {
 			cacheFailed = true
 			failure = "scan finished but verified provider edges could not be saved"
 		} else {
 			scanState.CacheSaved = true
+			scanState.CacheExpiresAt = verifiedAt.Add(edges.VerifiedTTL).Unix()
 		}
 	}
 	if file != nil {
@@ -339,6 +342,9 @@ func loadVerifiedCDNEdges(privateFilesDir, provider string) []string {
 	dir := filepath.Join(privateFilesDir, "cdn-scans")
 	if !realPrivateDirectory(dir) {
 		return nil
+	}
+	if currentOuterIPv6() == 1 {
+		return edges.LoadVerified(dir, provider, cdnCacheNetwork(), "ipv4")
 	}
 	return edges.LoadVerified(dir, provider, cdnCacheNetwork())
 }
