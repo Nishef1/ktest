@@ -6,7 +6,7 @@ Official release pages and pinned SHA-256 digests were checked before selection.
 | --- | --- | --- | --- | --- |
 | Aether | **v2.4.0** | 2026-10-24 | Reviewed update for Android/Desktop: WARP API edge fallback, H2/TLS and reconnect fixes; signed APK and real-network acceptance still required | https://github.com/patterniha/Aether/releases/tag/v2.4.0 |
 | Xray-core (PattNG fork) | **v26.12.8** | 2026-12-09 | Official Windows and Android ARM64 SHA-256 pinned; Android ELF digest derived from verified ZIP before Go JNI build | https://github.com/patterniha/Xray-core/releases/tag/v26.12.8 |
-| HEV | **2.20.0** | 2026-11-13 | Exact PattNG P74 submodule revision `75dbc1e`; smaller idle stack memory, UDP fallback and deadlock fixes; official AAR SHA-256 pinned | https://github.com/heiher/hev-socks5-tunnel/releases/tag/2.20.0 |
+| HEV | **2.21.0** | 2026-12-08 | PattNG P81 submodule revision `74a76b9`; lower idle memory, two-stage UDP timeout, TCP small-write fix and safer shutdown; official AAR SHA-256 pinned | https://github.com/heiher/hev-socks5-tunnel/releases/tag/2.21.0 |
 | ByeDPI | **v0.17.3** | Pinned | Hash-pinned Android ARM/ARM64 local anti-DPI helper; candidate strategies are not proven for every ISP | https://github.com/hufrea/byedpi/releases/tag/v0.17.3 |
 | PattNG app | **2.4.5-P81** | 2026-12-09 | Reference-only upstream app; app UI/config is not copied to KTest | https://github.com/patterniha/PattNG/releases/tag/2.4.5-P81 |
 | Serverless-for-Iran | **v65** | 2026-11-23 | Windows and Android standalone selectable A/B/OOB local proxy; direct ISP IP, not a foreign VPN exit and never an implicit route in other modes | https://github.com/patterniha/Serverless-for-Iran |
