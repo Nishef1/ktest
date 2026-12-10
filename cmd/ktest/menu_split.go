@@ -25,6 +25,7 @@ func (t *terminal) chooseSplitRouting(in *input) bool {
 		t.ui.menuOption("4", "IP/CIDR", t.options.bypassCIDRs)
 		t.ui.menuOption("5", "Toggle LAN bypass", strconv.FormatBool(!t.options.disableLANBypass))
 		t.ui.menuOption("6", "Toggle strict DNS", strconv.FormatBool(t.options.strictDNS))
+		t.ui.menuOption("7", "Iran direct", strconv.FormatBool(t.options.iranDirect)+" · .ir and selected Iranian services")
 		t.ui.menuOption("0", "Back", backHint)
 		t.ui.Note("Use exact names or *.example.org for descendants. Strict DNS may affect native bootstrap; no persistent kill switch.")
 		t.ui.Printf("\n  Select > ")
@@ -71,6 +72,8 @@ func (t *terminal) chooseSplitRouting(in *input) bool {
 			candidate.disableLANBypass = !candidate.disableLANBypass
 		case "6":
 			candidate.strictDNS = !candidate.strictDNS
+		case "7":
+			candidate.iranDirect = !candidate.iranDirect
 		default:
 			continue
 		}
@@ -85,7 +88,7 @@ func (t *terminal) chooseSplitRouting(in *input) bool {
 		for k, v := range map[string]string{
 			"bypass-apps": candidate.bypassApps, "bypass-domains": candidate.bypassDomains,
 			"bypass-cidrs": candidate.bypassCIDRs, "no-bypass-lan": strconv.FormatBool(candidate.disableLANBypass),
-			"strict-dns": strconv.FormatBool(candidate.strictDNS),
+			"strict-dns": strconv.FormatBool(candidate.strictDNS), "iran-direct": strconv.FormatBool(candidate.iranDirect),
 		} {
 			t.settings.Connect[k] = v
 		}

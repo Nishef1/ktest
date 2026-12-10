@@ -45,7 +45,7 @@ func NewSplitPolicy(domains, cidrs string, lan bool) (*SplitPolicy, error) {
 	for _, raw := range fields(domains) {
 		raw = strings.ToLower(strings.TrimSuffix(raw, "."))
 		name := strings.TrimPrefix(raw, "*.")
-		if len(name) > 253 || !strings.Contains(name, ".") {
+		if len(name) > 253 || (!strings.Contains(name, ".") && raw != "*.ir") {
 			return nil, fmt.Errorf("invalid split domain %q", raw)
 		}
 		if _, err := netip.ParseAddr(name); err == nil {

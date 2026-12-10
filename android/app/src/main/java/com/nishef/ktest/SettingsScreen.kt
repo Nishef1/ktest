@@ -549,6 +549,7 @@ private fun ActiveSettingsPanel(
             Triple("Fronting opt-in", yesNo(saved.fronting), session?.fronting?.let(::yesNo)),
             Triple("App routing", "${saved.splitMode} · ${saved.splitPackages.size}",
                 session?.let { if (active?.vpn == true) "${it.splitMode} · ${it.splitPackages.size}" else "Not applied (proxy only)" }),
+            Triple("Iran direct", yesNo(saved.iranDirect), session?.let { if (active?.vpn == true) yesNo(it.iranDirect) else "Not applied" }),
             Triple("Direct domains", display(saved.splitDomains), session?.let { if (active?.vpn == true) display(it.splitDomains) else "Not applied" }),
             Triple("Direct CIDRs", display(saved.splitCIDRs), session?.let { if (active?.vpn == true) display(it.splitCIDRs) else "Not applied" }),
             Triple("Bypass LAN", yesNo(saved.splitLAN), session?.let { if (active?.vpn == true) yesNo(it.splitLAN) else "Not applied" })

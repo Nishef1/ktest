@@ -230,8 +230,9 @@ func ValidateBypass(paths, domains, cidrs []string) error {
 		}
 	}
 	for _, domain := range domains {
+		iranTLD := domain == "*.ir"
 		domain = strings.TrimPrefix(domain, "*.")
-		if len(domain) > 253 || !strings.Contains(domain, ".") || domain != strings.ToLower(domain) {
+		if len(domain) > 253 || (!strings.Contains(domain, ".") && !iranTLD) || domain != strings.ToLower(domain) {
 			return fmt.Errorf("bypass requires an exact lowercase DNS name: %q", domain)
 		}
 		if _, err := netip.ParseAddr(domain); err == nil {

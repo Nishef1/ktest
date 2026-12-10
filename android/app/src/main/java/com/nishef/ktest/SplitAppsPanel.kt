@@ -44,6 +44,7 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
     var domains by remember(saved.splitDomains) { mutableStateOf(saved.splitDomains) }
     var cidrs by remember(saved.splitCIDRs) { mutableStateOf(saved.splitCIDRs) }
     var lan by remember(saved.splitLAN) { mutableStateOf(saved.splitLAN) }
+    var iran by remember(saved.iranDirect) { mutableStateOf(saved.iranDirect) }
     var listError by remember { mutableStateOf<String?>(null) }
     var saveError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(open) {
@@ -62,9 +63,19 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
         }
     }
     Panel {
-        SectionLabel("Split tunneling · apps")
+        SectionLabel("Split tunneling")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(saved.iranDirect, { checked ->
+                if (canStart()) preferences.edit().putBoolean("iran_direct", checked).apply()
+            }, enabled = editable)
+            Column(Modifier.weight(1f)) {
+                Text("Iran direct", color = K.text, fontSize = 14.sp)
+                Text(".ir and selected Iranian services · next VPN connection", color = K.muted, fontSize = 11.sp)
+            }
+        }
+        Note("Direct traffic uses your ordinary IP. The preset is offline and does not match by country IP. Not supported by native Serverless domain routing.")
         Text("Saved: ${saved.splitMode} · ${saved.splitPackages.size} apps", color = K.muted, fontSize = 12.sp)
-        SecondaryButton(if (open) "Hide app routing" else "Configure app routing", { open = !open }, Modifier.fillMaxWidth())
+        SecondaryButton(if (open) "Hide app routing" else "Configure apps, domains and IPs", { open = !open }, Modifier.fillMaxWidth())
         if (open) {
             listError?.let { Note(it, Tone.Warn) }
             listOf("all" to "All apps", "exclude" to "Bypass selected apps", "include" to "Only selected apps use VPN").forEach { (id, title) ->
@@ -95,7 +106,7 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                 if (canStart()) {
                     saveError = runCatching {
                         vpnAppPolicy(mode, selected, context.packageName)
-                        Mobilebridge.validateSplitRouting(domains, cidrs, lan)
+                        Mobilebridge.validateSplitRouting(Mobilebridge.iranDirectDomains(domains, iran), cidrs, lan)
                         preferences.edit().putString("split_mode", mode)
                             .putString("split_packages", selected.sorted().joinToString("\n"))
                             .putString("split_domains", domains).putString("split_cidrs", cidrs)

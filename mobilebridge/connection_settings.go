@@ -8,6 +8,7 @@ import (
 	"github.com/Nishef1/ktest/internal/aether"
 	"github.com/Nishef1/ktest/internal/connectiondns"
 	"github.com/Nishef1/ktest/internal/smartproxy"
+	"github.com/Nishef1/ktest/internal/splitpreset"
 	"github.com/Nishef1/ktest/internal/tlsshape"
 )
 
@@ -18,6 +19,11 @@ var pendingSplitDomains, pendingSplitCIDRs string
 var pendingSplitLAN bool // protected by proxyStartMu
 
 // ValidateSplitRouting is a pure settings check; it does not mutate the core.
+// IranDirectDomains expands the same offline preset used on Windows.
+func IranDirectDomains(domains string, enabled bool) string {
+	return splitpreset.IranDomains(domains, enabled)
+}
+
 func ValidateSplitRouting(domains, cidrs string, lan bool) error {
 	_, err := smartproxy.NewSplitPolicy(domains, cidrs, lan)
 	return err

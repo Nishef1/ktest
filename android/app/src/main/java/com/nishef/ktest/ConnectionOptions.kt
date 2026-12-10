@@ -21,7 +21,8 @@ internal data class ConnectionOptions(
     val splitPackages: Set<String> = emptySet(),
     val splitDomains: String = "",
     val splitCIDRs: String = "",
-    val splitLAN: Boolean = false
+    val splitLAN: Boolean = false,
+    val iranDirect: Boolean = false
 ) {
     companion object {
         fun read(context: Context): ConnectionOptions = from(
@@ -49,7 +50,8 @@ internal data class ConnectionOptions(
                     .filter { it.isNotEmpty() }.toSet(),
                 splitDomains = string("split_domains", ""),
                 splitCIDRs = string("split_cidrs", ""),
-                splitLAN = flag("split_lan", false)
+                splitLAN = flag("split_lan", false),
+                iranDirect = flag("iran_direct", false)
             )
         }
     }
@@ -65,7 +67,8 @@ internal data class ConnectionOptions(
     fun applyToBridge(family: String, vpn: Boolean = false) {
         Mobilebridge.configureConnectionSplit(family, dns, fingerprint, sni, fragmentation,
             psiphonRegion, nativeViaAether, socksPort.toLong(), httpPort.toLong(),
-            if (vpn) splitDomains else "", if (vpn) splitCIDRs else "", vpn && splitLAN)
+            if (vpn) Mobilebridge.iranDirectDomains(splitDomains, iranDirect) else "",
+            if (vpn) splitCIDRs else "", vpn && splitLAN)
     }
 
     fun checkedFronting(privateDir: String): Boolean {
