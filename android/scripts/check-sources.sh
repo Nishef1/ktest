@@ -8,6 +8,8 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 check_dir="$(mktemp -d -t ktest-android-source-XXXXXXXX)"
 trap 'rm -rf -- "$check_dir"' EXIT
 cd "$root"
+export GOROOT="$(go env GOROOT)"
+export PATH="$GOROOT/bin:$PATH"
 mobile_version="v0.0.0-20261210021432-8278c22f72ca"
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 test -f "$sdk/platforms/android-36/android.jar"
@@ -16,8 +18,8 @@ cp go.mod "$check_dir/check.mod"
 cp go.sum "$check_dir/check.sum"
 go mod edit -modfile="$check_dir/check.mod" -require="golang.org/x/mobile@$mobile_version"
 export GOFLAGS="-mod=mod -modfile=$check_dir/check.mod"
-go run "golang.org/x/mobile/cmd/gobind@$mobile_version" \
-  -lang=java -outdir "$check_dir/bindings" ./mobilebridge
+go build -o "$check_dir/gobind" golang.org/x/mobile/cmd/gobind
+"$check_dir/gobind" -lang=java -outdir "$check_dir/bindings" ./mobilebridge
 mkdir -p "$check_dir/classes"
 find "$check_dir/bindings/java" -name '*.java' > "$check_dir/java-sources"
 javac -classpath "$sdk/platforms/android-36/android.jar" -d "$check_dir/classes" @"$check_dir/java-sources"
