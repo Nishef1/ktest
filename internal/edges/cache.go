@@ -190,8 +190,18 @@ func LoadVerified(dir, provider, network string, families ...string) []string {
 		}
 		return loadVerifiedFamily(dir, provider, network, family)
 	}
-	v4 := loadVerifiedFamily(dir, provider, network, "ipv4")
-	v6 := loadVerifiedFamily(dir, provider, network, "ipv6")
+	v4 := loadVerifiedFile(dir, provider, network, "ipv4")
+	v6 := loadVerifiedFile(dir, provider, network, "ipv6")
+	legacy := loadVerifiedFile(dir, provider, network, "")
+	if len(v4) == 0 && len(v6) == 0 {
+		return legacy
+	}
+	if len(v4) == 0 {
+		v4 = legacyFamily(legacy, "ipv4")
+	}
+	if len(v6) == 0 {
+		v6 = legacyFamily(legacy, "ipv6")
+	}
 	if len(v4) == 0 && len(v6) == 0 {
 		return nil
 	}
@@ -215,8 +225,12 @@ func loadVerifiedFamily(dir, provider, network, family string) []string {
 	if ips := loadVerifiedFile(dir, provider, network, family); len(ips) > 0 {
 		return ips
 	}
+	return legacyFamily(loadVerifiedFile(dir, provider, network, ""), family)
+}
+
+func legacyFamily(legacy []string, family string) []string {
 	var ips []string
-	for _, raw := range loadVerifiedFile(dir, provider, network, "") {
+	for _, raw := range legacy {
 		if ip, err := netip.ParseAddr(raw); err == nil && matchesFamily(ip, family) {
 			ips = append(ips, raw)
 		}
