@@ -73,6 +73,7 @@ func cachedResolver(lookup lookupFunc, budget time.Duration) Resolver {
 	var mu sync.Mutex
 	cache := map[string]entry{}
 	inflight := map[string]*flight{}
+	active := 0
 
 	return func(ctx context.Context, host string) ([]string, error) {
 		if err := ctx.Err(); err != nil {
@@ -92,18 +93,20 @@ func cachedResolver(lookup lookupFunc, budget time.Duration) Resolver {
 		}
 		f := inflight[host]
 		if f == nil {
-			if len(inflight) >= maxInflight {
+			if active >= maxInflight {
 				mu.Unlock()
 				return nil, errors.New("DNS lookup capacity exhausted")
 			}
 			work, cancel := context.WithTimeout(context.Background(), budget)
 			f = &flight{done: make(chan struct{}), cancel: cancel}
 			inflight[host] = f
+			active++
 			go func(f *flight) {
 				defer cancel()
 				ips, ttl, err := lookup(work, host)
 				mu.Lock()
 				defer mu.Unlock()
+				active--
 				f.ips, f.err = ips, err
 				if inflight[host] == f {
 					delete(inflight, host)
