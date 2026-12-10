@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConnectionOptionsTest {
+    @Test fun splitAppPolicyKeepsSelfOutsideAndRejectsEmptyInclude() {
+        val self = "com.nishef.ktest"
+        val app = "com.example.browser"
+        assertEquals(setOf(self), vpnAppPolicy("all", setOf(app), self).packages)
+        assertEquals(setOf(self, app), vpnAppPolicy("exclude", setOf(app), self).packages)
+        assertEquals(VpnAppPolicy(true, setOf(app)), vpnAppPolicy("include", setOf(self, app), self))
+        assertTrue(runCatching { vpnAppPolicy("include", setOf(self), self) }.isFailure)
+        assertTrue(runCatching { vpnAppPolicy("invalid", setOf(app), self) }.isFailure)
+    }
+
     @Test fun defaultsKeepAetherDirectAndNativeFastOptional() {
         val options = ConnectionOptions.from(emptyMap<String, Any>())
         assertEquals("auto", options.fingerprint)

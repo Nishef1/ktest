@@ -527,7 +527,7 @@ class ProxyService : Service() {
                                     }
                                     val token = KTestVpnService.markStarting()
                                     try {
-                                        startVpn(token, mode)
+                                        startVpn(token, mode, options)
                                     } catch (e: Exception) {
                                         KTestVpnService.cancelPendingStart(e.message ?: "Android VPN start failed")
                                         throw e
@@ -914,7 +914,7 @@ class ProxyService : Service() {
         super.onDestroy()
     }
 
-    private fun startVpn(token: Long, mode: String) {
+    private fun startVpn(token: Long, mode: String, options: ConnectionOptions) {
         // Errors must propagate to the active connection, not leave the UI
         // showing a functioning device VPN when only local SOCKS is live.
         val underlyingHandle = getSystemService(ConnectivityManager::class.java).activeNetwork?.networkHandle ?: -1L
@@ -923,6 +923,8 @@ class ProxyService : Service() {
             putExtra(KTestVpnService.EXTRA_UNDERLYING_NETWORK_HANDLE, underlyingHandle)
             putExtra(KTestVpnService.EXTRA_START_TOKEN, token)
             putExtra(EXTRA_MODE, mode)
+            putExtra(KTestVpnService.EXTRA_SPLIT_MODE, options.splitMode)
+            putStringArrayListExtra(KTestVpnService.EXTRA_SPLIT_PACKAGES, ArrayList(options.splitPackages.sorted()))
         })
     }
 

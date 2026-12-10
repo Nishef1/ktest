@@ -16,7 +16,9 @@ internal data class ConnectionOptions(
     val nativeViaFast: Boolean,
     val socksPort: Int,
     val httpPort: Int,
-    val fronting: Boolean
+    val fronting: Boolean,
+    val splitMode: String = "all",
+    val splitPackages: Set<String> = emptySet()
 ) {
     companion object {
         fun read(context: Context): ConnectionOptions = from(
@@ -38,7 +40,10 @@ internal data class ConnectionOptions(
                 nativeViaFast = flag("native_via_fast", true),
                 socksPort = port("listener_socks_port", 10808),
                 httpPort = port("listener_http_port", 10809),
-                fronting = flag("fronting_opt_in", false)
+                fronting = flag("fronting_opt_in", false),
+                splitMode = string("split_mode", "all"),
+                splitPackages = string("split_packages", "").lineSequence().map { it.trim() }
+                    .filter { it.isNotEmpty() }.toSet()
             )
         }
     }

@@ -89,6 +89,9 @@ func localXrayLauncher(base, variant string, port int, out io.Writer) (launcher,
 // the product; every field is for experiments.
 type connectOptions struct {
 	destinationFamily   string
+	bypassApps          string
+	bypassDomains       string
+	bypassCIDRs         string
 	base                string
 	mode                ConnectionMode
 	listen              string
@@ -172,6 +175,9 @@ func connectFlagSet(o *connectOptions) *flag.FlagSet {
 	fs.StringVar(&o.httpListen, "http-listen", o.httpListen, "loopback HTTP proxy for Windscribe Proxy Settings")
 	fs.StringVar(&o.exitSocks, "exit-socks", o.exitSocks, "optional loopback SOCKS5 exit (Tor, Psiphon or authorized Worker), TCP only")
 	fs.BoolVar(&o.tun, "tun", o.tun, "route the whole system through ktest (Windows; asks for Administrator)")
+	fs.StringVar(&o.bypassApps, "bypass-apps", o.bypassApps, "Windows TUN: comma-separated absolute executable paths")
+	fs.StringVar(&o.bypassDomains, "bypass-domains", o.bypassDomains, "Windows TUN: comma-separated exact lowercase domains")
+	fs.StringVar(&o.bypassCIDRs, "bypass-cidrs", o.bypassCIDRs, "Windows TUN: comma-separated canonical CIDRs")
 	fs.BoolVar(&o.cert, "cert", o.cert, "set up or renew the local certificate for domain fronting first (Windows asks you to confirm)")
 	fs.BoolVar(&o.forceFront, "front", o.forceFront, "use domain fronting even when the system does not report the ktest CA as trusted (Firefox with its own store)")
 	fs.DurationVar(&o.stagger, "stagger", o.stagger, "maximum preferred-path head start before the small fallback wave")
@@ -182,6 +188,12 @@ func connectFlagSet(o *connectOptions) *flag.FlagSet {
 }
 
 func validateConnectOptions(o connectOptions) error {
+	if err := systemtun.ValidateBypass(splitBypass(o.bypassApps), splitBypass(o.bypassDomains), splitBypass(o.bypassCIDRs)); err != nil {
+		return err
+	}
+	if (o.bypassApps != "" || o.bypassDomains != "" || o.bypassCIDRs != "") && (!o.tun || o.mode.isWindscribe() || runtime.GOOS != "windows") {
+		return errors.New("split bypass requires KTest Windows TUN coverage")
+	}
 	if !smartproxy.ValidDestinationFamily(o.destinationFamily) {
 		return errors.New("-ip-family must be both, ipv4 or ipv6")
 	}
@@ -1216,7 +1228,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		coverage = "TUN inactive · local proxy listener only"
 		if verdict != toneFail {
 			tunAttempts++
-			tn = startTunnel(ctx, o.base, lport, o.verbose, o.mode.tunUDP(), t, o.destinationFamily)
+			tn = startTunnelWithBypass(ctx, o.base, lport, o.verbose, o.mode.tunUDP(), t, o.destinationFamily, o.bypassApps, o.bypassDomains, o.bypassCIDRs)
 			defer tn.stop(t)
 			if ctx.Err() != nil {
 				return 0
@@ -1390,7 +1402,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 				!time.Now().Before(tunRetryAt) && tunAttempts < 3 {
 				tunAttempts++
 				t.ClearPinnedBox()
-				candidate := startTunnel(ctx, o.base, lport, o.verbose, o.mode.tunUDP(), t, o.destinationFamily)
+				candidate := startTunnelWithBypass(ctx, o.base, lport, o.verbose, o.mode.tunUDP(), t, o.destinationFamily, o.bypassApps, o.bypassDomains, o.bypassCIDRs)
 				if candidate != nil {
 					tn = candidate
 					tunPending = false

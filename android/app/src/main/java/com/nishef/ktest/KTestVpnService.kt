@@ -43,6 +43,8 @@ class KTestVpnService : VpnService() {
         const val ACTION_STOP = "com.nishef.ktest.VPN_STOP"
         const val EXTRA_UNDERLYING_NETWORK_HANDLE = "underlying_network_handle"
         internal const val EXTRA_START_TOKEN = "vpn_start_token"
+        internal const val EXTRA_SPLIT_MODE = "vpn_split_mode"
+        internal const val EXTRA_SPLIT_PACKAGES = "vpn_split_packages"
         @Volatile private var startToken = 0L
         internal fun currentStartToken(): Long = startToken
         // Share the foreground notification with ProxyService: one status icon.
@@ -141,12 +143,17 @@ class KTestVpnService : VpnService() {
                         val family = ProxyService.destinationFamily
                         require(family in setOf("ipv4", "both", "ipv6")) { "Invalid destination family" }
                         val serverless = intent.getStringExtra(ProxyService.EXTRA_MODE) == "serverless"
+                        val split = vpnAppPolicy(intent.getStringExtra(EXTRA_SPLIT_MODE) ?: "all",
+                            intent.getStringArrayListExtra(EXTRA_SPLIT_PACKAGES).orEmpty().toSet(), packageName)
                         fun builderFor(ipv6: Boolean): Builder {
                             val builder = Builder()
                                 .setSession("KTest")
                                 .setMtu(plan.getInt("mtu"))
                                 .setMetered(false)
-                                .addDisallowedApplication(packageName)
+                            // Never silently broaden coverage if an allowlisted package vanished.
+                            // Both the initial builder and the IPv4 retry use the same snapshot.
+                            if (split.include) split.packages.forEach { builder.addAllowedApplication(it) }
+                            else split.packages.forEach { builder.addDisallowedApplication(it) }
                             if (family != "ipv6") {
                                 builder.addAddress(plan.getString("ipv4_address"), plan.getInt("ipv4_prefix"))
                                     .addRoute(plan.getString("ipv4_route"), 0)

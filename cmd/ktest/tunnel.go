@@ -36,6 +36,20 @@ func startTunnel(ctx context.Context, base string, socksPort int, verbose bool, 
 	if len(family) > 0 && family[0] != "" {
 		destinationFamily = family[0]
 	}
+	return startTunnelWithBypass(ctx, base, socksPort, verbose, udp, t, destinationFamily, "", "", "")
+}
+
+func splitBypass(value string) []string {
+	var result []string
+	for _, item := range strings.Split(value, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			result = append(result, item)
+		}
+	}
+	return result
+}
+
+func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verbose bool, udp bool, t *term, destinationFamily, apps, domains, cidrs string) *tunnel {
 	if !systemtun.IsAdmin() {
 		t.Line(toneWarn, "The system-wide tunnel needs Administrator; it was not started.")
 		t.Note("Choose Whole PC coverage in menu 7, then a policy (1-4, 6), or run `ktest connect -mode <policy> -tun` as Administrator.")
@@ -84,6 +98,7 @@ func startTunnel(ctx context.Context, base string, socksPort int, verbose bool, 
 		defer tn.restoreDNS()
 		err := systemtun.StartSystem(tctx, filepath.Join(base, "cores"), systemtun.Options{
 			SocksPort: socksPort, PhysicalNIC: nic, DirectProcessPaths: direct, UDP: udp, DestinationFamily: destinationFamily,
+			BypassProcessPaths: splitBypass(apps), BypassDomains: splitBypass(domains), BypassCIDRs: splitBypass(cidrs),
 		}, logs)
 		if err != nil && tctx.Err() == nil {
 			logs.Write([]byte(err.Error() + "\n"))

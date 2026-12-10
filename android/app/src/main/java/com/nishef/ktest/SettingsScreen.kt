@@ -170,6 +170,7 @@ internal fun SettingsScreen(
         ManualDnsPanel(saved.dns, targetsEditable, canStart) { value ->
             preferences.edit().putString("dns_override", value).apply()
         }
+        SplitAppsPanel(saved, targetsEditable, canStart, preferences)
         ActiveSettingsPanel(saved, savedValues, active, coreStatus, serviceState, vpnServiceState, onRefreshCore)
 
         Panel {
@@ -545,7 +546,9 @@ private fun ActiveSettingsPanel(
             Triple("Native via Fast", yesNo(saved.nativeViaFast), session?.nativeViaFast?.let(::yesNo)),
             Triple("SOCKS5 port", saved.socksPort.toString(), session?.socksPort?.toString()),
             Triple("HTTP port", saved.httpPort.toString(), session?.httpPort?.toString()),
-            Triple("Fronting opt-in", yesNo(saved.fronting), session?.fronting?.let(::yesNo))
+            Triple("Fronting opt-in", yesNo(saved.fronting), session?.fronting?.let(::yesNo)),
+            Triple("App routing", "${saved.splitMode} · ${saved.splitPackages.size}",
+                session?.let { if (active?.vpn == true) "${it.splitMode} · ${it.splitPackages.size}" else "Not applied (proxy only)" })
         )
         if (active != null && (saved != session || savedMode != active.mode ||
             savedMethod != active.requestedMethod || savedFamily != active.family ||

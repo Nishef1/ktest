@@ -1,0 +1,79 @@
+package com.nishef.ktest
+
+import android.content.Intent
+import android.content.SharedPreferences
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+internal data class VpnAppPolicy(val include: Boolean, val packages: Set<String>)
+
+internal fun vpnAppPolicy(mode: String, selected: Set<String>, self: String): VpnAppPolicy {
+    require(mode in setOf("all", "exclude", "include")) { "Invalid app routing mode" }
+    val apps = selected - self
+    require(apps.all { it.matches(Regex("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")) }) { "Invalid app package name" }
+    return when (mode) {
+        "all" -> VpnAppPolicy(false, setOf(self))
+        "exclude" -> VpnAppPolicy(false, apps + self)
+        else -> {
+            require(apps.isNotEmpty()) { "Select at least one app for VPN-only coverage" }
+            VpnAppPolicy(true, apps)
+        }
+    }
+}
+
+@Composable
+internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStart: () -> Boolean,
+                            preferences: SharedPreferences) {
+    val context = LocalContext.current.applicationContext
+    var open by remember { mutableStateOf(false) }
+    var mode by remember(saved.splitMode) { mutableStateOf(saved.splitMode) }
+    var selected by remember(saved.splitPackages) { mutableStateOf(saved.splitPackages) }
+    var apps by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var search by remember { mutableStateOf("") }
+    LaunchedEffect(open) {
+        if (open) apps = withContext(Dispatchers.IO) {
+            val pm = context.packageManager
+            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+                .filter { it.first != context.packageName }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
+        }
+    }
+    Panel {
+        SectionLabel("Split tunneling · apps")
+        Text("Saved: ${saved.splitMode} · ${saved.splitPackages.size} apps", color = K.muted, fontSize = 12.sp)
+        SecondaryButton(if (open) "Hide app routing" else "Configure app routing", { open = !open }, Modifier.fillMaxWidth())
+        if (open) {
+            listOf("all" to "All apps", "exclude" to "Bypass selected apps", "include" to "Only selected apps use VPN").forEach { (id, title) ->
+                SecondaryButton(title, { mode = id }, Modifier.fillMaxWidth(), enabled = editable,
+                    tint = if (mode == id) K.mint else K.text)
+            }
+            if (mode != "all") {
+                KField(search, { search = it }, "Search apps", enabled = editable)
+                val rows = (apps + (selected - apps.map { it.first }.toSet()).map { it to it }).distinctBy { it.first }
+                rows.filter { it.first.contains(search, true) || it.second.contains(search, true) }.forEach { (pkg, title) ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(pkg in selected, { checked -> selected = if (checked) selected + pkg else selected - pkg }, enabled = editable)
+                        Column(Modifier.weight(1f)) {
+                            Text(title, color = K.text, fontSize = 14.sp)
+                            Text(pkg, color = K.muted, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+            SecondaryButton("Save app routing", {
+                if (canStart()) preferences.edit().putString("split_mode", mode)
+                    .putString("split_packages", selected.sorted().joinToString("\n")).apply()
+            }, Modifier.fillMaxWidth(), enabled = editable && (mode != "include" || selected.isNotEmpty()))
+            Note("VPN mode only. Changes apply on the next manual connection. Bypassed apps use your ordinary Internet and DNS; apps sharing an Android UID cannot be isolated from one another.")
+        }
+    }
+}

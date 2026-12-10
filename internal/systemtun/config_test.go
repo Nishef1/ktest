@@ -248,3 +248,28 @@ func TestProductionTunDestinationFamilies(t *testing.T) {
 		t.Fatal("invalid family accepted")
 	}
 }
+
+func TestExplicitSplitBypassRules(t *testing.T) {
+	data, err := BuildSystemConfig(Options{SocksPort: 10808, PhysicalNIC: "Ethernet",
+		DirectProcesses: []string{"ktest.exe"}, BypassProcessPaths: []string{`C:\Apps\browser.exe`},
+		BypassDomains: []string{"bank.example"}, BypassCIDRs: []string{"203.0.113.4/32"}})
+	if err != nil { t.Fatal(err) }
+	var root struct { Route struct { Rules []map[string]any; Final string } }
+	if err := json.Unmarshal(data, &root); err != nil { t.Fatal(err) }
+	hijack, domains, apps, cidrs := -1, -1, -1, -1
+	for i, rule := range root.Route.Rules {
+		if rule["action"] == "hijack-dns" { hijack = i }
+		if rule["outbound"] != "physical" { continue }
+		if rule["domain"] != nil { domains = i }
+		if rule["process_path"] != nil { apps = i }
+		if values, ok := rule["ip_cidr"].([]any); ok && len(values) == 1 && values[0] == "203.0.113.4/32" { cidrs = i }
+	}
+	if hijack < 0 || domains <= hijack || apps <= hijack || cidrs <= apps || root.Route.Final != "ktest" {
+		t.Fatalf("unsafe user bypass order: %s", data)
+	}
+	for _, bad := range []string{"*.example", "https://bank.example", "127.0.0.1", "example."} {
+		if ValidateBypass(nil, []string{bad}, nil) == nil { t.Fatalf("accepted %q", bad) }
+	}
+	if ValidateBypass([]string{"browser.exe"}, nil, nil) == nil { t.Fatal("accepted basename") }
+	if ValidateBypass(nil, nil, []string{"0.0.0.0/0"}) == nil { t.Fatal("accepted default route") }
+}

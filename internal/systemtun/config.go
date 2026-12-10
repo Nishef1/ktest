@@ -3,6 +3,9 @@ package systemtun
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/netip"
+	"strings"
 )
 
 // BuildConfig is intentionally TCP-first and fail-closed for unspecified UDP.
@@ -65,6 +68,10 @@ type Options struct {
 	// DirectProcessPaths matches the exact executables launched by ktest.
 	// This avoids exempting unrelated programs that share a helper's filename.
 	DirectProcessPaths []string
+	// User bypasses are separate from mandatory core bootstrap exemptions.
+	BypassProcessPaths []string
+	BypassDomains []string
+	BypassCIDRs []string
 	// UDP sends non-DNS UDP (QUIC, games, calls) to the proxy's SOCKS5 UDP
 	// ASSOCIATE instead of rejecting it. Only for modes whose every
 	// destination rides an exit that relays UDP (Aether: verified 2026-10-21,
@@ -100,6 +107,9 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 	if len(o.DirectProcesses) == 0 && len(o.DirectProcessPaths) == 0 {
 		return nil, errors.New("the proxy's own executables must be exempt from the tunnel, or it would loop")
 	}
+	if err := ValidateBypass(o.BypassProcessPaths, o.BypassDomains, o.BypassCIDRs); err != nil {
+		return nil, err
+	}
 	block := o.BlockPageCIDRs
 	if block == nil {
 		block = DefaultBlockPage
@@ -120,10 +130,21 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 	if len(block) > 0 {
 		rules = append(rules, map[string]any{"ip_cidr": block, "action": "route", "outbound": "ktest"})
 	}
+	// Only explicit user rules can select the physical outbound. DNS interception
+	// and the poisoned-address guard above remain higher priority.
+	if len(o.BypassDomains) > 0 {
+		rules = append(rules, map[string]any{"domain": o.BypassDomains, "action": "route", "outbound": "physical"})
+	}
+	if len(o.BypassProcessPaths) > 0 {
+		rules = append(rules, map[string]any{"process_path": o.BypassProcessPaths, "action": "route", "outbound": "physical"})
+	}
 	// Preserve both fake-IP pools ahead of the private/LAN exemption.
 	// Capture both address families even in single-family mode: omitting an
 	// OS route would let an incompatible application use the physical NIC.
 	rules = append(rules, map[string]any{"ip_cidr": []string{"198.18.0.0/15", "2001:2::/48"}, "action": "route", "outbound": "ktest"})
+	if len(o.BypassCIDRs) > 0 {
+		rules = append(rules, map[string]any{"ip_cidr": o.BypassCIDRs, "action": "route", "outbound": "physical"})
+	}
 	rules = append(rules, map[string]any{"ip_is_private": true, "action": "route", "outbound": "physical"})
 	if singleFamily {
 		blockedVersion := 6
@@ -178,4 +199,40 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 		"route": map[string]any{"rules": rules, "final": "ktest", "auto_detect_interface": true, "default_domain_resolver": "local"},
 	}
 	return json.MarshalIndent(root, "", "  ")
+}
+
+// ValidateBypass deliberately accepts exact DNS names, exact Windows executable
+// paths and canonical CIDRs only. Never expand DNS names into shared CDN IPs.
+func ValidateBypass(paths, domains, cidrs []string) error {
+	for _, path := range paths {
+		if len(path) < 7 || path[1] != ':' || path[2] != '\\' ||
+			!strings.HasSuffix(strings.ToLower(path), ".exe") || strings.ContainsAny(path, "*?\r\n") {
+			return fmt.Errorf("bypass process requires an absolute Windows executable path: %q", path)
+		}
+	}
+	for _, domain := range domains {
+		if len(domain) > 253 || !strings.Contains(domain, ".") || domain != strings.ToLower(domain) {
+			return fmt.Errorf("bypass requires an exact lowercase DNS name: %q", domain)
+		}
+		if _, err := netip.ParseAddr(domain); err == nil {
+			return fmt.Errorf("use bypass CIDR for IP literals: %q", domain)
+		}
+		for _, label := range strings.Split(domain, ".") {
+			if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+				return fmt.Errorf("invalid bypass domain: %q", domain)
+			}
+			for _, ch := range label {
+				if !(ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '-') {
+					return fmt.Errorf("invalid bypass domain: %q", domain)
+				}
+			}
+		}
+	}
+	for _, cidr := range cidrs {
+		p, err := netip.ParsePrefix(cidr)
+		if err != nil || p.Bits() == 0 || p != p.Masked() {
+			return fmt.Errorf("bypass requires a canonical non-default CIDR: %q", cidr)
+		}
+	}
+	return nil
 }
