@@ -46,6 +46,12 @@ func InspectOptions(ctx context.Context, binary string) (map[string]bool, error)
 	return DocumentedOptions(help), nil
 }
 
+// InspectProfileHelp returns the CLI capability text for a session-owned cache.
+// Callers must scope reuse to the same verified executable and connection.
+func InspectProfileHelp(ctx context.Context, binary string) (string, error) {
+	return inspectHelp(ctx, binary)
+}
+
 func inspectHelp(ctx context.Context, binary string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
