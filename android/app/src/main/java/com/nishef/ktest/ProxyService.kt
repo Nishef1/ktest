@@ -210,7 +210,12 @@ class ProxyService : Service() {
             }
 
             override fun onLost(network: Network) {
-                if (network.networkHandle == expectedHandle) invalidateBalancedNetwork(null, this)
+                synchronized(this@ProxyService) {
+                    if (pendingUnderlyingNetwork == network ||
+                        (pendingUnderlyingNetwork == null && network.networkHandle == expectedHandle)) {
+                        invalidateBalancedNetwork(null, this)
+                    }
+                }
             }
         }
         networkWatch = cb
@@ -223,8 +228,9 @@ class ProxyService : Service() {
     }
 
     @Synchronized private fun invalidateBalancedNetwork(candidate: Network?, watcher: ConnectivityManager.NetworkCallback) {
-        if (networkWatch !== watcher || !wanted || stopping || activeRequest == null) return
-        if (candidate != null) pendingUnderlyingNetwork = candidate
+        if (networkWatch !== watcher || !wanted || stopping || activeRequest == null || pendingReconnect != null) return
+        if (networkInvalidated && pendingUnderlyingNetwork == candidate && reconnectJob?.isActive == true) return
+        pendingUnderlyingNetwork = candidate
         networkInvalidated = true
         connectionState = "recovering"
         lastError = null
@@ -259,7 +265,6 @@ class ProxyService : Service() {
                     synchronized(this@ProxyService) {
                         if (networkWatch === watcher && sessionGeneration == generation &&
                             pendingUnderlyingNetwork == network) {
-                            pendingUnderlyingNetwork = null
                             invalidateBalancedNetwork(null, watcher)
                         }
                     }
