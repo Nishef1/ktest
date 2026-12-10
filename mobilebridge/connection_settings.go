@@ -28,6 +28,20 @@ func LoadIranRules(dir string) error { return splitpreset.LoadIranCache(dir) }
 
 func IranRulesSummary() string { return splitpreset.IranSet().Summary() }
 
+func IranRulesCheckSummary(dir string) string { return splitpreset.CheckSummary(dir) }
+
+// StartIranRulesAuto binds the updater to the native session context. It does
+// not hold proxyStartMu while doing network I/O, or modify live split policy.
+func StartIranRulesAuto(dir string) {
+	proxyMu.Lock()
+	defer proxyMu.Unlock()
+	s := activeProxy
+	if s == nil || !s.split || s.mode == "serverless" || s.socks == nil {
+		return
+	}
+	go splitpreset.AutoRefresh(s.ctx, dir, s.socks.Addr().String())
+}
+
 func UpdateIranRules(dir string) (string, error) {
 	if !proxyStartMu.TryLock() {
 		return "", errors.New("finish startup before updating Iran rules")

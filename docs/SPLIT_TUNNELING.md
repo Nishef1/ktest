@@ -90,5 +90,11 @@ This matches upstream's all/direct category, not its ads or proxy categories.
 Both clients share the verified offline file; no country-IP inference or startup download.
 Update Iran domains downloads the complete replacement and validates it before saving;
 failed downloads retain previous rules. Changes apply on the next connection.
-Updates are user initiated, not periodic background work. Serverless retains its own
-upstream routing; proxy-only mode does not imply device coverage.
+The updater checks automatically via the active KTest SOCKS listener, once due
+after VPN activation and every 24 hours after successful checks (6-hour retry
+after failures). It downloads only the upstream checksum if unchanged. A
+session-owned timer stops with the connection; no disconnected background
+service, no forced reconnect and no direct HTTP fallback for automatic checks.
+The manual Update Iran domains action remains available while disconnected.
+Serverless retains its own upstream routing; proxy-only mode does not imply
+device coverage.

@@ -564,6 +564,9 @@ class ProxyService : Service() {
                                 )
                             }
                             recordStage("session_published")
+                            if (vpn && options.iranDirect && mode != "serverless") {
+                                Mobilebridge.startIranRulesAuto(filesDir.canonicalPath)
+                            }
                             if (mode != "serverless") launch {
                                 val probeBegan = SystemClock.elapsedRealtime()
                                 try {

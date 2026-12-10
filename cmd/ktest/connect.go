@@ -1276,6 +1276,19 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		}
 	}
 
+	// A verified TUN can refresh the next-session Iran database without
+	// delaying startup or changing the current route snapshot.
+	iranRefreshCtx, stopIranRefresh := context.WithCancel(ctx)
+	defer stopIranRefresh()
+	iranRefreshStarted := false
+	startIranRefresh := func() {
+		if !iranRefreshStarted && o.iranDirect && tn != nil {
+			iranRefreshStarted = true
+			go splitpreset.AutoRefresh(iranRefreshCtx, o.base, l.Addr().String())
+		}
+	}
+	startIranRefresh()
+
 	// 5. The result.
 	title := map[tone]string{toneInfo: "PROXY LISTENING", toneOK: "TUN TCP VERIFIED", toneWarn: "COVERAGE NOT VERIFIED", toneFail: "WAITING FOR VERIFIED EXIT"}[verdict]
 	// Except for local-only Windscribe, the live panel answers "connected?";
@@ -1425,6 +1438,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 				candidate := startTunnelWithBypass(ctx, o.base, lport, o.verbose, o.mode.tunUDP(), t, o.destinationFamily, o.bypassApps, splitpreset.IranDomains(o.bypassDomains, o.iranDirect), o.bypassCIDRs, o.disableLANBypass, o.strictDNS, o.noDoH)
 				if candidate != nil {
 					tn = candidate
+					startIranRefresh()
 					tunPending = false
 					defer candidate.stop(t)
 				} else {

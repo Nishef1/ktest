@@ -52,7 +52,7 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
     LaunchedEffect(open) {
         if (open) iranSummary = withContext(Dispatchers.IO) {
             runCatching { Mobilebridge.loadIranRules(context.filesDir.canonicalPath) }
-            Mobilebridge.iranRulesSummary()
+            Mobilebridge.iranRulesCheckSummary(context.filesDir.canonicalPath)
         }
     }
     var listError by remember { mutableStateOf<String?>(null) }
@@ -83,7 +83,7 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                 Text("Full Iran Hosted Domains + .ir · next VPN connection", color = K.muted, fontSize = 11.sp)
             }
         }
-        Note("Direct traffic uses your ordinary IP. The preset is offline and does not match by country IP. Automatically inactive in Serverless.")
+        Note("Direct traffic uses your ordinary IP. Rules check automatically after connecting (daily; retry after 6 hours). Updates apply on the next connection. Automatically inactive in Serverless.")
         if (open) {
             if (iranSummary.isNotBlank()) Note(iranSummary)
             SecondaryButton(if (iranUpdating) "Updating rules..." else "Update Iran domains", {
@@ -93,6 +93,7 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                         try {
                             iranSummary = withContext(Dispatchers.IO) {
                                 Mobilebridge.updateIranRules(context.filesDir.canonicalPath)
+                                Mobilebridge.iranRulesCheckSummary(context.filesDir.canonicalPath)
                             }
                             iranMessage = "Updated for the next VPN connection"
                         } catch (e: CancellationException) {
