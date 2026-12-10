@@ -23,15 +23,13 @@ import (
 	"github.com/Nishef1/ktest/internal/tlsshape"
 )
 
-// An automatic exit belongs to the Go connection session, not an Activity or
-// a caller waiting for its first request. It keeps a working core and retries
-// other compatible methods after failure without blocking local connections.
 type automaticExit struct {
 	ctx        context.Context
 	cancel     context.CancelFunc
 	once       sync.Once
 	done       chan struct{}
 	demand     chan struct{}
+	changed    chan struct{}
 	waiters    atomic.Int32
 	mode       string
 	options    nativeOptions
@@ -46,8 +44,6 @@ type automaticExit struct {
 	exitNodes  map[string]*exitnode.Server
 	enrollMu   sync.Mutex // serialize only cold first-use WARP identity provisioning
 }
-
-func shouldWarmAutomaticExit(mode string) bool { return mode == "balanced" }
 
 type nativeHint struct {
 	Key     string    `json:"key"`
@@ -67,16 +63,13 @@ func mobileHistory(mode, dir string) (string, string) {
 
 func newAutomaticExit(mode, libraryDir, stateDir, key string) *automaticExit {
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &automaticExit{ctx: ctx, cancel: cancel, done: make(chan struct{}), demand: make(chan struct{}, 1), mode: mode, historyKey: key,
-		// privateDir lets Psiphon's CDN fronting try this network's verified edges.
+	a := &automaticExit{ctx: ctx, cancel: cancel, done: make(chan struct{}), demand: make(chan struct{}, 1), changed: make(chan struct{}, 1), mode: mode, historyKey: key,
 		options: nativeOptions{libraryDir: libraryDir, stateDir: filepath.Join(stateDir, "aether"), privateDir: stateDir}}
 	a.attempt = func(ctx context.Context, p aether.Profile) (*nativeCore, observedExit, error) {
 		o, err := a.optionsForProfile(p)
 		if err != nil {
 			return nil, observedExit{}, err
 		}
-		// Shared WARP key files must not be concurrently provisioned
-		// on a cold start. Already-valid profiles retain parallel probing.
 		releaseEnrollment := a.lockColdIdentity(p, o.stateDir)
 		defer releaseEnrollment()
 		n, err := launchNative(ctx, mode, o)
@@ -101,11 +94,6 @@ func newAutomaticExit(mode, libraryDir, stateDir, key string) *automaticExit {
 	return a
 }
 
-// lockColdIdentity protects a first-time enrollment against other Balanced
-// workers sharing the same state directory. Recheck after taking the lock:
-// another worker may already have saved a complete identity while we waited.
-// A direct Aether Auto uses sequential starts; Psiphon and Tor bypass the lock.
-// The selected process owns its registration lifecycle until the attempt ends.
 func (a *automaticExit) lockColdIdentity(p aether.Profile, dir string) func() {
 	if len(aether.IdentityRequirements(p)) == 0 || aether.ReadyIdentity(p, dir) {
 		return func() {}
@@ -118,14 +106,8 @@ func (a *automaticExit) lockColdIdentity(p aether.Profile, dir string) func() {
 	return a.enrollMu.Unlock
 }
 
-// The carrier variant is independent of direct startup. In particular,
-// sending Psiphon through SOCKS disables its native QUIC transports, so never
-// silently replace the direct profile with a carried one.
 func (a *automaticExit) optionsForProfile(p aether.Profile) (nativeOptions, error) {
 	o := a.options
-	// Earlier Balanced/Fast used automatic-exits while standalone Aether
-	// used aether. Both now share only validated identities in aether/.
-	// Never discard or overwrite an existing valid saved key.
 	legacy := filepath.Join(o.privateDir, "automatic-exits")
 	if _, err := aether.MigrateIdentityFiles(o.stateDir, legacy); err != nil {
 		return o, fmt.Errorf("reconcile previous Android identities: %w", err)
@@ -147,7 +129,6 @@ func (a *automaticExit) optionsForProfile(p aether.Profile) (nativeOptions, erro
 	return o, nil
 }
 
-// exitNode starts PattNG's loopback exit-node for a finalMask preset once.
 func (a *automaticExit) exitNode(preset string) (string, error) {
 	a.carrierMu.Lock()
 	defer a.carrierMu.Unlock()
@@ -196,8 +177,6 @@ func (a *automaticExit) ensure(ctx context.Context) error {
 	default:
 	}
 	a.once.Do(func() { go func() { defer close(a.done); a.run() }() })
-	tick := time.NewTicker(50 * time.Millisecond)
-	defer tick.Stop()
 	for {
 		if a.proxy.HasVerifiedExit() {
 			return nil
@@ -207,7 +186,7 @@ func (a *automaticExit) ensure(ctx context.Context) error {
 			return ctx.Err()
 		case <-a.ctx.Done():
 			return a.ctx.Err()
-		case <-tick.C:
+		case <-a.changed:
 		}
 	}
 }
@@ -326,8 +305,6 @@ func (a *automaticExit) discover(profiles []aether.Profile) *nativeResult {
 	return selected
 }
 
-// Wait for a current request before repeating failed discovery. A buffered
-// notification wakes the worker without starting a goroutine per request.
 func (a *automaticExit) waitForDemand() bool {
 	for a.ctx.Err() == nil {
 		if a.waiters.Load() > 0 {
@@ -356,9 +333,6 @@ func (a *automaticExit) run() {
 	}()
 	profiles := a.profiles()
 	lastWorking := ""
-	// Each recovery round rebuilds the list: the ECH key fetched at session
-	// start may have failed or been rotated, and the network may have
-	// changed. The last working transport stays first.
 	refresh := func() {
 		if a.ctx.Err() != nil {
 			return
@@ -393,6 +367,10 @@ func (a *automaticExit) run() {
 		a.mu.Lock()
 		a.current, a.location = r.core, r.checked.Region
 		a.mu.Unlock()
+		select {
+		case a.changed <- struct{}{}:
+		default:
+		}
 		if a.historyKey != "" {
 			raw, _ := json.Marshal(nativeHint{a.historyKey, tlsshape.HistoryKey(r.profile), time.Now()})
 			_ = os.MkdirAll(a.options.stateDir, 0700)
@@ -405,7 +383,6 @@ func (a *automaticExit) run() {
 		a.location = ""
 		a.mu.Unlock()
 		r.core.stop()
-		// Retry the last working transport first, then every other method.
 		lastWorking = tlsshape.HistoryKey(r.profile)
 		if !a.waitForDemand() {
 			return
@@ -426,9 +403,6 @@ func (a *automaticExit) watch(n *nativeCore) {
 		case <-n.done:
 			return
 		case <-tick.C:
-			// No external IP/HTTPS probe for an idle core. Recent successful
-			// traffic is also sufficient evidence; only unanswered demand
-			// needs an extra verification.
 			up := smartproxy.LastCoreUpstream(n.address)
 			if !automaticExitNeedsProbe(up, smartproxy.LastCoreDownstream(n.address), time.Now(), lastHealthyProbeTraffic) {
 				failures = 0
@@ -440,8 +414,6 @@ func (a *automaticExit) watch(n *nativeCore) {
 			if err != nil {
 				failures++
 			} else {
-				// A successful check satisfies this demand. Do not send
-				// another public-IP request for the same stale traffic.
 				lastHealthyProbeTraffic = up
 				failures = 0
 			}
