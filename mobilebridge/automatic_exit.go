@@ -194,12 +194,17 @@ func (a *automaticExit) ensure(ctx context.Context) error {
 func (a *automaticExit) stop() { a.cancel(); a.once.Do(func() { close(a.done) }); <-a.done }
 
 func (a *automaticExit) snapshot() (string, string, string, string) {
+	address, method, location, tlsSummary, _ := a.snapshotWithCandidates()
+	return address, method, location, tlsSummary
+}
+
+func (a *automaticExit) snapshotWithCandidates() (string, string, string, string, int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.current == nil {
-		return "", "", "", ""
+		return "", "", "", "", 0
 	}
-	return a.current.address, a.current.method, a.location, a.current.tlsSummary
+	return a.current.address, a.current.method, a.location, a.current.tlsSummary, a.current.cdnCandidates
 }
 
 func (a *automaticExit) hintFile() string {
