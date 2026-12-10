@@ -1,4 +1,3 @@
-// Package splitpreset owns the shared offline Iran Direct database.
 package splitpreset
 
 import (
@@ -43,7 +42,7 @@ func parseDataset(raw, checksum string) (*DomainSet, error) {
 		return nil, errors.New("Iran dataset checksum or size invalid")
 	}
 	d := &DomainSet{names: make(map[string]struct{}), sha: hash}
-	for _, line := range strings.Split(raw, "\n") {
+	for line := range strings.SplitSeq(raw, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -78,7 +77,7 @@ func validName(name string) bool {
 	if _, err := netip.ParseAddr(name); err == nil {
 		return false
 	}
-	for _, label := range strings.Split(name, ".") {
+	for label := range strings.SplitSeq(name, ".") {
 		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
 			return false
 		}
