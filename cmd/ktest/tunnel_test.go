@@ -62,3 +62,41 @@ func TestTunRetryDelayIsBounded(t *testing.T) {
 		t.Fatalf("later retry: %s", got)
 	}
 }
+
+func TestSystemRouteProbeCancelsSlowSiblingAfterProof(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	started := make(chan struct{})
+	stopped := make(chan struct{})
+	results := systemRouteProbeWith(ctx, []string{"slow", "fast"}, func(ctx context.Context, url string) routeResult {
+		if url == "slow" {
+			close(started)
+			<-ctx.Done()
+			close(stopped)
+			return routeResult{url: url}
+		}
+		<-started
+		return routeResult{url: url, ok: true}
+	})
+	if ctx.Err() != nil || !results[1].ok || results[0].ok {
+		t.Fatalf("first verified system route failed to cancel sibling: %+v", results)
+	}
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("slow probe survived return")
+	}
+}
+
+func TestSystemRouteProbeDoesNotPromoteFailedRoutes(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var calls atomic.Int32
+	results := systemRouteProbeWith(ctx, []string{"one", "two"}, func(ctx context.Context, url string) routeResult {
+		calls.Add(1)
+		return routeResult{url: url}
+	})
+	if results[0].ok || results[1].ok || calls.Load() != 4 {
+		t.Fatalf("failed routes did not retain bounded retry: %+v, calls=%d", results, calls.Load())
+	}
+}
