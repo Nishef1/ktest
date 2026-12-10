@@ -24,6 +24,21 @@ func IranDirectDomains(domains string, enabled bool) string {
 	return splitpreset.IranDomains(domains, enabled)
 }
 
+func LoadIranRules(dir string) error { return splitpreset.LoadIranCache(dir) }
+
+func IranRulesSummary() string { return splitpreset.IranSet().Summary() }
+
+func UpdateIranRules(dir string) (string, error) {
+	if !proxyStartMu.TryLock() {
+		return "", errors.New("finish startup before updating Iran rules")
+	}
+	defer proxyStartMu.Unlock()
+	if routeWorkActive() || cdnScanRunning() {
+		return "", errors.New("disconnect before updating Iran rules")
+	}
+	return splitpreset.RefreshIran(dir)
+}
+
 func ValidateSplitRouting(domains, cidrs string, lan bool) error {
 	_, err := smartproxy.NewSplitPolicy(domains, cidrs, lan)
 	return err

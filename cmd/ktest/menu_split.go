@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Nishef1/ktest/internal/splitpreset"
 	"github.com/Nishef1/ktest/internal/systemtun"
 )
 
@@ -16,6 +17,7 @@ func (t *terminal) chooseSplitRouting(in *input) bool {
 		t.notice, t.noticeTone = "Split routing requires Windows TUN", toneWarn
 		return true
 	}
+	_ = splitpreset.LoadIranCache(t.options.base)
 	for {
 		t.ui.menuView()
 		t.ui.Heading("split tunneling", "Saved rules apply only to KTest Whole PC coverage.")
@@ -25,7 +27,8 @@ func (t *terminal) chooseSplitRouting(in *input) bool {
 		t.ui.menuOption("4", "IP/CIDR", t.options.bypassCIDRs)
 		t.ui.menuOption("5", "Toggle LAN bypass", strconv.FormatBool(!t.options.disableLANBypass))
 		t.ui.menuOption("6", "Toggle strict DNS", strconv.FormatBool(t.options.strictDNS))
-		t.ui.menuOption("7", "Iran direct", strconv.FormatBool(t.options.iranDirect)+" · .ir and selected Iranian services")
+		t.ui.menuOption("7", "Iran direct", strconv.FormatBool(t.options.iranDirect)+" · "+splitpreset.IranSet().Summary())
+		t.ui.menuOption("8", "Update Iran domains", "Fetch full verified list for the next connection")
 		t.ui.menuOption("0", "Back", backHint)
 		t.ui.Note("Use exact names or *.example.org for descendants. Strict DNS may affect native bootstrap; no persistent kill switch.")
 		t.ui.Printf("\n  Select > ")
@@ -74,6 +77,14 @@ func (t *terminal) chooseSplitRouting(in *input) bool {
 			candidate.strictDNS = !candidate.strictDNS
 		case "7":
 			candidate.iranDirect = !candidate.iranDirect
+		case "8":
+			summary, err := splitpreset.RefreshIran(t.options.base)
+			if err != nil {
+				t.notice, t.noticeTone = err.Error(), toneWarn
+			} else {
+				t.notice, t.noticeTone = "Iran rules: "+summary, toneInfo
+			}
+			return true
 		default:
 			continue
 		}

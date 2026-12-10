@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
+
+	"github.com/Nishef1/ktest/internal/splitpreset"
 )
 
 // BuildConfig is intentionally TCP-first and fail-closed for unspecified UDP.
@@ -140,6 +142,11 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 	// and the poisoned-address guard above remain higher priority.
 	var exact, suffix []string
 	for _, domain := range o.BypassDomains {
+		if domain == splitpreset.Marker {
+			suffix = append(suffix, ".ir")
+			suffix = append(suffix, splitpreset.IranSet().Names()...)
+			continue
+		}
 		if strings.HasPrefix(domain, "*.") {
 			// Leading dot matches descendants, not unrelated lookalikes.
 			suffix = append(suffix, strings.TrimPrefix(domain, "*"))
@@ -230,6 +237,9 @@ func ValidateBypass(paths, domains, cidrs []string) error {
 		}
 	}
 	for _, domain := range domains {
+		if domain == splitpreset.Marker {
+			continue
+		}
 		iranTLD := domain == "*.ir"
 		domain = strings.TrimPrefix(domain, "*.")
 		if len(domain) > 253 || (!strings.Contains(domain, ".") && !iranTLD) || domain != strings.ToLower(domain) {

@@ -84,3 +84,16 @@ On Android, the initial external-IP diagnostic now runs once after session
 activation; TUN attachment and native readiness still gate coverage.
 The UI stays limited until external-IP proof succeeds. Session generation
 and the exit-check mutex prevent stale or duplicate proof updates.
+
+## Full Iran Direct dataset
+
+Default on for new Android/Windows VPN settings; explicit saved choices are preserved.
+Bundled byte-for-byte upstream `surge_domainset_other.txt` and SHA-256 from
+https://github.com/bootmortis/iran-hosted-domains/tree/646b6914b7b82ea4d52c112cb59d4ceb1f3ebbca (2026-10-23).
+All 57,557 listed domains and their descendants plus the .ir suffix are direct.
+This matches upstream's all/direct category, not its ads or proxy categories.
+Both clients share the verified offline file; no country-IP inference or startup download.
+Update Iran domains downloads the complete replacement and validates it before saving;
+failed downloads retain previous rules. Changes apply on the next connection.
+Updates are user initiated, not periodic background work. Serverless retains its own
+upstream routing; proxy-only mode does not imply device coverage.

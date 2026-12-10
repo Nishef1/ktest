@@ -22,7 +22,7 @@ internal data class ConnectionOptions(
     val splitDomains: String = "",
     val splitCIDRs: String = "",
     val splitLAN: Boolean = false,
-    val iranDirect: Boolean = false
+    val iranDirect: Boolean = true
 ) {
     companion object {
         fun read(context: Context): ConnectionOptions = from(
@@ -51,7 +51,7 @@ internal data class ConnectionOptions(
                 splitDomains = string("split_domains", ""),
                 splitCIDRs = string("split_cidrs", ""),
                 splitLAN = flag("split_lan", false),
-                iranDirect = flag("iran_direct", false)
+                iranDirect = flag("iran_direct", true)
             )
         }
     }

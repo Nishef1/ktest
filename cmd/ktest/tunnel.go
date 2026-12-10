@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Nishef1/ktest/internal/splitpreset"
 	"github.com/Nishef1/ktest/internal/systemtun"
 )
 
@@ -54,6 +55,11 @@ func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verb
 		t.Line(toneWarn, "The system-wide tunnel needs Administrator; it was not started.")
 		t.Note("Choose Whole PC coverage in menu 7, then a policy (1-4, 6), or run `ktest connect -mode <policy> -tun` as Administrator.")
 		return nil
+	}
+	if strings.Contains(domains, splitpreset.Marker) {
+		if err := splitpreset.LoadIranCache(base); err != nil {
+			t.Note("Iran rules cache unavailable: %v", err)
+		}
 	}
 	step := t.Progress("Starting the system-wide tunnel", 3)
 	nic, dns, err := systemtun.PhysicalNetwork(ctx)

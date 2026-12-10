@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import mobilebridge.Mobilebridge
 
 internal data class VpnAppPolicy(val include: Boolean, val packages: Set<String>)
@@ -44,7 +45,16 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
     var domains by remember(saved.splitDomains) { mutableStateOf(saved.splitDomains) }
     var cidrs by remember(saved.splitCIDRs) { mutableStateOf(saved.splitCIDRs) }
     var lan by remember(saved.splitLAN) { mutableStateOf(saved.splitLAN) }
-    var iran by remember(saved.iranDirect) { mutableStateOf(saved.iranDirect) }
+    val scope = rememberCoroutineScope()
+    var iranSummary by remember { mutableStateOf("") }
+    var iranUpdating by remember { mutableStateOf(false) }
+    var iranMessage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(open) {
+        if (open) iranSummary = withContext(Dispatchers.IO) {
+            runCatching { Mobilebridge.loadIranRules(context.filesDir.canonicalPath) }
+            Mobilebridge.iranRulesSummary()
+        }
+    }
     var listError by remember { mutableStateOf<String?>(null) }
     var saveError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(open, mode) {
@@ -70,12 +80,32 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
             }, enabled = editable)
             Column(Modifier.weight(1f)) {
                 Text("Iran direct", color = K.text, fontSize = 14.sp)
-                Text(".ir and selected Iranian services · next VPN connection", color = K.muted, fontSize = 11.sp)
+                Text("Full Iran Hosted Domains + .ir · next VPN connection", color = K.muted, fontSize = 11.sp)
             }
         }
         Note("Direct traffic uses your ordinary IP. The preset is offline and does not match by country IP. Automatically inactive in Serverless.")
-        if (saved.iranDirect && open) {
-            Note("Preset: " + Mobilebridge.iranDirectDomains("", true).split(",").joinToString(", "))
+        if (open) {
+            if (iranSummary.isNotBlank()) Note(iranSummary)
+            SecondaryButton(if (iranUpdating) "Updating rules..." else "Update Iran domains", {
+                if (canStart() && !iranUpdating) {
+                    iranUpdating = true
+                    scope.launch {
+                        try {
+                            iranSummary = withContext(Dispatchers.IO) {
+                                Mobilebridge.updateIranRules(context.filesDir.canonicalPath)
+                            }
+                            iranMessage = "Updated for the next VPN connection"
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            iranMessage = e.message ?: "Update failed; previous rules retained"
+                        } finally {
+                            iranUpdating = false
+                        }
+                    }
+                }
+            }, Modifier.fillMaxWidth(), enabled = editable && !iranUpdating)
+            iranMessage?.let { Note(it) }
         }
         Text("Saved: ${saved.splitMode} · ${saved.splitPackages.size} apps", color = K.muted, fontSize = 12.sp)
         SecondaryButton(if (open) "Hide split routing" else "Configure apps, domains and IPs", { open = !open }, Modifier.fillMaxWidth())
@@ -109,7 +139,7 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                 if (canStart()) {
                     saveError = runCatching {
                         vpnAppPolicy(mode, selected, context.packageName)
-                        Mobilebridge.validateSplitRouting(Mobilebridge.iranDirectDomains(domains, iran), cidrs, lan)
+                        Mobilebridge.validateSplitRouting(domains, cidrs, lan)
                         preferences.edit().putString("split_mode", mode)
                             .putString("split_packages", selected.sorted().joinToString("\n"))
                             .putString("split_domains", domains).putString("split_cidrs", cidrs)

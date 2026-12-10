@@ -446,6 +446,9 @@ class ProxyService : Service() {
                             if (wanted) {
                                 // Set network identity before native profile selection and TLS-cache lookup.
                                 prepareUnderlyingNetwork(this@ProxyService)
+                                if (vpn && options.iranDirect && mode != "serverless") {
+                                    runCatching { Mobilebridge.loadIranRules(filesDir.canonicalPath) }
+                                }
                                 options.applyToBridge(family, vpn, mode)
                                 if (!wanted || generation != sessionGeneration) throw CancellationException("Connection canceled before native startup")
                                 if (mode == "serverless") {

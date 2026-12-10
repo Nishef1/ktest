@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Nishef1/ktest/internal/splitpreset"
 )
 
 var splitFake4 = netip.MustParsePrefix("198.19.0.0/16")
@@ -28,6 +30,7 @@ var splitIdentities = struct {
 // SplitPolicy is owned by one Android VPN session. Only explicit rules can
 // open a direct socket. Real shared CDN addresses are never learned as bypasses.
 type SplitPolicy struct {
+	iran   *splitpreset.DomainSet
 	exact  map[string]bool
 	suffix []string
 	cidrs  []netip.Prefix
@@ -43,6 +46,10 @@ func NewSplitPolicy(domains, cidrs string, lan bool) (*SplitPolicy, error) {
 		return strings.FieldsFunc(raw, func(c rune) bool { return c == ',' || c == '\n' || c == '\r' || c == ' ' || c == '\t' })
 	}
 	for _, raw := range fields(domains) {
+		if raw == splitpreset.Marker {
+			p.iran = splitpreset.IranSet()
+			continue
+		}
 		raw = strings.ToLower(strings.TrimSuffix(raw, "."))
 		name := strings.TrimPrefix(raw, "*.")
 		if len(name) > 253 || (!strings.Contains(name, ".") && raw != "*.ir") {
@@ -78,7 +85,7 @@ func NewSplitPolicy(domains, cidrs string, lan bool) (*SplitPolicy, error) {
 	if len(p.exact)+len(p.suffix)+len(p.cidrs) > 1024 {
 		return nil, errors.New("too many split rules")
 	}
-	if len(p.exact)+len(p.suffix)+len(p.cidrs) == 0 && !lan {
+	if len(p.exact)+len(p.suffix)+len(p.cidrs) == 0 && !lan && p.iran == nil {
 		return nil, nil
 	}
 	return p, nil
@@ -86,6 +93,9 @@ func NewSplitPolicy(domains, cidrs string, lan bool) (*SplitPolicy, error) {
 
 func (p *SplitPolicy) matchesName(name string) bool {
 	name = strings.ToLower(strings.TrimSuffix(name, "."))
+	if p.iran != nil && p.iran.Matches(name) {
+		return true
+	}
 	if p.exact[name] {
 		return true
 	}

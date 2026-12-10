@@ -139,7 +139,8 @@ func frontCARelevant(o connectOptions) bool {
 func defaultConnectOptions(base string) connectOptions {
 	return connectOptions{
 		base: base, mode: ModeBalanced, destinationFamily: "both", listen: connectListenDefault, httpListen: connectHTTPDefault, strategies: 12, windscribeReconnect: false,
-		tun:     runtime.GOOS == "windows",
+		tun:        runtime.GOOS == "windows",
+		iranDirect: runtime.GOOS == "windows",
 		ws:      wsOptions{direct: true, sni: defaultWindscribeSNIs},
 		stagger: 250 * time.Millisecond, firstByte: 5 * time.Second, ready: 30 * time.Second,
 		stopHint: "Press Ctrl+C to disconnect",
@@ -181,7 +182,7 @@ func connectFlagSet(o *connectOptions) *flag.FlagSet {
 	fs.BoolVar(&o.tun, "tun", o.tun, "route the whole system through ktest (Windows; asks for Administrator)")
 	fs.StringVar(&o.bypassApps, "bypass-apps", o.bypassApps, "Windows TUN: comma-separated absolute executable paths")
 	fs.StringVar(&o.bypassDomains, "bypass-domains", o.bypassDomains, "Windows TUN: comma-separated lowercase domains; *.example.org for subdomains")
-	fs.BoolVar(&o.iranDirect, "iran-direct", o.iranDirect, "Windows TUN: directly route .ir and selected Iranian service domains")
+	fs.BoolVar(&o.iranDirect, "iran-direct", o.iranDirect, "Windows TUN: Iran Hosted Domains and .ir (default on)")
 	fs.StringVar(&o.bypassCIDRs, "bypass-cidrs", o.bypassCIDRs, "Windows TUN: comma-separated canonical CIDRs")
 	fs.BoolVar(&o.disableLANBypass, "no-bypass-lan", o.disableLANBypass, "disable the existing direct LAN exemption in Windows TUN")
 	fs.BoolVar(&o.strictDNS, "strict-dns", o.strictDNS, "session-only Windows DNS leak protection (may affect core bootstrap)")
