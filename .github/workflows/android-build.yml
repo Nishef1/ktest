@@ -57,7 +57,7 @@ jobs:
             echo '::error::Preview keystore is empty.'
             exit 1
           fi
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Resolve APK version
         id: version
         shell: bash
@@ -73,11 +73,11 @@ jobs:
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
           echo "APK version: $NAME ($CODE)"
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
           cache: false
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
           java-version: '17'
@@ -87,7 +87,7 @@ jobs:
           test -n "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" --install "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0" "ndk;28.2.13676358"
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
         with:
           gradle-version: '9.6.0'
           cache-provider: basic
@@ -164,7 +164,7 @@ jobs:
           mkdir -p android/dist
           cp "$APK" "android/dist/KTest-Connection-android-arm64-v8a-v${{ steps.version.outputs.name }}.apk"
           sha256sum android/dist/*.apk
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: KTest-Connection-android-arm64-v8a-v${{ steps.version.outputs.name }}
           path: android/dist/KTest-Connection-android-arm64-v8a-v${{ steps.version.outputs.name }}.apk
