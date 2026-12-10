@@ -13,13 +13,13 @@ import (
 // identifiers removed, so a failed start can say which stage broke (WARP API,
 // gateway scan, Psiphon) without exposing raw core output.
 type stageLog struct {
-	mu             sync.Mutex
-	partial        []byte
-	lines          []string
-	scanFailed     bool
-	readyNotified  bool
-	readySignal    chan struct{}
-	failedSignal   chan struct{}
+	mu            sync.Mutex
+	partial       []byte
+	lines         []string
+	scanFailed    bool
+	readyNotified bool
+	readySignal   chan struct{}
+	failedSignal  chan struct{}
 }
 
 var (
