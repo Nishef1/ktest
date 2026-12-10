@@ -81,12 +81,13 @@ func ResultOf(ip string, r probe.Result) ScanResult {
 type VerifiedCache struct {
 	Provider   string       `json:"provider"`
 	Network    string       `json:"network,omitempty"`
+	Family     string       `json:"family,omitempty"`
 	Source     string       `json:"source"`
 	VerifiedAt time.Time    `json:"verified_at"`
 	Results    []ScanResult `json:"results"`
 }
 
-func verifiedPath(dir, provider, network string) (string, bool) {
+func verifiedPath(dir, provider, network string, families ...string) (string, bool) {
 	if dir == "" || !cdnranges.Known(provider) || len(network) > 64 {
 		return "", false
 	}
@@ -99,6 +100,12 @@ func verifiedPath(dir, provider, network string) (string, bool) {
 	if network != "" {
 		name += "-" + network
 	}
+	if len(families) > 0 && families[0] != "" {
+		if families[0] != "ipv4" && families[0] != "ipv6" {
+			return "", false
+		}
+		name += "-" + families[0]
+	}
 	return filepath.Join(dir, name+".json"), true
 }
 
@@ -106,13 +113,19 @@ func verifiedPath(dir, provider, network string) (string, bool) {
 // Unverified results are dropped; a scan with none is not saved. Expired
 // caches of other networks are removed so the directory stays small.
 func SaveVerified(dir string, c VerifiedCache) error {
-	path, ok := verifiedPath(dir, c.Provider, c.Network)
+	path, ok := verifiedPath(dir, c.Provider, c.Network, c.Family)
 	if !ok || c.Source == "" {
 		return errors.New("invalid verified edge cache")
 	}
 	var best []ScanResult
 	for _, r := range c.Results {
 		if r.HTTPVerified {
+			if c.Family != "" {
+				ip, err := netip.ParseAddr(r.IP)
+				if err != nil || !matchesFamily(ip, c.Family) {
+					continue
+				}
+			}
 			best = append(best, r)
 		}
 	}
@@ -169,8 +182,50 @@ func pruneVerified(dir string) {
 // provider measured on this network within VerifiedTTL, fastest first. They
 // are candidates only: callers still verify the actual target before use.
 // A malformed, foreign or stale cache yields nothing.
-func LoadVerified(dir, provider, network string) []string {
-	path, ok := verifiedPath(dir, provider, network)
+func LoadVerified(dir, provider, network string, families ...string) []string {
+	if len(families) > 0 && families[0] != "" {
+		family := families[0]
+		if family != "ipv4" && family != "ipv6" {
+			return nil
+		}
+		return loadVerifiedFamily(dir, provider, network, family)
+	}
+	v4 := loadVerifiedFamily(dir, provider, network, "ipv4")
+	v6 := loadVerifiedFamily(dir, provider, network, "ipv6")
+	if len(v4) == 0 && len(v6) == 0 {
+		return nil
+	}
+	out := make([]string, 0, min(maxVerified, len(v4)+len(v6)))
+	for i := 0; i < max(len(v4), len(v6)) && len(out) < maxVerified; i++ {
+		if i < len(v4) {
+			out = append(out, v4[i])
+		}
+		if i < len(v6) && len(out) < maxVerified {
+			out = append(out, v6[i])
+		}
+	}
+	return out
+}
+
+func matchesFamily(ip netip.Addr, family string) bool {
+	return (family == "ipv4" && ip.Is4()) || (family == "ipv6" && ip.Is6() && !ip.Is4In6())
+}
+
+func loadVerifiedFamily(dir, provider, network, family string) []string {
+	if ips := loadVerifiedFile(dir, provider, network, family); len(ips) > 0 {
+		return ips
+	}
+	var ips []string
+	for _, raw := range loadVerifiedFile(dir, provider, network, "") {
+		if ip, err := netip.ParseAddr(raw); err == nil && matchesFamily(ip, family) {
+			ips = append(ips, raw)
+		}
+	}
+	return ips
+}
+
+func loadVerifiedFile(dir, provider, network, family string) []string {
+	path, ok := verifiedPath(dir, provider, network, family)
 	if !ok {
 		return nil
 	}
@@ -185,14 +240,14 @@ func LoadVerified(dir, provider, network string) []string {
 	defer f.Close()
 	var cache VerifiedCache
 	if json.NewDecoder(io.LimitReader(f, maxVerifiedBytes)).Decode(&cache) != nil || cache.Provider != provider || cache.Network != network ||
-		cache.Source == "" || len(cache.Results) > maxVerified || cache.VerifiedAt.After(time.Now()) || time.Since(cache.VerifiedAt) > VerifiedTTL {
+		cache.Family != family || cache.Source == "" || len(cache.Results) > maxVerified || cache.VerifiedAt.After(time.Now()) || time.Since(cache.VerifiedAt) > VerifiedTTL {
 		return nil
 	}
 	ips := make([]string, 0, len(cache.Results))
 	seen := map[string]bool{}
 	for _, r := range cache.Results {
 		ip, err := netip.ParseAddr(r.IP)
-		if err != nil || !ip.IsGlobalUnicast() || ip.IsPrivate() || !r.HTTPVerified || !r.TLSVerified || r.HTTPStatus < 200 || r.HTTPStatus >= 300 || r.Error != "" || seen[ip.String()] {
+		if err != nil || (family != "" && !matchesFamily(ip, family)) || !ip.IsGlobalUnicast() || ip.IsPrivate() || !r.HTTPVerified || !r.TLSVerified || r.HTTPStatus < 200 || r.HTTPStatus >= 300 || r.Error != "" || seen[ip.String()] {
 			return nil
 		}
 		ips = append(ips, ip.String())
