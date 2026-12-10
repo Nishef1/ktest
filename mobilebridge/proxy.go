@@ -75,32 +75,37 @@ type proxyReport struct {
 	ExitLocation      string `json:"exit_location,omitempty"`
 	// AIExit: a verified non-Iran exit exists, so AI/TikTok can connect.
 	// An Iran-located WARP still carries ordinary sites in Aether.
-	AIExit          bool   `json:"ai_exit"`
-	Phase           string `json:"phase"`
-	Error           string `json:"error,omitempty"`
-	DNSFailures     int    `json:"dns_failures"`
-	DNSError        string `json:"dns_error,omitempty"`
-	DNSOverride     string `json:"dns_override,omitempty"`
-	DNSPolicy       string `json:"dns_policy,omitempty"`
-	TCPAttempts     int    `json:"tcp_attempts"`
-	TCPFailures     int    `json:"tcp_failures"`
-	TCPBlocked      int    `json:"tcp_blocked"`
-	TLSResponses    int    `json:"tls_responses"`
-	UDPAssociations int    `json:"udp_associations"`
-	UDPFailures     int    `json:"udp_failures"`
-	UDP443Failures  int    `json:"udp_443_failures"`
-	LastRoute       string `json:"last_route,omitempty"`
-	LastRouteMS     int64  `json:"last_route_ms"`
-	LastConnectMS   int64  `json:"last_connect_ms"`
-	Native          bool   `json:"native"`
-	Method          string `json:"method,omitempty"`
-	TLSSummary      string `json:"tls_summary,omitempty"`
-	Fronting        bool   `json:"fronting"`
-	FrontAccepted   int    `json:"front_accepted,omitempty"`
-	FrontRefused    int    `json:"front_refused,omitempty"`
-	FrontDisabled   string `json:"front_disabled,omitempty"`
-	XrayReady       bool   `json:"xray_ready"`
-	XrayError       string `json:"xray_error,omitempty"`
+	AIExit              bool   `json:"ai_exit"`
+	Phase               string `json:"phase"`
+	Error               string `json:"error,omitempty"`
+	DNSFailures         int    `json:"dns_failures"`
+	DNSError            string `json:"dns_error,omitempty"`
+	DNSOverride         string `json:"dns_override,omitempty"`
+	DNSPolicy           string `json:"dns_policy,omitempty"`
+	TCPAttempts         int    `json:"tcp_attempts"`
+	TCPFailures         int    `json:"tcp_failures"`
+	TCPBlocked          int    `json:"tcp_blocked"`
+	TLSResponses        int    `json:"tls_responses"`
+	UDPAssociations     int    `json:"udp_associations"`
+	UDPFailures         int    `json:"udp_failures"`
+	UDP443Failures      int    `json:"udp_443_failures"`
+	LastRoute           string `json:"last_route,omitempty"`
+	LastRouteMS         int64  `json:"last_route_ms"`
+	LastConnectMS       int64  `json:"last_connect_ms"`
+	Native              bool   `json:"native"`
+	Method              string `json:"method,omitempty"`
+	TLSSummary          string `json:"tls_summary,omitempty"`
+	Fronting            bool   `json:"fronting"`
+	FrontAccepted       int    `json:"front_accepted,omitempty"`
+	FrontRefused        int    `json:"front_refused,omitempty"`
+	FrontDisabled       string `json:"front_disabled,omitempty"`
+	FrontEdgeIP         string `json:"front_edge_ip,omitempty"`
+	FrontEdgeFamily     string `json:"front_edge_family,omitempty"`
+	FrontEdgeStatus     int    `json:"front_edge_status,omitempty"`
+	FrontEdgeAt         int64  `json:"front_edge_at,omitempty"`
+	NativeCDNCandidates int    `json:"native_cdn_candidates,omitempty"`
+	XrayReady           bool   `json:"xray_ready"`
+	XrayError           string `json:"xray_error,omitempty"`
 	// Filtering is the network-level summary of failure kinds and the method
 	// families that beat them; LastFailure the latest classified kind.
 	Filtering   string `json:"filtering,omitempty"`
@@ -176,6 +181,7 @@ func currentReportLocked() proxyReport {
 	if activeProxy.native != nil {
 		report.Native, report.Method = true, activeProxy.native.method
 		report.TLSSummary = activeProxy.native.tlsSummary
+		report.NativeCDNCandidates = activeProxy.native.cdnCandidates
 	}
 	if activeProxy.automatic != nil {
 		if address, method, location, tlsSummary := activeProxy.automatic.snapshot(); address != "" {
@@ -215,6 +221,11 @@ func currentReportLocked() proxyReport {
 		report.Fronting = true
 		report.FrontAccepted, report.FrontRefused = activeProxy.fronter.Stats()
 		report.FrontDisabled = activeProxy.fronter.Disabled()
+		ip, family, status, at := activeProxy.fronter.LastVerifiedEdge()
+		if ip != "" {
+			report.FrontEdgeIP, report.FrontEdgeFamily, report.FrontEdgeStatus = ip, family, status
+			report.FrontEdgeAt = at.Unix()
+		}
 	}
 	return report
 }
