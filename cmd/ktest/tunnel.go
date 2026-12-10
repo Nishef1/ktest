@@ -231,6 +231,13 @@ func systemRouteProbe(ctx context.Context) []routeResult {
 		return []routeResult{{url: "curl.exe", detail: "not found, cannot test the system route"}}
 	}
 	urls := []string{"https://www.google.com/generate_204", "https://www.youtube.com/generate_204"}
+	return systemRouteProbeWith(ctx, urls, func(ctx context.Context, u string) routeResult {
+		b, err := exec.CommandContext(ctx, curl, "--noproxy", "*", "-s", "-o", "NUL", "-m", "9", "--ssl-no-revoke", "-w", "%{http_code}|%{local_ip}", u).CombinedOutput()
+		return parseSystemRouteResult(u, string(b), err)
+	})
+}
+
+func systemRouteProbeWith(ctx context.Context, urls []string, probe func(context.Context, string) routeResult) []routeResult {
 	// One valid system-route proof is sufficient. Cancel the slower sibling
 	// immediately, but join both workers so no curl process survives startup.
 	probeCtx, stop := context.WithCancel(ctx)
@@ -244,8 +251,7 @@ func systemRouteProbe(ctx context.Context) []routeResult {
 			cctx, cancel := context.WithTimeout(probeCtx, 20*time.Second)
 			defer cancel()
 			for attempt := 0; attempt < 2; attempt++ {
-				b, err := exec.CommandContext(cctx, curl, "--noproxy", "*", "-s", "-o", "NUL", "-m", "9", "--ssl-no-revoke", "-w", "%{http_code}|%{local_ip}", u).CombinedOutput()
-				r := parseSystemRouteResult(u, string(b), err)
+				r := probe(cctx, u)
 				out[i] = r
 				if r.ok {
 					stop()
