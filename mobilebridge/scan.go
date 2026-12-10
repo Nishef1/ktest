@@ -24,7 +24,7 @@ type cdnScanResult = edges.ScanResult
 type cdnScan struct {
 	Running        bool            `json:"running"`
 	Canceled       bool            `json:"canceled"`
-	NetworkChanged bool           `json:"network_changed"`
+	NetworkChanged bool            `json:"network_changed"`
 	CacheSaved     bool            `json:"cache_saved"`
 	CacheExpiresAt int64           `json:"cache_expires_at,omitempty"`
 	Attempted      int             `json:"attempted"`
