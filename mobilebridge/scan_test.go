@@ -169,7 +169,7 @@ func TestCDNContinuousScanHasNoSessionDeadlineAndExportsCancellation(t *testing.
 	if after.ElapsedMS <= before.ElapsedMS || after.Attempted != 0 || !after.Unlimited || after.ExportPath != "" {
 		t.Fatalf("idle elapsed/status did not advance: %+v -> %+v", before, after)
 	}
-	if err := StartCDNScanToFile("cloudflare", 10, dir); err == nil {
+	if err := StartCDNScanToFileFamily("cloudflare", "ipv4", 10, dir); err == nil {
 		t.Fatal("overlapping scan accepted")
 	}
 	CancelCDNScan()
@@ -190,7 +190,6 @@ func TestCDNContinuousScanHasNoSessionDeadlineAndExportsCancellation(t *testing.
 func TestCDNRealSmallInventoryExhaustsWithoutFalseGreen(t *testing.T) {
 	var calls atomic.Int32
 	dir := t.TempDir()
-	// A finite eight-address inventory makes exhaustion observable.
 	small := func(context.Context, string, int) (edges.Preset, edges.CandidateIterator, error) {
 		ips := []string{"23.12.147.13", "23.12.147.29", "23.73.207.8", "23.212.250.78", "23.212.250.91", "23.215.0.203", "23.215.0.206", "92.123.102.43"}
 		return edges.Preset{Provider: "akamai", URL: "https://a248.e.akamai.net/", Source: "test inventory"}, func(ctx context.Context) (string, bool, error) {
@@ -254,7 +253,7 @@ func TestCDNRecentFailuresAreBoundedButAllExported(t *testing.T) {
 func TestCDNFileAPIRejectsUnsafeDirectoryBeforeNetwork(t *testing.T) {
 	root := filepath.VolumeName(t.TempDir()) + string(filepath.Separator)
 	for _, dir := range []string{"", ".", "relative/path", root, filepath.Join(t.TempDir(), "missing")} {
-		if err := StartCDNScanToFile("cloudflare", 30, dir); err == nil {
+		if err := StartCDNScanToFileFamily("cloudflare", "ipv4", 30, dir); err == nil {
 			CancelCDNScan()
 			t.Fatalf("unsafe directory accepted: %q", dir)
 		}
@@ -264,7 +263,7 @@ func TestCDNFileAPIRejectsUnsafeDirectoryBeforeNetwork(t *testing.T) {
 	if err := os.WriteFile(file, []byte("not a directory"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := StartCDNScanToFile("cloudflare", 30, file); err == nil {
+	if err := StartCDNScanToFileFamily("cloudflare", "ipv4", 30, file); err == nil {
 		t.Fatal("regular file accepted as directory")
 	}
 	if err := startCDNScan("cloudflare", 1, 0, "", nil, nil, "auto"); err == nil {
@@ -274,18 +273,18 @@ func TestCDNFileAPIRejectsUnsafeDirectoryBeforeNetwork(t *testing.T) {
 		p string
 		b int
 	}{{"unknown", 30}, {"cloudflare", -1}} {
-		if err := StartCDNScanToFile(tc.p, tc.b, dir); err == nil {
+		if err := StartCDNScanToFileFamily(tc.p, "ipv4", tc.b, dir); err == nil {
 			t.Fatal("invalid scan input accepted")
 		}
 	}
 	link := filepath.Join(t.TempDir(), "linked")
 	if err := os.Symlink(dir, link); err == nil {
-		if err := StartCDNScanToFile("cloudflare", 30, link); err == nil {
+		if err := StartCDNScanToFileFamily("cloudflare", "ipv4", 30, link); err == nil {
 			t.Fatal("symlink directory accepted")
 		}
 		child := filepath.Join(dir, "child")
 		os.Mkdir(child, 0700)
-		if err := StartCDNScanToFile("cloudflare", 30, filepath.Join(link, "child")); err == nil {
+		if err := StartCDNScanToFileFamily("cloudflare", "ipv4", 30, filepath.Join(link, "child")); err == nil {
 			t.Fatal("symlink ancestor accepted")
 		}
 	} else {
@@ -306,8 +305,6 @@ func TestCDNFileScanMeasuresRealTLSHTTPWithoutTrustBypass(t *testing.T) {
 		dir := t.TempDir()
 		if err := startCDNScan("cloudflare", 1, 0, dir, nil,
 			func(ctx context.Context, cfg probe.Config) (probe.Result, error) {
-				// Only the network destination/trust fixture changes. Probe.Run
-				// and the actual scan, recorder, status, and CSV remain real.
 				if cfg.URL != "https://www.cloudflare.com/cdn-cgi/trace" || cfg.ConnectAddr == "" {
 					t.Errorf("provider probe was not bound: %+v", cfg)
 				}
@@ -366,8 +363,6 @@ func TestCDNScanSnapshotDoesNotPublishOnStorageFailure(t *testing.T) {
 	if err != nil || len(files) != 1 {
 		t.Fatalf("partial export missing: %v %v", files, err)
 	}
-	// A directory at the unique snapshot filename makes finalization fail on
-	// every platform, without disk-full devices or replacing the CSV writer.
 	blocked := strings.TrimSuffix(files[0], ".partial") + ".csv"
 	if err := os.Mkdir(blocked, 0700); err != nil {
 		close(release)
