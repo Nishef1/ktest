@@ -3,13 +3,17 @@ package mobilebridge
 import "testing"
 
 func TestToolsRejectInvalidInputBeforeNetworkWork(t *testing.T) {
+	dir := t.TempDir()
 	for _, tc := range []struct {
-		provider     string
-		budget, goal int
+		provider string
+		family   string
+		budget   int
 	}{
-		{"unknown", 30, 10}, {"cloudflare", -1, 10}, {"cloudflare", 30, -1}, {"cloudflare", 1, 10},
+		{"unknown", "ipv4", 30},
+		{"cloudflare", "ipv4", -1},
+		{"cloudflare", "auto", 30},
 	} {
-		if err := StartCDNScanForProvider(tc.provider, tc.budget, tc.goal); err == nil {
+		if err := StartCDNScanToFileFamily(tc.provider, tc.family, tc.budget, dir); err == nil {
 			t.Fatalf("invalid scan accepted: %+v", tc)
 		}
 	}
