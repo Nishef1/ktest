@@ -94,23 +94,6 @@ func shellExecuteRunAs(file, params, dir string) (uintptr, error) {
 	return ret, callErr
 }
 
-// Start requires an already functioning SOCKS5 proxy. It never silently
-// enables Windows route changes, DNS interception, or administrator elevation.
-func Start(ctx context.Context, coreDir string, port int, output io.Writer) error {
-	if !IsAdmin() {
-		return errors.New("TUN requires Administrator; reopen Windows Terminal as Administrator before enabling it")
-	}
-	nic, _, err := PhysicalNetwork(ctx)
-	if err != nil {
-		return fmt.Errorf("%w; TUN was not started", err)
-	}
-	payload, err := BuildConfig(port, nic)
-	if err != nil {
-		return err
-	}
-	return launch(ctx, coreDir, payload, nic, "TCP only; DNS over HTTPS via SOCKS", output)
-}
-
 // StartSystem runs the system-wide tunnel described by o until ctx ends.
 // o.PhysicalNIC must come from PhysicalNetwork.
 func StartSystem(ctx context.Context, coreDir string, o Options, output io.Writer) error {
@@ -122,7 +105,11 @@ func StartSystem(ctx context.Context, coreDir string, o Options, output io.Write
 	if err != nil {
 		return err
 	}
-	return launch(ctx, coreDir, payload, o.PhysicalNIC, "TCP only; names are answered locally", output)
+	transport := "TCP only"
+	if o.UDP {
+		transport = "TCP and UDP"
+	}
+	return launch(ctx, coreDir, payload, o.PhysicalNIC, transport, output)
 }
 
 func launch(ctx context.Context, coreDir string, payload []byte, nic, what string, output io.Writer) error {

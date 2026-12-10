@@ -102,7 +102,7 @@ func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verb
 		// A native sing-box crash can end the TUN before Connect stops.
 		// Restore the original Go resolver as soon as the tunnel exits.
 		defer tn.restoreDNS()
-		err := systemtun.StartSystem(tctx, filepath.Join(base, "cores"), systemtun.Options{
+		err := systemtun.StartSystem(tctx, coreDir, systemtun.Options{
 			SocksPort: socksPort, PhysicalNIC: nic, DirectProcessPaths: direct, UDP: udp, DestinationFamily: destinationFamily,
 			BypassProcessPaths: splitBypass(apps), BypassDomains: splitBypass(domains), BypassCIDRs: splitBypass(cidrs),
 			DisableLANBypass: disableLAN, StrictDNS: strictDNS, PlainDNS: plainDNS,

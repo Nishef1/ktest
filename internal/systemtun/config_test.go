@@ -7,41 +7,6 @@ import (
 	"github.com/Nishef1/ktest/internal/splitpreset"
 )
 
-func TestSafePolicyConfig(t *testing.T) {
-	buf, err := BuildConfig(10808, "Ethernet")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var root struct {
-		Inbounds []struct {
-			AutoRoute   bool   `json:"auto_route"`
-			StrictRoute bool   `json:"strict_route"`
-			Stack       string `json:"stack"`
-		} `json:"inbounds"`
-		Route struct {
-			Rules []map[string]any `json:"rules"`
-			Final string           `json:"final"`
-		} `json:"route"`
-	}
-	if err := json.Unmarshal(buf, &root); err != nil {
-		t.Fatal(err)
-	}
-	if len(root.Inbounds) != 1 || !root.Inbounds[0].AutoRoute || !root.Inbounds[0].StrictRoute || root.Inbounds[0].Stack != "gvisor" {
-		t.Fatalf("unsafe tun config: %s", buf)
-	}
-	if len(root.Route.Rules) < 5 || root.Route.Final != "socks" {
-		t.Fatalf("missing route safeguards: %s", buf)
-	}
-	if root.Route.Rules[1]["action"] != "reject" || root.Route.Rules[3]["outbound"] != "physical" {
-		t.Fatalf("missing loop guard or physical outbound: %s", buf)
-	}
-}
-func TestMissingInterfaceRejected(t *testing.T) {
-	if _, err := BuildConfig(10808, ""); err == nil {
-		t.Fatal("must require an explicit physical interface")
-	}
-}
-
 func TestSystemConfigKeepsOwnProcessesOutOfTheTunnelAndMapsNamesBack(t *testing.T) {
 	buf, err := BuildSystemConfig(Options{SocksPort: 10800, PhysicalNIC: "Ethernet", DirectProcesses: []string{"ktest.exe", "xray.exe"}})
 	if err != nil {
@@ -97,6 +62,9 @@ func TestSystemConfigKeepsOwnProcessesOutOfTheTunnelAndMapsNamesBack(t *testing.
 }
 
 func TestSystemConfigRefusesToLoop(t *testing.T) {
+	if _, err := BuildSystemConfig(Options{SocksPort: 10800, DirectProcesses: []string{"ktest.exe"}}); err == nil {
+		t.Fatal("must require an explicit physical interface")
+	}
 	if _, err := BuildSystemConfig(Options{SocksPort: 10800, PhysicalNIC: "Ethernet"}); err == nil {
 		t.Fatal("a tunnel without exempt processes would loop")
 	}
@@ -106,29 +74,29 @@ func TestSystemConfigRefusesToLoop(t *testing.T) {
 }
 
 func TestUDPRejectionSignalsFailureWithoutWaitingForTimeouts(t *testing.T) {
-	a, _ := BuildConfig(10808, "Ethernet")
-	b, _ := BuildSystemConfig(Options{SocksPort: 10800, PhysicalNIC: "Ethernet", DirectProcesses: []string{"ktest.exe"}})
-	for _, buf := range [][]byte{a, b} {
-		var root struct {
-			Route struct {
-				Rules []map[string]any `json:"rules"`
-			} `json:"route"`
-		}
-		if err := json.Unmarshal(buf, &root); err != nil {
-			t.Fatal(err)
-		}
-		found := false
-		for _, r := range root.Route.Rules {
-			if r["network"] == "udp" {
-				found = true
-				if r["action"] != "reject" || r["method"] != "default" || r["no_drop"] != true {
-					t.Fatalf("UDP must stay blocked with immediate ICMP feedback: %s", buf)
-				}
+	buf, err := BuildSystemConfig(Options{SocksPort: 10800, PhysicalNIC: "Ethernet", DirectProcesses: []string{"ktest.exe"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root struct {
+		Route struct {
+			Rules []map[string]any `json:"rules"`
+		} `json:"route"`
+	}
+	if err := json.Unmarshal(buf, &root); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, r := range root.Route.Rules {
+		if r["network"] == "udp" {
+			found = true
+			if r["action"] != "reject" || r["method"] != "default" || r["no_drop"] != true {
+				t.Fatalf("UDP must stay blocked with immediate ICMP feedback: %s", buf)
 			}
 		}
-		if !found {
-			t.Fatal("UDP restriction missing")
-		}
+	}
+	if !found {
+		t.Fatal("UDP restriction missing")
 	}
 }
 

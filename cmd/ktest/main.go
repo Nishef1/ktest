@@ -124,16 +124,6 @@ func run(args []string) int {
 		fmt.Println(string(cfg))
 		return 0
 	}
-	// Legacy internal dry-run export.
-	if len(args) == 1 && args[0] == "tun-preview" {
-		cfg, err := systemtun.BuildConfig(10808, "Ethernet")
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 2
-		}
-		fmt.Println(string(cfg))
-		return 0
-	}
 	cdnranges.Load(warpDir())
 	if len(args) == 0 {
 		return interactiveMenu()
