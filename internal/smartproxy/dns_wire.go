@@ -37,6 +37,7 @@ func NewWireDoH(endpoints []DoHEndpoint, dial DialFunc, roots *x509.CertPool) (
 		if len(endpoints) == 0 {
 			return nil, errors.New("no wire DoH endpoint configured")
 		}
+		query = bytes.Clone(query)
 		working, cancel := context.WithCancel(ctx)
 		defer cancel()
 		queryOne := func(i int, ep DoHEndpoint) ([]byte, error) {
@@ -88,17 +89,21 @@ func NewWireDoH(endpoints []DoHEndpoint, dial DialFunc, roots *x509.CertPool) (
 			}()
 		}
 		launch()
-		hedge := time.NewTicker(150 * time.Millisecond)
-		defer hedge.Stop()
+		var hedge <-chan time.Time
+		if len(endpoints) > 1 {
+			timer := time.NewTicker(150 * time.Millisecond)
+			defer timer.Stop()
+			hedge = timer.C
+		}
 		var last error
 		for pending > 0 {
 			select {
 			case <-working.Done():
 				return nil, working.Err()
-			case <-hedge.C:
+			case <-hedge:
 				launch()
 				if next >= len(endpoints) {
-					hedge.Stop()
+					hedge = nil
 				}
 			case found := <-results:
 				pending--
