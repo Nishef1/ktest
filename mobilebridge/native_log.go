@@ -13,10 +13,13 @@ import (
 // identifiers removed, so a failed start can say which stage broke (WARP API,
 // gateway scan, Psiphon) without exposing raw core output.
 type stageLog struct {
-	mu         sync.Mutex
-	partial    []byte
-	lines      []string
-	scanFailed bool
+	mu             sync.Mutex
+	partial        []byte
+	lines          []string
+	scanFailed     bool
+	readyNotified  bool
+	readySignal    chan struct{}
+	failedSignal   chan struct{}
 }
 
 var (
@@ -35,7 +38,7 @@ var (
 )
 
 func newStageLog() *stageLog {
-	l := &stageLog{}
+	l := &stageLog{readySignal: make(chan struct{}, 1), failedSignal: make(chan struct{}, 1)}
 	nativeLogMu.Lock()
 	nativeLog = l
 	nativeLogMu.Unlock()
@@ -61,8 +64,12 @@ func (l *stageLog) Write(p []byte) (int, error) {
 }
 
 func (l *stageLog) add(raw string) {
-	if aether.MASQUEScanFailed(raw) {
+	if aether.MASQUEScanFailed(raw) && !l.scanFailed {
 		l.scanFailed = true
+		select {
+		case l.failedSignal <- struct{}{}:
+		default:
+		}
 	}
 	m := logPrefix.FindStringSubmatch(raw)
 	if m == nil {
@@ -72,6 +79,13 @@ func (l *stageLog) add(raw string) {
 	// output, which can include device identifiers and raw configuration.
 	if m[1] == "INFO" {
 		message := raw[len(m[0]):]
+		if strings.Contains(message, "psiphon is ready;") && !l.readyNotified {
+			l.readyNotified = true
+			select {
+			case l.readySignal <- struct{}{}:
+			default:
+			}
+		}
 		for _, stage := range []struct{ marker, label string }{
 			{"psiphon is waiting for the tunnel", "Psiphon: waiting for WARP"},
 			{"starting psiphon through the tunnel", "Psiphon: WARP answered, starting inner core"},
