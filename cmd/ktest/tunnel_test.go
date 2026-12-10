@@ -46,7 +46,14 @@ func TestSystemRouteProofRequiresTheTunnelSource(t *testing.T) {
 
 func TestTunnelRestoresResolverOnceEvenAfterNativeExitAndManualStop(t *testing.T) {
 	var calls atomic.Int32
-	tn := &tunnel{restore: func() { calls.Add(1) }}
+	tn := &tunnel{done: make(chan struct{}), restore: func() { calls.Add(1) }}
+	if !tn.active() || (*tunnel)(nil).active() {
+		t.Fatal("unexpected tunnel activity")
+	}
+	close(tn.done)
+	if tn.active() {
+		t.Fatal("exited native tunnel still reported active")
+	}
 	tn.restoreDNS()
 	tn.restoreDNS()
 	if got := calls.Load(); got != 1 {

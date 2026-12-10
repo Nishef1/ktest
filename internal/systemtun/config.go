@@ -26,6 +26,8 @@ type Options struct {
 	BlockPageCIDRs     []string
 }
 
+const SystemStack = "gvisor"
+
 var DefaultBlockPage = []string{"10.10.34.0/24"}
 
 func BuildSystemConfig(o Options) ([]byte, error) {
@@ -142,7 +144,7 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 		"inbounds": []any{map[string]any{
 			"type": "tun", "tag": "ktest-tun", "interface_name": "ktest-tun",
 			"address":    []string{"172.19.0.1/30", "fdfe:dcba:9876::1/126"},
-			"auto_route": true, "strict_route": singleFamily || o.StrictDNS, "dns_mode": "hijack", "stack": "gvisor",
+			"auto_route": true, "strict_route": singleFamily || o.StrictDNS, "dns_mode": "hijack", "stack": SystemStack,
 		}},
 		"outbounds": []any{
 			ktest,

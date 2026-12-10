@@ -22,6 +22,8 @@ type connectionStatus struct {
 	stop       string
 	tunWant    bool
 	tunOn      func() bool
+	tunPending func() bool
+	tunDetails func() string
 	feed       *siteEvents
 	started    time.Time
 	since      time.Time // when the current state began
@@ -90,6 +92,9 @@ func (s *connectionStatus) view(now time.Time) statusView {
 	if s.tunWant && !tunOn && v.key == "connected" {
 		v.key, v.tone, v.title = "proxy-only", toneWarn, "PROXY READY - TUN INACTIVE"
 		status = t.Yellow("Proxy route ready; whole-PC coverage is not active")
+		if s.tunPending != nil && s.tunPending() {
+			status += " · automatic retry pending"
+		}
 	}
 	if t.unicode {
 		v.title = map[tone]string{toneOK: "● ", toneWarn: "◌ ", toneFail: "✕ "}[v.tone] + v.title
@@ -101,9 +106,18 @@ func (s *connectionStatus) view(now time.Time) statusView {
 		if s.mode.tunUDP() {
 			apps = "TCP and UDP apps need no setup"
 		}
-		v.lines = append(v.lines, "Use      "+t.Green("Whole PC")+" (TUN on) · "+apps)
+		v.lines = append(v.lines, "Use      "+t.Green("Whole PC")+" (TUN on) · "+apps+" · bypass rules apply")
+		if s.tunDetails != nil {
+			if detail := s.tunDetails(); detail != "" {
+				v.lines = append(v.lines, "TUN      "+detail)
+			}
+		}
 	case v.key == "proxy-only":
-		v.lines = append(v.lines, "Use      TUN inactive; configure apps manually: SOCKS5 "+s.socks)
+		use := "TUN inactive; configure apps manually: SOCKS5 " + s.socks
+		if s.http != "" {
+			use += " or HTTP " + s.http
+		}
+		v.lines = append(v.lines, "Use      "+use)
 	case s.tunWant && v.key != "connected":
 		v.lines = append(v.lines, "Use      Whole PC (TUN) starts automatically once connected")
 	default:

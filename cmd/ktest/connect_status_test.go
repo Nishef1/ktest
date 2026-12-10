@@ -34,10 +34,16 @@ func TestConnectionStatusStates(t *testing.T) {
 		!strings.Contains(strings.Join(v.lines, "\n"), "TUN inactive") {
 		t.Fatalf("proxy-only coverage = %+v", v)
 	}
+	s.tunPending = func() bool { return true }
+	if v := s.view(start.Add(26 * time.Second)); !strings.Contains(v.lines[0], "automatic retry pending") {
+		t.Fatalf("pending retry missing: %+v", v)
+	}
 	s.tunOn = func() bool { return true }
+	s.tunDetails = func() string { return "sing-box / gvisor · both" }
 	s.render(start.Add(30 * time.Second))
 	v := s.view(start.Add(90 * time.Second))
-	if v.key != "connected" || v.tone != toneOK || !strings.Contains(v.lines[0], "1m 00s") || !strings.Contains(v.lines[1], "Whole PC") {
+	if v.key != "connected" || v.tone != toneOK || !strings.Contains(v.lines[0], "1m 00s") || !strings.Contains(v.lines[1], "Whole PC") ||
+		!strings.Contains(strings.Join(v.lines, "\n"), "sing-box / gvisor") {
 		t.Fatalf("connected = %+v", v)
 	}
 	// Plain output: one box per state, and the change is logged.

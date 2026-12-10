@@ -1254,10 +1254,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 				return 0
 			}
 			if tn != nil {
-				coverage = "TUN active · TCP path verified; helper/LAN traffic exempt, most UDP rejected; Windows DNS may leak"
-				if o.mode.tunUDP() {
-					coverage = "TUN active · TCP path verified; UDP (QUIC, calls) through the WARP exit; helper/LAN traffic exempt; Windows DNS may leak"
-				}
+				coverage = "TUN active · system HTTPS route verified; bypass rules apply · " + tn.summary
 				verdict = toneOK
 			} else {
 				if singleFamily {
@@ -1403,7 +1400,13 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 	if liveStatus {
 		now := time.Now()
 		status = &connectionStatus{t: t, mode: o.mode, proxy: proxy, exit: currentExitStatus, socks: l.Addr().String(), http: httpAddr,
-			stop: o.stopHint, tunWant: o.tun, tunOn: func() bool { return tn != nil }, feed: feed, started: sessionStarted, since: sessionStarted, windscribe: monitor}
+			stop: o.stopHint, tunWant: o.tun, tunOn: func() bool { return tn.active() },
+			tunPending: func() bool { return tunPending }, tunDetails: func() string {
+				if tn.active() {
+					return tn.summary
+				}
+				return ""
+			}, feed: feed, started: sessionStarted, since: sessionStarted, windscribe: monitor}
 		if warpNote != "" && currentExitStatus == nil {
 			status.exit = func() string { return warpNote }
 		}

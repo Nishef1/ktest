@@ -26,6 +26,7 @@ type tunnel struct {
 	restore     func()
 	restoreOnce sync.Once
 	logs        *tailBuffer
+	summary     string
 }
 
 // startTunnel brings the tunnel up in front of the proxy on socksPort and
@@ -96,18 +97,19 @@ func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verb
 	// otherwise ask the TUN adapter's resolver once Windows prefers it.
 	restore := pinSystemDNS(dns)
 	tctx, cancel := context.WithCancel(ctx)
-	tn := &tunnel{cancel: cancel, done: make(chan struct{}), restore: restore, logs: logs}
+	opts := systemtun.Options{
+		SocksPort: socksPort, PhysicalNIC: nic, DirectProcessPaths: direct, UDP: udp, DestinationFamily: destinationFamily,
+		BypassProcessPaths: splitBypass(apps), BypassDomains: splitBypass(domains), BypassCIDRs: splitBypass(cidrs),
+		DisableLANBypass: disableLAN, StrictDNS: strictDNS, PlainDNS: plainDNS,
+	}
+	tn := &tunnel{cancel: cancel, done: make(chan struct{}), restore: restore, logs: logs, summary: tunnelSummary(opts)}
 	go func() {
 		defer close(tn.done)
 		defer cancel()
 		// A native sing-box crash can end the TUN before Connect stops.
 		// Restore the original Go resolver as soon as the tunnel exits.
 		defer tn.restoreDNS()
-		err := systemtun.StartSystem(tctx, coreDir, systemtun.Options{
-			SocksPort: socksPort, PhysicalNIC: nic, DirectProcessPaths: direct, UDP: udp, DestinationFamily: destinationFamily,
-			BypassProcessPaths: splitBypass(apps), BypassDomains: splitBypass(domains), BypassCIDRs: splitBypass(cidrs),
-			DisableLANBypass: disableLAN, StrictDNS: strictDNS, PlainDNS: plainDNS,
-		}, logs)
+		err := systemtun.StartSystem(tctx, coreDir, opts, logs)
 		if err != nil && tctx.Err() == nil {
 			logs.Write([]byte(err.Error() + "\n"))
 		}
@@ -164,11 +166,44 @@ func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verb
 		tn.stop(t)
 		return nil
 	}
-	step.Finish(toneOK, fmt.Sprintf("%d of %d sites reachable through the system route", pass, len(results)))
+	step.Finish(toneOK, "System HTTPS route verified")
+	t.Note("%s", tn.summary)
 	for _, r := range results {
 		t.Note("%s: %s", r.url, r.detail)
 	}
 	return tn
+}
+
+func (tn *tunnel) active() bool {
+	if tn == nil {
+		return false
+	}
+	select {
+	case <-tn.done:
+		return false
+	default:
+		return true
+	}
+}
+
+func tunnelSummary(o systemtun.Options) string {
+	family := o.DestinationFamily
+	if family == "" {
+		family = "both"
+	}
+	dns := "DNS captured; Go resolver"
+	if o.PlainDNS {
+		dns = "DNS captured; local default"
+	}
+	route := "standard route"
+	if o.StrictDNS || family != "both" {
+		route = "strict route"
+	}
+	udp := "UDP rejected by default"
+	if o.UDP {
+		udp = "UDP forwarding configured"
+	}
+	return fmt.Sprintf("sing-box / %s · %s · %s · %s · %s", systemtun.SystemStack, family, dns, route, udp)
 }
 
 // Observe readiness rather than imposing five seconds on every startup.
