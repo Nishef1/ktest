@@ -216,7 +216,7 @@ func runCDNScan(ctx context.Context, cancel context.CancelFunc, provider, family
 		if cdnCacheNetwork() != network {
 			cacheFailed = true
 			failure = "network changed during scan; results exported but not saved for connection"
-		} else if saveVerifiedCDNEdges(dir, edges.VerifiedCache{Provider: provider, Network: network, Source: preset.Source, VerifiedAt: time.Now().UTC(), Results: best}) != nil {
+		} else if saveVerifiedCDNEdges(dir, edges.VerifiedCache{Provider: provider, Network: network, Family: family, Source: preset.Source, VerifiedAt: time.Now().UTC(), Results: best}) != nil {
 			cacheFailed = true
 			failure = "scan finished but verified provider edges could not be saved"
 		}
