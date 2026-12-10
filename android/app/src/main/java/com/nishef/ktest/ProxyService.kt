@@ -434,6 +434,13 @@ class ProxyService : Service() {
                 mutableSnapshot.value = ProxyServiceSnapshot(destinationFamily = family, connectionState = "connecting")
                 startForeground(NOTIFICATION_ID, notification(title))
                 startup = worker.launch {
+                    val began = SystemClock.elapsedRealtime()
+                    var lastStage = began
+                    fun recordStage(stage: String) {
+                        val now = SystemClock.elapsedRealtime()
+                        android.util.Log.i("KTestStartup", "mode=$mode stage=$stage elapsedMs=${now - lastStage} totalMs=${now - began}")
+                        lastStage = now
+                    }
                     try {
                         mutex.withLock {
                             if (wanted) {
@@ -489,6 +496,7 @@ class ProxyService : Service() {
                                 }
                             }
                         }
+                        recordStage("core_start")
                         if (wanted && generation == sessionGeneration) {
                             // Warm the upstream before installing a system VPN route.
                             // Do not report Connected until a real HTTPS request
@@ -496,6 +504,7 @@ class ProxyService : Service() {
                             if (mode != "serverless") {
                                 connectionState = "verifying"
                                 verifyPublicExit(generation)
+                                recordStage("exit_verification")
                             }
                             // Serverless uses a local profile. Public-IP checks
                             // are optional and never delay the TUN.
@@ -533,6 +542,7 @@ class ProxyService : Service() {
                                     }
                                 }
                             }
+                            if (vpn) recordStage("tun_activation")
                             if (!wanted || generation != sessionGeneration) error("Connection stopped during VPN startup")
                             val observed = Mobilebridge.proxyStatus()
                             check(JSONObject(observed).optBoolean("running")) { "Core stopped before session activation" }
@@ -555,6 +565,7 @@ class ProxyService : Service() {
                                     notification(title, verifiedExitIP.isNotBlank(), limited = verifiedExitIP.isBlank())
                                 )
                             }
+                            recordStage("session_published")
                         }
                         while (wanted && isActive) {
                             if (!Mobilebridge.proxyRunning()) {
