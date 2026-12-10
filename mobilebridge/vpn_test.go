@@ -465,6 +465,42 @@ func TestVpnTunPlanMatchesFullDualStackPolicy(t *testing.T) {
 	}
 }
 
+func TestStaleCoreFailureDoesNotStopReplacementVPN(t *testing.T) {
+	resetVpnTestState()
+	defer resetVpnTestState()
+	if _, err := StartProxy("balanced"); err != nil {
+		t.Fatal(err)
+	}
+	defer StopProxy()
+	proxyMu.Lock()
+	old := activeProxy
+	proxyMu.Unlock()
+	StopProxy()
+	adapter := &fakePacketAdapter{}
+	SetAndroidVpnPacketAdapter(adapter)
+	if _, err := StartProxy("fast"); err != nil {
+		t.Fatal(err)
+	}
+	if err := AttachVpnTun(5); err != nil {
+		t.Fatal(err)
+	}
+	stopFailedProxySession(old, "late old core failure")
+	var report vpnReport
+	if err := json.Unmarshal([]byte(VpnStatus()), &report); err != nil {
+		t.Fatal(err)
+	}
+	if !report.Active || adapter.stops != 0 || !ProxyRunning() {
+		t.Fatalf("stale failure stopped replacement VPN: %+v adapter=%+v", report, adapter)
+	}
+	proxyMu.Lock()
+	current := activeProxy
+	proxyMu.Unlock()
+	stopFailedProxySession(current, "current core failed")
+	if ProxyRunning() || adapter.stops != 1 {
+		t.Fatalf("current failure did not stop its packet path: %+v", adapter)
+	}
+}
+
 func TestStopProxyStopsActivePacketAdapterFirst(t *testing.T) {
 	resetVpnTestState()
 	defer resetVpnTestState()

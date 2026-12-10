@@ -772,19 +772,11 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 					if mode == "serverless" {
 						// It is our only active method: a dead Xray cannot leave
 						// a misleading "connected" listener or a stale VPN.
-						proxyMu.Lock()
-						stopped := activeProxy == session
-						if stopped {
-							proxyFailure = "Serverless Xray exited; reconnect to retry the selected profile"
-							if child.err != nil {
-								proxyFailure = child.err.Error()
-							}
-							stopLocked()
+						failure := "Serverless Xray exited; reconnect to retry the selected profile"
+						if child.err != nil {
+							failure = child.err.Error()
 						}
-						proxyMu.Unlock()
-						if stopped {
-							StopVpnTun()
-						}
+						stopFailedProxySession(session, failure)
 						return
 					}
 					// Balanced/Fast still race the remaining methods.
@@ -800,32 +792,14 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 				return
 			case <-managed.done:
 			}
-			proxyMu.Lock()
-			stopped := activeProxy == session
-			if stopped {
-				proxyFailure = "Native core stopped; reconnect to start a new session"
-				stopLocked()
-			}
-			proxyMu.Unlock()
-			if stopped {
-				StopVpnTun()
-			}
+			stopFailedProxySession(session, "Native core stopped; reconnect to start a new session")
 		}()
 	}
 	if managed != nil && (mode == "aether" || mode == "psiphon" || mode == "tor") {
 		// The process can outlive its tunnel (network change, dropped QUIC or
 		// WireGuard session). End the session so automatic recovery rebuilds it.
 		go superviseNativeLiveness(ctx, managed, mode, verifyModeUpstream, func() {
-			proxyMu.Lock()
-			stopped := activeProxy == session
-			if stopped {
-				proxyFailure = "Native tunnel stopped answering; reconnecting"
-				stopLocked()
-			}
-			proxyMu.Unlock()
-			if stopped {
-				StopVpnTun()
-			}
+			stopFailedProxySession(session, "Native tunnel stopped answering; reconnecting")
 		})
 	}
 	go func() {
@@ -833,18 +807,11 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 		if ctx.Err() == nil {
 			// A failed Go listener also tears down the platform VPN, rather
 			// than leaving a TUN pointed at a dead local SOCKS endpoint.
-			proxyMu.Lock()
-			stopped := activeProxy == session
-			if stopped {
-				if err := core.Err(); err != nil {
-					proxyFailure = err.Error()
-				}
-				stopLocked()
+			failure := "Go proxy listener stopped unexpectedly"
+			if err := core.Err(); err != nil {
+				failure = err.Error()
 			}
-			proxyMu.Unlock()
-			if stopped {
-				StopVpnTun()
-			}
+			stopFailedProxySession(session, failure)
 		}
 	}()
 	return encodeReport(currentReportLocked()), nil
@@ -884,13 +851,31 @@ func CancelProxyStart() {
 	}
 }
 
-// StopProxy terminates listeners and active proxied streams.
-func StopProxy() string {
-	// Stop packet forwarding BEFORE the SOCKS endpoint disappears.
-	// Android still owns the TUN fd and closes it during service teardown.
-	StopVpnTun()
+// stopFailedProxySession owns teardown for asynchronous core failures. Match
+// the session before touching the TUN, and serialize with attachment/manual
+// stop using the same lock order as AttachVpnTun (vpnMu, then proxyMu).
+func stopFailedProxySession(session *proxySession, failure string) {
+	vpnMu.Lock()
+	defer vpnMu.Unlock()
 	proxyMu.Lock()
 	defer proxyMu.Unlock()
+	if session == nil || activeProxy != session {
+		return
+	}
+	stopVpnTunLocked()
+	proxyFailure = failure
+	stopLocked()
+}
+
+// StopProxy terminates listeners and active proxied streams.
+func StopProxy() string {
+	// Keep attachment and teardown serialized until the old proxy is gone.
+	// Android still owns the TUN fd and closes it during service teardown.
+	vpnMu.Lock()
+	defer vpnMu.Unlock()
+	proxyMu.Lock()
+	defer proxyMu.Unlock()
+	stopVpnTunLocked()
 	proxyGeneration++
 	if pendingProxy != nil {
 		pendingProxy.cancel()

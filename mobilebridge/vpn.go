@@ -151,6 +151,7 @@ func recoverStoppedPacketAdapterLocked() {
 		return
 	}
 	if vpnRecoveryAttempts >= maxVpnRecoveryAttempts {
+		failed.Stop()
 		activePacketAdapter = nil
 		activeAdapterName = ""
 		xrayFallbackReason = "Automatic packet-adapter recovery budget exhausted"
@@ -411,7 +412,11 @@ func AttachVpnTun(fd int) error {
 func StopVpnTun() {
 	vpnMu.Lock()
 	defer vpnMu.Unlock()
+	stopVpnTunLocked()
+}
 
+// stopVpnTunLocked requires vpnMu and never acquires proxyMu itself.
+func stopVpnTunLocked() {
 	// Android may call StopVpnTun from both proxy teardown and VpnService
 	// destruction. Once the fd and active adapter have been cleared, repeated
 	// calls must be cheap and must not stop a newly attached adapter.
