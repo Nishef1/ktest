@@ -8,11 +8,6 @@ import org.json.JSONObject
 import java.io.File
 import java.net.InetAddress
 
-/**
- * HEV is strictly Android's tun2socks platform adapter. It uses the immutable
- * loopback endpoint selected by Go, which may be a native Serverless profile.
- * It does not choose network routes or DNS policy.
- */
 internal class HevPacketAdapter(
     private val context: Context
 ) : AndroidVpnPacketAdapter {
@@ -31,7 +26,6 @@ internal class HevPacketAdapter(
         val plan = JSONObject(Mobilebridge.vpnTunPlan())
         val mtu = plan.getInt("mtu")
         require(mtu in 1280..9000)
-        // Ensure Go-provided addresses cannot inject lines into a YAML file.
         fun numericAddress(value: String): String {
             require(!value.contains('\n') && !value.contains('\r'))
             require(InetAddress.getByName(value).hostAddress?.isNotBlank() == true)
@@ -64,9 +58,6 @@ internal class HevPacketAdapter(
             TProxyService.TProxyStartService(file.absolutePath, fd.toInt())
         }.getOrDefault(false)
         if (!ok) {
-            // The native startup may have initialized some resources before
-            // rejecting the fd/config. started is still false here, so the
-            // ordinary stop() guard would skip native teardown.
             runCatching { TProxyService.TProxyStopService() }
             runCatching { file.delete() }
             sessionConfig = null
@@ -91,6 +82,6 @@ internal class HevPacketAdapter(
         return started && runCatching { TProxyService.TProxyIsRunning() }.getOrDefault(false)
     }
 
-    override fun supportsUDP(): Boolean = true // HEV support; session policy controls forwarding
-    override fun supportsIPv6(): Boolean = true // HEV support; session policy controls forwarding
+    override fun supportsUDP(): Boolean = true
+    override fun supportsIPv6(): Boolean = true
 }
