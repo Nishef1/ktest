@@ -696,10 +696,6 @@ func wsDiversifyTiered(untried, tried []wsCarrier, attempt uint64) []wsCarrier {
 	return result
 }
 
-func wsDiversify(candidates []wsCarrier, attempt uint64) []wsCarrier {
-	return wsDiversifyTiered(candidates, nil, attempt)
-}
-
 func (b *wsBridge) ordered(key string, cs []wsCarrier) []wsCarrier {
 	b.mu.Lock()
 	defer b.mu.Unlock()

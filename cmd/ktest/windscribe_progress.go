@@ -334,49 +334,6 @@ func wsShortMethod(name string, maxWidth int) string {
 	return name
 }
 
-func wsLiveDetail(s wsProgressSnapshot, width int) string {
-	status := wsShortStatus(s)
-	method := s.currentMethod
-	if method == "" {
-		method = s.recentMethod
-	}
-	if width < 60 {
-		return fmt.Sprintf("%d/%d checked | %d live | %s", s.tried, s.total, s.running, status)
-	}
-	if width < 110 {
-		phase := "CHECKING"
-		switch {
-		case s.connected > 0:
-			phase = "VPN OK"
-		case s.active > 0:
-			phase = "OPENVPN?"
-		case s.incomplete:
-			phase = "DISCOVERY"
-		case s.running == 0:
-			phase = "IDLE"
-		}
-		detail := fmt.Sprintf("%d/%d | %d live | %s", s.tried, s.total, s.running, phase)
-		if method != "" {
-			detail += " | " + wsShortMethod(method, 15)
-		}
-		return detail
-	}
-	detail := fmt.Sprintf("%d/%d checked | %d live | %s", s.tried, s.total, s.running, status)
-	if method != "" {
-		maxMethod := 22
-		if width >= 145 {
-			maxMethod = 30
-		}
-		detail += " | " + wsShortMethod(method, maxMethod)
-	}
-	if width >= 145 {
-		if failures := wsFailureStages(s); failures != "" {
-			detail += " | failed " + failures
-		}
-	}
-	return detail
-}
-
 func wsProgressSignature(s wsProgressSnapshot) string {
 	return fmt.Sprintf("%d/%d/%d/%d/%d/%d/%d/%t/%s/%s",
 		s.attempted, s.tried, s.remaining, s.running, s.active,

@@ -26,8 +26,6 @@ func IranDirectDomains(domains string, enabled bool) string {
 
 func LoadIranRules(dir string) error { return splitpreset.LoadIranCache(dir) }
 
-func IranRulesSummary() string { return splitpreset.IranSet().Summary() }
-
 func IranRulesCheckSummary(dir string) string { return splitpreset.CheckSummary(dir) }
 
 // StartIranRulesAuto binds the updater to the native session context. It does

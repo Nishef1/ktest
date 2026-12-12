@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Nishef1/ktest/internal/aether"
 	"github.com/Nishef1/ktest/internal/smartproxy"
 )
 
@@ -331,7 +332,7 @@ func TestExitStatusUpdatesDuringSearchAndDeadCoreIsRemovedImmediately(t *testing
 
 func TestAetherHelpOptionMatchingAndEqualsValues(t *testing.T) {
 	help := "  --help                 Print help\n  --h2, --http2          HTTP/2\n  --startup-secs <n>     Deadline\n  --config <file>       Config\n  --tls-verify           Certificate option\n"
-	known := aetherDocumentedOptions(help)
+	known := aether.DocumentedOptions(help)
 	for _, option := range []string{"--help", "--h2", "--http2", "--startup-secs", "--config", "--tls-verify"} {
 		if !known[option] {
 			t.Errorf("missing documented %s", option)

@@ -246,25 +246,6 @@ func TestWindscribeVerboseRemainsAppendOnly(t *testing.T) {
 	}
 }
 
-func TestWindscribeStatusDisplaysActiveMethodAndFailures(t *testing.T) {
-	s := wsProgressSnapshot{
-		total: 281, tried: 4, running: 16,
-		currentMethod: "ByeDPI TLS record slicing", failStages: map[string]int{"tcp": 1, "tls": 3},
-	}
-	detail := wsLiveDetail(s, 160)
-	for _, expected := range []string{"4/281 checked", "16 live", "ByeDPI TLS record slicing", "tcp=1", "tls=3"} {
-		if !strings.Contains(detail, expected) {
-			t.Fatalf("missing %q from live progress %q", expected, detail)
-		}
-	}
-	if strings.Contains(wsLiveDetail(s, 40), "TLS record slicing") {
-		t.Fatal("very narrow terminals should receive a compact status")
-	}
-	if !strings.Contains(wsLiveDetail(s, 80), "ByeDPI TLS") {
-		t.Fatalf("standard 80-column output hid the current method: %q", wsLiveDetail(s, 80))
-	}
-}
-
 func TestWindscribeLiveBoxContainsAllMethodCounters(t *testing.T) {
 	var out bytes.Buffer
 	v := &wsProgressView{t: &term{w: &out, live: true, unicode: true, columns: 105, rows: 38}}

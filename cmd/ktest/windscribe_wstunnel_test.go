@@ -638,7 +638,7 @@ func TestWindscribeHeavyMethodsLeadButRoundRobinRemainsFair(t *testing.T) {
 		candidates = append(candidates, wsCarrier{name: "WStunnel second " + method, method: method})
 	}
 	for attempt := uint64(0); attempt < 8; attempt++ {
-		ordered := wsDiversify(candidates, attempt)
+		ordered := wsDiversifyTiered(candidates, nil, attempt)
 		if len(ordered) != len(candidates) {
 			t.Fatalf("lost method variants: %d", len(ordered))
 		}
@@ -705,7 +705,7 @@ func TestWindscribeRoundRobinOnePerMethodBeforeRepeats(t *testing.T) {
 		}
 	}
 	for attempt := uint64(0); attempt < 15; attempt++ {
-		ranked := wsDiversify(candidates, attempt)
+		ranked := wsDiversifyTiered(candidates, nil, attempt)
 		if len(ranked) != len(candidates) {
 			t.Fatalf("lost variants: got %d, want %d", len(ranked), len(candidates))
 		}
@@ -1054,7 +1054,7 @@ func TestWindscribeSNIFairnessUnderCandidateBudget(t *testing.T) {
 		}
 	}
 	for attempt := uint64(0); attempt < 4; attempt++ {
-		ordered := wsDiversify(candidates, attempt)
+		ordered := wsDiversifyTiered(candidates, nil, attempt)
 		seen := make(map[string]int)
 		for _, candidate := range ordered[:24] {
 			for _, sni := range []string{"one.test", "two.test", "three.test"} {

@@ -9,40 +9,6 @@ import (
 	"time"
 )
 
-func TestServerlessSOCKSReadyRequiresARealSOCKS5Handshake(t *testing.T) {
-	for _, valid := range []bool{false, true} {
-		listener, err := net.Listen("tcp4", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		finished := make(chan struct{})
-		go func() {
-			defer close(finished)
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			defer conn.Close()
-			var hello [3]byte
-			if _, err := io.ReadFull(conn, hello[:]); err == nil {
-				if valid {
-					_, _ = conn.Write([]byte{5, 0})
-				} else {
-					_, _ = conn.Write([]byte{0, 0})
-				}
-			}
-		}()
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		got := serverlessSOCKSReady(ctx, listener.Addr().String())
-		cancel()
-		_ = listener.Close()
-		<-finished
-		if got != valid {
-			t.Fatalf("valid=%v, SOCKS-ready=%v", valid, got)
-		}
-	}
-}
-
 // This is entirely loopback: validate the SOCKS5 UDP ASSOCIATE reply without
 // sending DNS, QUIC or other network probes.
 func TestServerlessSOCKSUDPReady(t *testing.T) {

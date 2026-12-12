@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Nishef1/ktest/internal/coreprocess"
 )
 
 // TestHelperHoldsPort is the child process of the cleanup tests: it listens on
@@ -82,7 +84,7 @@ func TestReapTrackedEndsACoreAndFreesItsPort(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("core survived reapTracked")
 	}
-	if !waitTrackedGone(context.Background(), 2*time.Second) {
+	if !coreprocess.WaitGone(context.Background(), 2*time.Second) {
 		t.Fatal("core still registered after it exited")
 	}
 	deadline := time.Now().Add(3 * time.Second)

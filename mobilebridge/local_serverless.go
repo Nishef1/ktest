@@ -51,22 +51,6 @@ func (w *serverlessErrorTail) summary(nativeDir, privateDir string) string {
 	return message
 }
 
-// A listening TCP socket is not enough: confirm the Xray mixed inbound
-// actually speaks SOCKS5 before declaring local proxy readiness.
-func serverlessSOCKSReady(ctx context.Context, address string) bool {
-	conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp4", address)
-	if err != nil {
-		return false
-	}
-	defer conn.Close()
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stop()
-	if err := conn.SetDeadline(time.Now().Add(time.Second)); err != nil {
-		return false
-	}
-	return sockswire.Negotiate(conn) == nil && ctx.Err() == nil
-}
-
 // serverlessSOCKSUDPReady checks the local association contract without
 // sending Internet traffic; it does not prove an end-to-end UDP data path.
 func serverlessSOCKSUDPReady(ctx context.Context, address string) bool {

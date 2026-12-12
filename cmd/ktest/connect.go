@@ -132,8 +132,8 @@ type connectOptions struct {
 
 // A local MITM CA powers optional website fronting, not WARP/Aether tunnels.
 // Suggesting its installation in strict exit-only modes grants unnecessary trust.
-func frontCARelevant(o connectOptions) bool {
-	return !o.mode.exitOnly() && o.mode != ModeWindscribe && !o.noFront
+func frontingAllowed(mode ConnectionMode) bool {
+	return !mode.exitOnly() && mode != ModeWindscribe
 }
 
 func defaultConnectOptions(base string) connectOptions {
@@ -1077,7 +1077,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 	var fronter *front.Fronter
 	frontHistory := &hostAggregate{rows: map[string]*hostRow{}}
 	frontNote := ""
-	if !singleFamily && !o.mode.exitOnly() && o.mode != ModeWindscribe {
+	if !singleFamily && frontingAllowed(o.mode) {
 		// A CDN front can act as an egress/HTTP takeover; its public-IP
 		// semantics are not guaranteed. Local-only means no CDN relay.
 		fronter, frontNote = newFronter(o, cfg.Resolve, t, logDNS, frontHistory)

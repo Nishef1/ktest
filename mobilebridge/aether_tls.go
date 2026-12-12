@@ -94,31 +94,6 @@ func shapeProfiles(profiles []aether.Profile, o tlsshape.Options, r *tlsshape.Re
 	return tlsshape.Apply(profiles, o, r)
 }
 
-var autoTLSMu sync.Mutex
-var autoTLSRecent = map[string]time.Time{}
-
-func allowAutoTLSProbe(network, options string, now time.Time) bool {
-	if network == "" {
-		return false
-	}
-	key := network + ":" + options
-	autoTLSMu.Lock()
-	defer autoTLSMu.Unlock()
-	for k, when := range autoTLSRecent {
-		if now.Sub(when) >= 10*time.Minute || when.After(now) {
-			delete(autoTLSRecent, k)
-		}
-	}
-	if _, found := autoTLSRecent[key]; found {
-		return false
-	}
-	if len(autoTLSRecent) >= 128 {
-		return false
-	}
-	autoTLSRecent[key] = now
-	return true
-}
-
 var calibrateMu sync.Mutex
 var manualTLSActive atomic.Bool
 
@@ -163,10 +138,6 @@ func CalibrateAetherTLS(privateDir string) (string, error) {
 		return "", fmt.Errorf("measurement completed but could not save: %w", err)
 	}
 	return summarizeCalibration(r), nil
-}
-
-func AetherTLSResults(privateDir string) string {
-	return aetherTLSResultsForOptions(privateDir, currentAetherTLS())
 }
 
 func AetherTLSResultsForOptions(privateDir, fingerprint, sni, fragment string) (string, error) {

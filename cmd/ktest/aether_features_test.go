@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Nishef1/ktest/internal/aether"
 	"github.com/Nishef1/ktest/internal/smartproxy"
 )
 
@@ -49,17 +50,17 @@ func TestAllAetherFamiliesRemainAvailableWithoutECH(t *testing.T) {
 		}
 		if strings.HasPrefix(method.value, "psiphon") {
 			psiphon, err := loadAetherProfiles(t.TempDir(), "", "", ModePsiphon)
-			if err != nil || len(filterAetherMethod(psiphon, method.value)) == 0 {
+			if err != nil || len(aether.FilterMethod(psiphon, method.value)) == 0 {
 				t.Errorf("dedicated Psiphon mode lost %s without ECH: %v", method.value, err)
 			}
 			continue
 		}
-		if len(filterAetherMethod(profiles, method.value)) == 0 {
+		if len(aether.FilterMethod(profiles, method.value)) == 0 {
 			t.Errorf("Aether lost %s without ECH", method.value)
 		}
 	}
 	for _, method := range []string{"masque-h2", "masque-h3", "wireguard", "gool-h2", "gool-h3", "wiw", "mim-h2", "mim-h3"} {
-		for _, p := range filterAetherMethod(profiles, method) {
+		for _, p := range aether.FilterMethod(profiles, method) {
 			if p.Psiphon() {
 				t.Fatal("forced WARP family selected Psiphon")
 			}
@@ -185,17 +186,14 @@ func TestNestedBootstrapBudgetAndRecoverySearch(t *testing.T) {
 
 func TestStrictAndMixedModesFrontCATrustBoundaries(t *testing.T) {
 	for _, mode := range []ConnectionMode{ModeAether, ModePsiphon, ModeTor, ModeWindscribeAether} {
-		if frontCARelevant(connectOptions{mode: mode}) {
+		if frontingAllowed(mode) {
 			t.Fatalf("%s must not suggest installing a local MITM CA", mode)
 		}
 	}
 	for _, mode := range []ConnectionMode{ModeFast, ModeBalanced} {
-		if !frontCARelevant(connectOptions{mode: mode}) {
+		if !frontingAllowed(mode) {
 			t.Fatalf("%s lost optional mixed routing", mode)
 		}
-	}
-	if frontCARelevant(connectOptions{mode: ModeBalanced, noFront: true}) || frontCARelevant(connectOptions{mode: ModeWindscribe}) {
-		t.Fatal("fronting disabled but CA still recommended")
 	}
 }
 

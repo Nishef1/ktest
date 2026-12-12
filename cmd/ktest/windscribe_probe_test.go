@@ -154,25 +154,3 @@ func TestProbeLocationKeepsExactProviderNode(t *testing.T) {
 		t.Fatal("used expired server mapping")
 	}
 }
-
-func TestVPNDataProofRequiresStableReportedAndMeasuredExit(t *testing.T) {
-	before := wsCLIStatus{state: windscribeConnected, protocol: "TCP:443", ip: "152.233.50.185"}
-	if err := validateWSDataResult(before, before, tracePublicIP("ip=152.233.50.185\nloc=US")); err != nil {
-		t.Fatal(err)
-	}
-	for _, measured := range []string{"", "10.0.0.1", "152.233.50.177"} {
-		if err := validateWSDataResult(before, before, measured); err == nil {
-			t.Fatalf("accepted unverified exit %q", measured)
-		}
-	}
-	for _, after := range []wsCLIStatus{
-		{state: windscribeDisconnected, protocol: before.protocol, ip: before.ip},
-		{state: windscribeConnected, protocol: before.protocol, ip: "152.233.50.186"},
-		{state: windscribeConnected, protocol: "WireGuard:443", ip: before.ip},
-		{state: windscribeConnected, protocol: before.protocol, ip: before.ip, err: errors.New("CLI unavailable")},
-	} {
-		if err := validateWSDataResult(before, after, before.ip); err == nil {
-			t.Fatalf("accepted unstable/unavailable CLI status: %+v", after)
-		}
-	}
-}

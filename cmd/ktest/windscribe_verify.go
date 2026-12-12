@@ -88,20 +88,6 @@ func tracePublicIP(body string) string {
 	return ""
 }
 
-func validateWSDataResult(before, after wsCLIStatus, measured string) error {
-	if before.err != nil || after.err != nil || before.state != windscribeConnected || after.state != windscribeConnected || after.ip != before.ip || after.protocol != before.protocol {
-		return fmt.Errorf("VPN state/IP changed or was unavailable during the HTTPS check; result inconclusive")
-	}
-	ip, expected := net.ParseIP(measured), net.ParseIP(before.ip)
-	if ip == nil || expected == nil || !ip.IsGlobalUnicast() || ip.IsPrivate() {
-		return fmt.Errorf("HTTPS reply or CLI had no valid public IP; VPN data not verified")
-	}
-	if !ip.Equal(expected) {
-		return fmt.Errorf("system HTTPS IP=%s differs from CLI VPN IP=%s; check split-tunnel exclusions/routing for curl", measured, before.ip)
-	}
-	return nil
-}
-
 // One certificate-verified HTTPS request, through a separate system process.
 // Equality with a stable CLI-reported IP is evidence for this request only;
 // split-tunnel exclusions and other applications are not certified.
