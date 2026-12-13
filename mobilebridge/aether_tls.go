@@ -90,6 +90,41 @@ func mobileTLSShape(ctx context.Context, privateDir string, measure bool) (tlssh
 	return o, nil
 }
 
+func nativeSNIRecoveryEligible(method string, options tlsshape.Options) bool {
+	if options.SNI != tlsshape.Auto && !strings.Contains(options.SNI, ",") {
+		return false
+	}
+	switch method {
+	case "", "auto", "masque-h2", "gool-h2", "mim-h2":
+		return true
+	default:
+		return false
+	}
+}
+
+func refreshMobileTLSShape(ctx context.Context, privateDir string, force bool) bool {
+	o := currentAetherTLS()
+	path, key := tlsCalibrationPath(privateDir), tlsNetworkKey()
+	if path == "" || key == "" || ctx.Err() != nil {
+		return false
+	}
+	if !force {
+		if _, ok := tlsshape.Cached(path, key, o); ok {
+			return false
+		}
+	}
+	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	r := tlsshape.Calibrate(cctx, o, tlsCalibrationConfig(privateDir))
+	if ctx.Err() != nil || tlsNetworkKey() != key || currentAetherTLS().Key() != o.Key() {
+		return false
+	}
+	if !r.Reached() && (force || cctx.Err() != nil) {
+		return false
+	}
+	return tlsshape.Save(path, key, r) == nil && r.Reached()
+}
+
 func shapeProfiles(profiles []aether.Profile, o tlsshape.Options, r *tlsshape.Result) []aether.Profile {
 	return tlsshape.Apply(profiles, o, r)
 }

@@ -286,6 +286,12 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		return nil, observedExit{}, err
 	}
 	warm := hasRememberedNativeRoute(attempts, outerHint, outerKnown, exactHint, exactKnown)
+	recoverSNI := nativeSNIRecoveryEligible(o.method, currentAetherTLS())
+	if !warm && recoverSNI && refreshMobileTLSShape(ctx, o.privateDir, false) {
+		if fresh, err := build("", ""); err == nil {
+			attempts = fresh
+		}
+	}
 	if !warm && allowECH {
 		ech, ip := discoverNativeECH(ctx)
 		if ech != "" {
@@ -299,6 +305,7 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	attempts = preferNativeTLSHistory(attempts, o.privateDir, hintKey)
 	attempts = preferMeasuredNative(attempts, o.privateDir, hintKey)
 	var lastErr error
+	refreshedAfterFailure := false
 	o.identityChecks = make(map[string]error)
 	o.profileHelp = &nativeProfileHelp{}
 	for i := 0; i < len(attempts) || (i == 1 && warm && allowECH); i++ {
@@ -312,12 +319,12 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 					if extra, err = nativeProfilesForSelection(extra, o.method, o.carrier != ""); err == nil {
 						seen := make(map[string]bool)
 						for _, p := range attempts {
-							seen[p.ID()] = true
+							seen[tlsshape.HistoryKey(p)] = true
 						}
 						for _, p := range extra {
-							if !seen[p.ID()] {
+							if !seen[tlsshape.HistoryKey(p)] {
 								attempts = append(attempts, p)
-								seen[p.ID()] = true
+								seen[tlsshape.HistoryKey(p)] = true
 							}
 						}
 					}
@@ -359,12 +366,38 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		}
 		core.stop()
 		lastErr = fmt.Errorf("%s: %w", profile.Label, err)
+		if recoverSNI && !refreshedAfterFailure && strings.HasSuffix(profile.Transport(), "-h2") && ctx.Err() == nil {
+			refreshedAfterFailure = true
+			if refreshMobileTLSShape(ctx, o.privateDir, true) {
+				if fresh, err := build("", ""); err == nil {
+					attempts = mergeNativeAttempts(attempts, i+1, fresh)
+				}
+			}
+		}
 	}
 	selection := o.method
 	if selection == "" || selection == "auto" {
 		selection = "Auto"
 	}
 	return nil, observedExit{}, fmt.Errorf("no Aether %s profile passed HTTPS carrier verification: %w", selection, lastErr)
+}
+
+func mergeNativeAttempts(attempts []aether.Profile, tried int, fresh []aether.Profile) []aether.Profile {
+	out := append([]aether.Profile(nil), attempts[:tried]...)
+	seen := make(map[string]bool, len(attempts)+len(fresh))
+	for _, p := range out {
+		seen[tlsshape.HistoryKey(p)] = true
+	}
+	for _, group := range [][]aether.Profile{fresh, attempts[tried:]} {
+		for _, p := range group {
+			key := tlsshape.HistoryKey(p)
+			if !seen[key] {
+				out = append(out, p)
+				seen[key] = true
+			}
+		}
+	}
+	return out
 }
 
 func hasRememberedNativeRoute(attempts []aether.Profile, outerHint nativeHint, outerKnown bool, exactHint nativeHint, exactKnown bool) bool {

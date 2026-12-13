@@ -58,9 +58,9 @@ func TestNativeProfilesConsumeSavedTLSCalibration(t *testing.T) {
 	})
 	result := tlsshape.Result{
 		Options: autoOptions.Key(), Checked: time.Now().UTC(),
-		SNI: "edge.example.com", AltFingerprint: "go", Fragment: "10-20/0-1",
+		SNI: "speed.cloudflare.com", AltFingerprint: "go", Fragment: "10-20/0-1",
 		Trials: []tlsshape.Trial{{
-			Shape:    tlsshape.Shape{SNI: "edge.example.com", Fingerprint: "go", Fragment: "10-20/0-1"},
+			Shape:    tlsshape.Shape{SNI: "speed.cloudflare.com", Fingerprint: "go", Fragment: "10-20/0-1"},
 			Attempts: 1, OK: 1,
 		}},
 	}
@@ -74,7 +74,7 @@ func TestNativeProfilesConsumeSavedTLSCalibration(t *testing.T) {
 	var measuredTwin bool
 	for _, p := range profiles {
 		if strings.Contains(p.Label, "F&F go") &&
-			p.Value("--masque-sni") == "edge.example.com" &&
+			strings.Split(p.Value("--masque-sni"), ",")[0] == "speed.cloudflare.com" &&
 			p.Value("--fragment-size") == "10-20" &&
 			p.Value("--fragment-delay") == "0-1" {
 			measuredTwin = true
@@ -88,7 +88,7 @@ func TestNativeProfilesConsumeSavedTLSCalibration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if explicit.Value("--masque-sni") != "edge.example.com" {
+	if explicit.Value("--masque-sni") != "speed.cloudflare.com" {
 		t.Fatalf("explicit native method ignored saved calibration: %+v", explicit)
 	}
 }
@@ -548,5 +548,34 @@ func TestAetherFastEligibility(t *testing.T) {
 		if aetherFastEligible(method, "auto") {
 			t.Fatalf("TCP carrier enabled for %q", method)
 		}
+	}
+}
+
+func TestNativeSNIRecoveryPreservesManualSingleAndTransport(t *testing.T) {
+	for _, method := range []string{"auto", "masque-h2", "gool-h2", "mim-h2"} {
+		for _, sni := range []string{"auto", "first.example.com,second.example.com"} {
+			opts, _ := tlsshape.ParseOptions("auto", sni, "auto")
+			if !nativeSNIRecoveryEligible(method, opts) {
+				t.Fatal(method, sni)
+			}
+		}
+		opts, _ := tlsshape.ParseOptions("auto", "fixed.example.com", "auto")
+		if nativeSNIRecoveryEligible(method, opts) {
+			t.Fatal("fixed SNI must remain fixed")
+		}
+	}
+	opts, _ := tlsshape.ParseOptions("auto", "auto", "auto")
+	if nativeSNIRecoveryEligible("wireguard", opts) || nativeSNIRecoveryEligible("masque-h3", opts) {
+		t.Fatal("TCP calibration must not delay unrelated methods")
+	}
+}
+
+func TestMergeNativeAttemptsKeepsNewSNIEvenWithSameProfileID(t *testing.T) {
+	a := aether.Profile{Label: "H2", Args: []string{"--masque", "--h2", "--masque-sni", "a.example.com"}}
+	b := aether.Profile{Label: "H2", Args: []string{"--masque", "--h2", "--masque-sni", "b.example.com"}}
+	c := aether.Profile{Label: "WG", Args: []string{"--wg"}}
+	got := mergeNativeAttempts([]aether.Profile{a, c}, 1, []aether.Profile{a, b, c})
+	if len(got) != 3 || got[1].Value("--masque-sni") != "b.example.com" || got[2].Method() != "wireguard" {
+		t.Fatalf("unexpected recovery order: %+v", got)
 	}
 }
