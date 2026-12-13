@@ -83,9 +83,13 @@ func applyTransportOptions(profiles []aether.Profile, o aether.TransportOptions,
 		gool := p.Transport() == "gool-h2" || p.Transport() == "gool-h3"
 		handshake := h3 && p.ChainFlag() == "" && o.HandshakeVia != ""
 		nat64 := gool && o.NAT64 != ""
-		exitLoc := gool && p.ChainFlag() == "" && o.GoolExitLoc != ""
+		country, peerFlag, peer := o.Routes.ForTransport(p.Transport())
+		if gool {
+			country = o.GoolExitLoc
+		}
+		exitLoc := p.ChainFlag() == "" && country != ""
 		opener := h3 && o.Opener != ""
-		if !modern && (handshake || nat64 || opener || exitLoc) {
+		if !modern && (handshake || nat64 || opener || (gool && exitLoc)) {
 			continue
 		}
 		if handshake && (p.Has("-6") || p.Has("--upstream")) {
@@ -98,7 +102,16 @@ func applyTransportOptions(profiles []aether.Profile, o aether.TransportOptions,
 			p.Args = append(removeTLSFlags(p.Args, false, "--nat64"), "--nat64", o.NAT64)
 		}
 		if exitLoc {
-			p.Args = append(removeTLSFlags(p.Args, false, "--exit-loc"), "--exit-loc", o.GoolExitLoc)
+			p.Args = append(removeTLSFlags(p.Args, false, "--exit-loc"), "--exit-loc", country)
+			if o.Routes.ExitSeconds != "" {
+				p.Args = append(removeTLSFlags(p.Args, false, "--exit-loc-secs"), "--exit-loc-secs", o.Routes.ExitSeconds)
+			}
+		}
+		if peer != "" {
+			if !gool && !aether.PeerMatchesFamily(p, peer) {
+				continue
+			}
+			p.Args = append(removeTLSFlags(p.Args, false, peerFlag, "--h2-peer"), peerFlag, peer)
 		}
 		if opener {
 			p.Args = append(removeTLSFlags(p.Args, false, "--opener"), "--opener", o.Opener)

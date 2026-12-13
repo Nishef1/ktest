@@ -1,9 +1,12 @@
 package aether
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
+	"strconv"
 	"strings"
 )
 
@@ -86,6 +89,7 @@ type TransportOptions struct {
 	NAT64        string
 	Opener       string
 	GoolExitLoc  string
+	Routes       RouteOptions
 }
 
 func ParseTransportOptions(handshakeVia, nat64, opener string) (TransportOptions, error) {
@@ -135,7 +139,7 @@ func (o TransportOptions) Key() string {
 	if o == (TransportOptions{}) {
 		return ""
 	}
-	return "|" + o.HandshakeVia + "|" + o.NAT64 + "|" + o.Opener + "|" + o.GoolExitLoc
+	return "|" + o.HandshakeVia + "|" + o.NAT64 + "|" + o.Opener + "|" + o.GoolExitLoc + o.Routes.Key()
 }
 
 func (p Profile) HandshakeUsesPsiphon() bool {
@@ -180,4 +184,130 @@ func NormalizeExitLocation(spec string) (string, error) {
 		}
 	}
 	return prefix + strings.Join(out, ","), nil
+}
+
+type RouteOptions struct {
+	MasqueCountry string `json:"masque_country,omitempty"`
+	WGCountry     string `json:"wg_country,omitempty"`
+	MimCountry    string `json:"mim_country,omitempty"`
+	WiWCountry    string `json:"wiw_country,omitempty"`
+	ExitSeconds   string `json:"exit_seconds,omitempty"`
+	MasquePeer    string `json:"masque_peer,omitempty"`
+	WGPeer        string `json:"wg_peer,omitempty"`
+	GoolPeer      string `json:"gool_peer,omitempty"`
+	MimPeers      string `json:"mim_peers,omitempty"`
+	WiWPeers      string `json:"wiw_peers,omitempty"`
+}
+
+func (r RouteOptions) Key() string {
+	if r == (RouteOptions{}) {
+		return ""
+	}
+	raw, _ := json.Marshal(r)
+	return "|" + string(raw)
+}
+
+func ParseRouteOptions(raw string) (RouteOptions, error) {
+	var r RouteOptions
+	if strings.TrimSpace(raw) == "" {
+		return r, nil
+	}
+	if len(raw) > 4096 || !strings.HasPrefix(strings.TrimSpace(raw), "{") {
+		return r, errors.New("invalid Aether route settings")
+	}
+	var fields map[string]string
+	if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+		return r, err
+	}
+	for key, value := range fields {
+		var dest *string
+		switch key {
+		case "masque_country":
+			dest = &r.MasqueCountry
+		case "wg_country":
+			dest = &r.WGCountry
+		case "mim_country":
+			dest = &r.MimCountry
+		case "wiw_country":
+			dest = &r.WiWCountry
+		case "exit_seconds":
+			dest = &r.ExitSeconds
+		case "masque_peer":
+			dest = &r.MasquePeer
+		case "wg_peer":
+			dest = &r.WGPeer
+		case "gool_peer":
+			dest = &r.GoolPeer
+		case "mim_peers":
+			dest = &r.MimPeers
+		case "wiw_peers":
+			dest = &r.WiWPeers
+		default:
+			return r, fmt.Errorf("unknown Aether route setting %q", key)
+		}
+		value = strings.TrimSpace(value)
+		if strings.EqualFold(value, "auto") {
+			value = ""
+		}
+		var err error
+		switch {
+		case strings.HasSuffix(key, "_country"):
+			value, err = NormalizeExitLocation(value)
+		case key == "exit_seconds":
+			if value != "" {
+				seconds, e := strconv.Atoi(value)
+				if e != nil || seconds < 60 || seconds > 86400 {
+					return r, errors.New("exit recheck must be 60–86400 seconds or auto")
+				}
+				value = strconv.Itoa(seconds)
+			}
+		default:
+			value, err = normalizePeers(value, strings.HasSuffix(key, "_peers"))
+		}
+		if err != nil {
+			return r, fmt.Errorf("%s: %w", key, err)
+		}
+		*dest = value
+	}
+	return r, nil
+}
+
+func normalizePeers(value string, nested bool) (string, error) {
+	if value == "" {
+		return "", nil
+	}
+	parts := strings.Split(value, ",")
+	if len(parts) > 2 || len(parts) > 1 && !nested {
+		return "", errors.New("one peer or two nested peers required")
+	}
+	for i, part := range parts {
+		addr, err := netip.ParseAddrPort(strings.TrimSpace(part))
+		if err != nil || addr.Port() == 0 || !addr.Addr().IsGlobalUnicast() || addr.Addr().IsPrivate() || addr.Addr().Is4In6() || addr.Addr().Zone() != "" {
+			return "", errors.New("peer requires a public IP:port; bracket IPv6")
+		}
+		parts[i] = addr.String()
+	}
+	return strings.Join(parts, ","), nil
+}
+
+func (r RouteOptions) ForTransport(transport string) (country, flag, peer string) {
+	switch transport {
+	case "masque-h2", "masque-h3":
+		return r.MasqueCountry, "--peer", r.MasquePeer
+	case "wireguard":
+		return r.WGCountry, "--peer", r.WGPeer
+	case "gool-h2", "gool-h3":
+		return "", "--gool-peer", r.GoolPeer
+	case "mim-h2", "mim-h3":
+		return r.MimCountry, "--mim-peers", r.MimPeers
+	case "wiw":
+		return r.WiWCountry, "--wiw-peers", r.WiWPeers
+	}
+	return "", "", ""
+}
+
+func PeerMatchesFamily(p Profile, peer string) bool {
+	first, _, _ := strings.Cut(peer, ",")
+	addr, err := netip.ParseAddrPort(first)
+	return err == nil && !(p.Has("-6") && addr.Addr().Is4() || p.Has("-4") && addr.Addr().Is6())
 }

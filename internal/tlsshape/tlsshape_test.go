@@ -505,3 +505,21 @@ func TestGoolExitLocationPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestIndependentAetherRoutes(t *testing.T) {
+	o, _ := ParseOptions("chrome", "auto", "auto")
+	var err error
+	o.Transport.Routes, err = aether.ParseRouteOptions(`{"masque_country":"NL","wg_country":"GB","exit_seconds":"120","masque_peer":"162.159.198.1:443"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles := []aether.Profile{
+		{Label: "MASQUE", Args: []string{"--masque", "--h2"}},
+		{Label: "WG", Args: []string{"--wg"}},
+		{Label: "Gool", Args: []string{"--gool", "--h2"}},
+	}
+	got := ApplyForCore(profiles, o, nil, "v2.5.1")
+	if len(got) != 3 || got[0].Value("--exit-loc") != "NL" || got[0].Value("--peer") != "162.159.198.1:443" || got[0].Value("--exit-loc-secs") != "120" || got[1].Value("--exit-loc") != "GB" || got[2].Has("--exit-loc") {
+		t.Fatalf("unexpected route options: %+v", got)
+	}
+}

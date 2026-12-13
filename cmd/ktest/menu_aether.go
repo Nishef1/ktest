@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -164,6 +165,7 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 		t.ui.menuOption("7", "Gool NAT64", autoIfEmpty(t.options.aetherNAT64))
 		t.ui.menuOption("8", "H3 opener", autoIfEmpty(t.options.aetherOpener))
 		t.ui.menuOption("9", "Gool exit country", autoIfEmpty(t.options.aetherGoolExitLoc))
+		t.ui.menuOption("10", "Country and endpoint policies", "per transport")
 		t.ui.menuOption("0", "Back", backHint)
 		t.ui.Printf("\n")
 		t.ui.Note("Gool: select H2 or H3 to require a country; NAT64 Auto is recommended.")
@@ -202,6 +204,8 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 			t.options.aetherFingerprint, t.options.masqueSNI, t.options.aetherFragment = "auto", "auto", "auto"
 			t.options.aetherHandshakeVia, t.options.aetherNAT64, t.options.aetherOpener = "off", "auto", "auto"
 			t.options.aetherGoolExitLoc = "auto"
+			t.options.aetherRouteOptions = ""
+			t.rememberConnect("aether-route-options", "")
 			t.rememberConnect("aether-handshake-via", "off")
 			for _, name := range []string{"aether-fingerprint", "masque-sni", "aether-fragment", "aether-nat64", "aether-opener", "aether-gool-exit-loc"} {
 				t.rememberConnect(name, "auto")
@@ -216,11 +220,16 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 		case "8":
 			flagName, current = "aether-opener", t.options.aetherOpener
 			prompt = "auto / stun / quic-v2 / off"
+		case "10":
+			if !t.aetherRouteMenu(in) {
+				return false
+			}
+			continue
 		case "9":
 			flagName, current = "aether-gool-exit-loc", t.options.aetherGoolExitLoc
 			prompt = "auto / NL,GB,FI,US / other country codes / !IR (Gool only)"
 		default:
-			message = "Select 1-9, or 0"
+			message = "Select 1-10, or 0"
 			continue
 		}
 		t.ui.Printf("  %s (Enter = %s; 0 = back) > ", prompt, autoIfEmpty(current))
@@ -267,5 +276,55 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 		if t.rememberConnect(flagName, saved) {
 			t.notice, t.noticeTone = "Saved: "+flagName+" "+saved+" · applies on next connect", toneInfo
 		}
+	}
+}
+
+func (t *terminal) aetherRouteMenu(in *input) bool {
+	keys := []string{"masque_country", "wg_country", "mim_country", "wiw_country", "exit_seconds", "masque_peer", "wg_peer", "gool_peer", "mim_peers", "wiw_peers"}
+	for {
+		t.ui.menuViewHeight(34)
+		t.ui.Heading("Aether country and endpoint policies", "Auto leaves selection to the official core.")
+		values := map[string]string{}
+		if t.options.aetherRouteOptions != "" {
+			if err := json.Unmarshal([]byte(t.options.aetherRouteOptions), &values); err != nil {
+				t.ui.Note("%v", err)
+				return true
+			}
+		}
+		for i, key := range keys {
+			t.ui.menuOption(strconv.Itoa(i+1), strings.ReplaceAll(key, "_", " "), autoIfEmpty(values[key]))
+		}
+		t.ui.menuOption("0", "Back", backHint)
+		t.ui.Printf("  Select > ")
+		choice, ok := in.read()
+		if !ok {
+			return false
+		}
+		if choice == "" || isBackChoice(choice) {
+			return true
+		}
+		i, err := strconv.Atoi(choice)
+		if err != nil || i < 1 || i > len(keys) {
+			continue
+		}
+		key := keys[i-1]
+		t.ui.Printf("  %s (auto clears; countries NL,GB or !IR; peer IP:port) > ", key)
+		value, ok := in.read()
+		if !ok {
+			return false
+		}
+		if value == "" || isBackChoice(value) {
+			continue
+		}
+		values[key] = value
+		raw, _ := json.Marshal(values)
+		normalized, err := aether.ParseRouteOptions(string(raw))
+		if err != nil {
+			t.notice, t.noticeTone = err.Error(), toneWarn
+			return true
+		}
+		raw, _ = json.Marshal(normalized)
+		t.options.aetherRouteOptions = string(raw)
+		t.rememberConnect("aether-route-options", string(raw))
 	}
 }

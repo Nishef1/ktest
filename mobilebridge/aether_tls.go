@@ -56,12 +56,25 @@ func SetAetherTLSAdvanced(fingerprint, masqueSNI, fragment, handshakeVia, nat64,
 	return SetAetherTLSLocation(fingerprint, masqueSNI, fragment, handshakeVia, nat64, opener, "")
 }
 
+func ValidateAetherRouteOptions(raw string) error {
+	_, err := aether.ParseRouteOptions(raw)
+	return err
+}
+
 func SetAetherTLSLocation(fingerprint, masqueSNI, fragment, handshakeVia, nat64, opener, goolExitLoc string) error {
+	return SetAetherTLSRouteOptions(fingerprint, masqueSNI, fragment, handshakeVia, nat64, opener, goolExitLoc, "")
+}
+
+func SetAetherTLSRouteOptions(fingerprint, masqueSNI, fragment, handshakeVia, nat64, opener, goolExitLoc, routes string) error {
 	o, err := tlsshape.ParseOptions(fingerprint, masqueSNI, fragment)
 	if err != nil {
 		return err
 	}
 	o.Transport, err = aether.ParseTransportOptionsWithExit(handshakeVia, nat64, opener, goolExitLoc)
+	if err != nil {
+		return err
+	}
+	o.Transport.Routes, err = aether.ParseRouteOptions(routes)
 	if err != nil {
 		return err
 	}

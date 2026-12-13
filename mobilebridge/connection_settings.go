@@ -69,6 +69,10 @@ func ConfigureConnectionSplitAdvanced(family, dns, fingerprint, sni, fragment, r
 }
 
 func ConfigureConnectionSplitLocation(family, dns, fingerprint, sni, fragment, region string, viaAether bool, socks, http int, domains, cidrs string, lan bool, handshakeVia, nat64, opener, goolExitLoc string) error {
+	return ConfigureConnectionRouteOptions(family, dns, fingerprint, sni, fragment, region, viaAether, socks, http, domains, cidrs, lan, handshakeVia, nat64, opener, goolExitLoc, "")
+}
+
+func ConfigureConnectionRouteOptions(family, dns, fingerprint, sni, fragment, region string, viaAether bool, socks, http int, domains, cidrs string, lan bool, handshakeVia, nat64, opener, goolExitLoc, routeOptions string) error {
 	if _, err := smartproxy.NewSplitPolicy(domains, cidrs, lan); err != nil {
 		return err
 	}
@@ -88,6 +92,10 @@ func ConfigureConnectionSplitLocation(family, dns, fingerprint, sni, fragment, r
 		return fmt.Errorf("invalid TLS settings: %w", err)
 	}
 	tlsOptions.Transport, err = aether.ParseTransportOptionsWithExit(handshakeVia, nat64, opener, goolExitLoc)
+	if err != nil {
+		return err
+	}
+	tlsOptions.Transport.Routes, err = aether.ParseRouteOptions(routeOptions)
 	if err != nil {
 		return err
 	}

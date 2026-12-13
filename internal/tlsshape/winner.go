@@ -114,6 +114,9 @@ func measuredProfile(p aether.Profile, t Trial) (aether.Profile, bool) {
 // ActiveSummary describes configured runtime options, not an old test result.
 func ActiveSummary(p aether.Profile) string {
 	if !overMasque(p) {
+		if country := p.Value("--exit-loc"); country != "" {
+			return "requested exit country " + country
+		}
 		return ""
 	}
 	fp := fingerprintOfArgs(p.Value("--tls-ciphers"))
@@ -148,6 +151,10 @@ func ActiveSummary(p aether.Profile) string {
 		{"--handshake-via", "handshake via"},
 		{"--nat64", "NAT64"},
 		{"--exit-loc", "requested exit country"},
+		{"--exit-loc-secs", "country recheck seconds"},
+		{"--peer", "peer"},
+		{"--gool-peer", "inner peer"},
+		{"--mim-peers", "MiM peers"},
 		{"--opener", "H3 opener"},
 	} {
 		if value := p.Value(option.flag); value != "" {

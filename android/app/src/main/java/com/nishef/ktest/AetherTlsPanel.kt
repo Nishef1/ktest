@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mobilebridge.Mobilebridge
+import org.json.JSONObject
 
 internal val aetherFingerprints = listOf("auto", "chrome", "firefox", "semi-python", "go")
 
@@ -37,8 +38,10 @@ internal class AetherTlsState(preferences: SharedPreferences) {
     var savedNat64 by mutableStateOf(nat64)
     var savedOpener by mutableStateOf(opener)
     var savedGoolExitLoc by mutableStateOf(goolExitLoc)
+    var routes by mutableStateOf(initial.aetherRoutes)
+    var savedRoutes by mutableStateOf(routes)
     val dirty: Boolean get() = fingerprint != savedFingerprint || sni != savedSni || fragment != savedFragment ||
-        handshakeVia != savedHandshakeVia || nat64 != savedNat64 || opener != savedOpener || goolExitLoc != savedGoolExitLoc
+        handshakeVia != savedHandshakeVia || nat64 != savedNat64 || opener != savedOpener || goolExitLoc != savedGoolExitLoc || routes != savedRoutes
     var busy by mutableStateOf(false)
     var message by mutableStateOf("")
     var error by mutableStateOf("")
@@ -81,10 +84,12 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             val opening = opener.trim().ifBlank { "auto" }
             val country = goolExitLoc.trim().ifBlank { "auto" }
             Mobilebridge.validateAetherTransportLocation(helper, nat, opening, country)
+            Mobilebridge.validateAetherRouteOptions(state.routes)
             preferences.edit().putString("aether_fingerprint", fp).putString("masque_sni", name)
                 .putString("aether_fragment", frag)
                 .putString("aether_handshake_via", helper).putString("aether_nat64", nat)
-                .putString("aether_h3_opener", opening).putString("aether_gool_exit_loc", country).apply()
+                .putString("aether_h3_opener", opening).putString("aether_gool_exit_loc", country).putString("aether_route_options", state.routes).apply()
+            state.savedRoutes = state.routes
             state.savedGoolExitLoc = country
             goolExitLoc = country
             state.savedHandshakeVia = helper
@@ -179,6 +184,24 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         }
         Note("Enter auto or up to 12 comma-separated server names. The current core uses measured preferences and retries other configured names when eligible. A fixed single name is never replaced. MASQUE SNI applies to H2/H3, Gool and MiM, including compatible WARP chains. A manual SNI excludes MASQUE ECH variants because ECH controls the outer name. WireGuard and standalone Psiphon/Tor have no MASQUE SNI.")
         Note("Manual TLS fragmentation (including off) takes priority over optional Fast/exit-node H2 shaping. It applies to TCP MASQUE H2 and Xray TLS routes (Balanced/Fast, Serverless A/B), not QUIC/H3. Serverless OOB and ByeDPI keep their independent strategies. The actual website TLS name is never rewritten.")
+        var routeExpanded by remember { mutableStateOf(false) }
+        SecondaryButton(if (routeExpanded) "Hide per-transport policies" else "Per-transport country and endpoint",
+            { routeExpanded = !routeExpanded }, Modifier.fillMaxWidth())
+        if (routeExpanded) {
+            Note("Auto uses upstream defaults. Manual peers skip discovery; use a public IP and port. Country policy applies only to the named standalone transport.")
+            val fields = listOf("masque_country" to "MASQUE country", "wg_country" to "WireGuard country",
+                "mim_country" to "MiM country", "wiw_country" to "WARP-in-WARP country",
+                "exit_seconds" to "Country recheck seconds (60–86400)", "masque_peer" to "MASQUE peer",
+                "wg_peer" to "WireGuard peer", "gool_peer" to "Gool inner peer", "mim_peers" to "MiM peers", "wiw_peers" to "WARP-in-WARP peers")
+            val values = remember(state.routes) { runCatching { JSONObject(state.routes) }.getOrElse { JSONObject() } }
+            fields.forEach { (key, label) ->
+                OutlinedTextField(value = values.optString(key), onValueChange = { value ->
+                    state.routes = JSONObject(values.toString()).put(key, value).toString()
+                    message = ""; error = ""
+                }, modifier = Modifier.fillMaxWidth(), label = { Text(label) }, placeholder = { Text("Auto") },
+                    singleLine = true, enabled = canMeasure && !busy)
+            }
+        }
         var savedExpanded by remember { mutableStateOf(false) }
         SecondaryButton(if (savedExpanded) "Hide saved values" else "Show saved values",
             { savedExpanded = !savedExpanded }, Modifier.fillMaxWidth())
@@ -202,8 +225,8 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 scope.launch {
                     try {
                         message = withContext(Dispatchers.IO) {
-                            Mobilebridge.setAetherTLSLocation(state.savedFingerprint, state.savedSni, state.savedFragment,
-                                state.savedHandshakeVia, state.savedNat64, state.savedOpener, state.savedGoolExitLoc)
+                            Mobilebridge.setAetherTLSRouteOptions(state.savedFingerprint, state.savedSni, state.savedFragment,
+                                state.savedHandshakeVia, state.savedNat64, state.savedOpener, state.savedGoolExitLoc, state.savedRoutes)
                             ProxyService.prepareUnderlyingNetwork(context)
                             Mobilebridge.calibrateAetherTLS(privateDir)
                         }
@@ -225,8 +248,8 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 scope.launch {
                     try {
                         message = withContext(Dispatchers.IO) {
-                            Mobilebridge.setAetherTLSLocation(state.savedFingerprint, state.savedSni, state.savedFragment,
-                                state.savedHandshakeVia, state.savedNat64, state.savedOpener, state.savedGoolExitLoc)
+                            Mobilebridge.setAetherTLSRouteOptions(state.savedFingerprint, state.savedSni, state.savedFragment,
+                                state.savedHandshakeVia, state.savedNat64, state.savedOpener, state.savedGoolExitLoc, state.savedRoutes)
                             ProxyService.prepareUnderlyingNetwork(context)
                             Mobilebridge.compareAetherNative(context.applicationInfo.nativeLibraryDir, privateDir)
                         }

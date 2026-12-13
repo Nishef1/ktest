@@ -129,6 +129,7 @@ type connectOptions struct {
 	aetherNAT64         string
 	aetherOpener        string
 	aetherGoolExitLoc   string
+	aetherRouteOptions  string
 	// carrierSource holds the anti-DPI routes that carry a Psiphon or Tor
 	// core; the exit-only proxy of those modes has none of its own.
 	carrierSource *smartproxy.Proxy
@@ -184,6 +185,7 @@ func connectFlagSet(o *connectOptions) *flag.FlagSet {
 	fs.StringVar(&o.aetherNAT64, "aether-nat64", o.aetherNAT64, "Gool NAT64: auto, off, NL, GB, FI, US or a comma-separated country list")
 	fs.StringVar(&o.aetherOpener, "aether-opener", o.aetherOpener, "H3 opener: auto, stun, quic-v2 or off")
 	fs.StringVar(&o.aetherGoolExitLoc, "aether-gool-exit-loc", o.aetherGoolExitLoc, "Gool exit country: auto, NL,GB or !IR (Aether 2.5+)")
+	fs.StringVar(&o.aetherRouteOptions, "aether-route-options", o.aetherRouteOptions, "Aether country and endpoint policy JSON (use Aether settings menu)")
 	fs.BoolVar(&o.noHTTP, "no-http", o.noHTTP, "disable the local HTTP proxy for Windscribe")
 	fs.StringVar(&o.httpListen, "http-listen", o.httpListen, "loopback HTTP proxy for Windscribe Proxy Settings")
 	fs.StringVar(&o.exitSocks, "exit-socks", o.exitSocks, "optional loopback SOCKS5 exit (Tor, Psiphon or authorized Worker), TCP only")

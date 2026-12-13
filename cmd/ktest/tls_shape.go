@@ -35,6 +35,9 @@ func aetherTLSOptions(o connectOptions) (tlsshape.Options, error) {
 		return opts, err
 	}
 	opts.Transport, err = aether.ParseTransportOptionsWithExit(o.aetherHandshakeVia, o.aetherNAT64, o.aetherOpener, o.aetherGoolExitLoc)
+	if err == nil {
+		opts.Transport.Routes, err = aether.ParseRouteOptions(o.aetherRouteOptions)
+	}
 	return opts, err
 }
 
