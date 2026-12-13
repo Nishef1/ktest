@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -127,6 +128,12 @@ private fun KTestApp(appState: KTestActivityState) {
     val prefs = remember { context.getSharedPreferences("ktest_android", Context.MODE_PRIVATE) }
     val scope = appState.viewModelScope
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var settingsCategory by rememberSaveable { mutableIntStateOf(-1) }
+    fun selectTab(next: Int) {
+        if (next == 2 && tab == 2) settingsCategory = -1
+        tab = next
+    }
+    BackHandler(enabled = tab != 0) { tab = 0 }
     val scrolls = listOf(rememberScrollState(), rememberScrollState(), rememberScrollState())
     val pageState = rememberSaveableStateHolder()
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -426,7 +433,7 @@ private fun KTestApp(appState: KTestActivityState) {
                     windowInsets = WindowInsets(0, 0, 0, 0)
                 ) {
                     for ((index, item) in navigationItems.withIndex()) {
-                        NavigationRailItem(selected = tab == index, onClick = { tab = index },
+                        NavigationRailItem(selected = tab == index, onClick = { selectTab(index) },
                             icon = { Icon(item.second, null) }, label = { Text(item.first) },
                             colors = NavigationRailItemDefaults.colors(
                                 selectedIconColor = K.mint, selectedTextColor = K.mint,
@@ -445,8 +452,10 @@ private fun KTestApp(appState: KTestActivityState) {
                 pageState.SaveableStateProvider(page) {
                 BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 val gutter = if (maxWidth < 360.dp) 12.dp else 20.dp
+                val detailScroll = key(settingsCategory) { rememberScrollState() }
+                val pageScroll = if (page == 2 && settingsCategory != -1) detailScroll else scrolls[page]
                 Column(
-                    Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(scrolls[page])
+                    Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(pageScroll)
                         .padding(horizontal = gutter).padding(top = 8.dp, bottom = 24.dp)
                 ) {
                     when (page) {
@@ -617,7 +626,8 @@ private fun KTestApp(appState: KTestActivityState) {
                             vpn = vpnCapability, vpnServiceState = vpnState, ipv6RouteInstalled = vpnSnapshot.ipv6RouteInstalled,
                             vpnError = vpnSnapshot.lastError,
                             openUrl = openUrl,
-                            onNavigate = { scope.launch { scrolls[2].scrollTo(0) } }
+                            category = settingsCategory,
+                            onCategoryChange = { settingsCategory = it }
                         )
                     }
                 }
@@ -628,7 +638,7 @@ private fun KTestApp(appState: KTestActivityState) {
             // scrollable controls. It can grow with accessibility font scaling.
             if (!wideNavigation && !keyboardVisible) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    BottomNav(tab, { tab = it }, Modifier.widthIn(max = 720.dp))
+                    BottomNav(tab, { selectTab(it) }, Modifier.widthIn(max = 720.dp))
                 }
             }
             }

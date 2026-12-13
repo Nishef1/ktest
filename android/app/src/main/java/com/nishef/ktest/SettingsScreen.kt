@@ -3,7 +3,6 @@ package com.nishef.ktest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -11,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -87,7 +88,7 @@ internal fun SettingsScreen(
     onRefreshCore: () -> Unit,
     vpn: JSONObject, vpnServiceState: String, ipv6RouteInstalled: Boolean, vpnError: String?,
     openUrl: (String) -> Unit,
-    onNavigate: () -> Unit
+    category: Int, onCategoryChange: (Int) -> Unit
 ) {
     val context = LocalContext.current.applicationContext
     val privateDir = remember(context) { context.filesDir.canonicalPath }
@@ -134,7 +135,6 @@ internal fun SettingsScreen(
         }
     }
 
-    var category by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(-1) }
     var search by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var fromSearch by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val categoryState = rememberSaveableStateHolder()
@@ -184,14 +184,12 @@ internal fun SettingsScreen(
         )
         fun navigate(next: Int, searchResult: Boolean = false) {
             fromSearch = searchResult
-            category = next
-            onNavigate()
+            onCategoryChange(next)
         }
         fun back() {
             if (category == -1) search = ""
             else navigate(-1)
         }
-        BackHandler(enabled = category != -1 || search.isNotBlank()) { back() }
         if (category == -1 || category == 1) {
             if (category == 1) {
                 SettingsBack(if (fromSearch) "Search results" else "Settings") { back() }
@@ -746,8 +744,37 @@ internal fun AppMark(size: androidx.compose.ui.unit.Dp = 36.dp) {
 private fun ManualDnsPanel(saved: String, editable: Boolean, canStart: () -> Boolean, onSave: (String) -> Unit) {
     var draft by androidx.compose.runtime.saveable.rememberSaveable(saved) { mutableStateOf(saved) }
     var error by remember(saved) { mutableStateOf<String?>(null) }
+    var open by remember { mutableStateOf(false) }
+    val presets = listOf(
+        "" to "Automatic",
+        "1.1.1.1:53" to "Cloudflare · standard",
+        "1.1.1.2:53" to "Cloudflare · malware protection",
+        "8.8.8.8:53" to "Google Public DNS",
+        "9.9.9.9:53" to "Quad9 · security",
+        "94.140.14.14:53" to "AdGuard · ads & trackers",
+        "94.140.15.15:53" to "AdGuard · alternate",
+        "[2606:4700:4700::1111]:53" to "Cloudflare IPv6",
+        "[2001:4860:4860::8888]:53" to "Google IPv6"
+    )
+    val adBlock = saved in setOf("94.140.14.14:53", "94.140.15.15:53")
     Panel {
         SectionLabel("DNS resolver")
+        Box {
+            SecondaryButton(presets.firstOrNull { it.first == draft }?.second ?: "Custom DNS",
+                { open = true }, Modifier.fillMaxWidth(), enabled = editable)
+            DropdownMenu(open, { open = false }) {
+                presets.forEach { (address, title) ->
+                    DropdownMenuItem(text = { Text(title) }, onClick = {
+                        draft = address
+                        error = null
+                        open = false
+                    })
+                }
+            }
+        }
+        KeyValue("Ad & tracker blocking", if (adBlock) "Enabled · AdGuard DNS" else "Off")
+        Note("Select AdGuard and save to block known advertising and tracking domains. DNS filtering cannot remove all ads, including ads served from the same domain as content.")
+        if (adBlock) Note("No unfiltered DNS fallback for this preset. Serverless requires its own DNS.", Tone.Warn)
         KeyValue("Saved DNS", saved.ifBlank { "Automatic" }, mono = true)
         KField(draft, { draft = it; error = null }, "DNS IP or IP:port (empty = Auto)",
             enabled = editable, mono = true)
@@ -774,7 +801,7 @@ private fun ManualDnsPanel(saved: String, editable: Boolean, canStart: () -> Boo
             }, Modifier.weight(1f), enabled = editable && (saved.isNotBlank() || draft.isNotBlank()))
         }
         error?.let { Note(it, Tone.Warn) }
-        Note("Saved for the next connection. Built-in encrypted fallback remains available outside Serverless; Serverless retains its FakeDNS and pinned host rules.")
+        Note("Saved for the next connection. Standard custom DNS can use encrypted fallback. AdGuard filtering does not fall back to unfiltered DNS. Serverless requires Auto.")
     }
 }
 

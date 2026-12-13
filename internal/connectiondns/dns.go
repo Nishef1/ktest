@@ -29,6 +29,11 @@ func MobileResolversWithCustom(mode, exitSOCKS, customDNS string) (smartproxy.Re
 	return MobileResolversPolicy(mode, exitSOCKS, customDNS, false)
 }
 
+func filteringDNS(raw string) bool {
+	server, err := NormalizeServer(raw)
+	return err == nil && (server == "94.140.14.14:53" || server == "94.140.15.15:53")
+}
+
 func MobileResolversPolicy(mode, exitSOCKS, customDNS string, encryptedOnly bool) (smartproxy.Resolver, smartproxy.Resolver, error) {
 	strict := mode == "aether" || mode == "psiphon" || mode == "tor"
 	serverless := mode == "serverless"
@@ -84,8 +89,14 @@ func MobileResolversPolicy(mode, exitSOCKS, customDNS string, encryptedOnly bool
 		System: system,
 		DoH:    smartproxy.NewDoH(endpoints, dial, nil),
 	}
+	if filteringDNS(customDNS) {
+		options.DoH = nil
+		options.DisableGoogleFallback = true
+	}
 	a := smartproxy.NewTrusted(options)
-	options.DoH = smartproxy.NewDoHType(endpoints, dial, nil, "AAAA")
+	if !filteringDNS(customDNS) {
+		options.DoH = smartproxy.NewDoHType(endpoints, dial, nil, "AAAA")
+	}
 	options.IPv6 = true
 	aaaa := smartproxy.NewTrusted(options)
 	return a, aaaa, nil
@@ -154,8 +165,8 @@ func MobilePacketDNSWithCustom(mode, exitSOCKS, customDNS string) (func(context.
 		customCtx, cancel := context.WithTimeout(ctx, 2600*time.Millisecond)
 		response, customErr := customExchange(customCtx, query)
 		cancel()
-		if customErr == nil {
-			return response, nil
+		if customErr == nil || filteringDNS(customDNS) {
+			return response, customErr
 		}
 		return exchange(ctx, query)
 	}, closeIdle, nil
