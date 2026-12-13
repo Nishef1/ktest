@@ -117,28 +117,60 @@ func restoreMeasuredSNICandidate(profiles []aether.Profile, dir, key, sni string
 	return profiles
 }
 
-func preferMeasuredNative(profiles []aether.Profile, dir, key string) []aether.Profile {
+func nativeMeasuredKey(key, method string) string {
 	if key == "" {
-		return profiles
+		return ""
 	}
-	hint, ok := freshNativeHint(dir, key+"|measured-v1")
-	if !ok {
-		return profiles
+	if method == "masque-h2" {
+		return key + "|measured-v1"
 	}
-	// A subsequent successful Connect already revalidated or fell back from
-	// the measured route. Do not replay an older benchmark ahead of it.
-	if live, ok := freshNativeHint(dir, key); ok && live.Checked.After(hint.Checked) {
-		return profiles
+	if method == "" {
+		method = "auto"
 	}
-	for i, p := range profiles {
-		if tlsshape.HistoryKey(measuredNativeProfile(p)) == hint.ID {
-			out := append([]aether.Profile(nil), profiles...)
-			copy(out[1:i+1], out[:i])
-			out[0] = p
-			return out
+	return key + "|measured-v1|" + method
+}
+
+func measuredNativeIndex(profiles []aether.Profile, dir, key, method string) int {
+	if key == "" {
+		return -1
+	}
+	if method == "" {
+		method = "auto"
+	}
+	keys := []string{nativeMeasuredKey(key, method)}
+	if method == "auto" {
+		keys = append(keys, nativeMeasuredKey(key, "masque-h2"))
+	} else {
+		keys = append(keys, nativeMeasuredKey(key, "auto"))
+	}
+	live, liveKnown := freshNativeHint(dir, key)
+	for _, measuredKey := range keys {
+		hint, ok := freshNativeHint(dir, measuredKey)
+		if !ok || (liveKnown && live.Checked.After(hint.Checked)) {
+			continue
+		}
+		for i, p := range profiles {
+			if tlsshape.HistoryKey(measuredNativeProfile(p)) == hint.ID {
+				return i
+			}
 		}
 	}
-	return profiles
+	return -1
+}
+
+func preferMeasuredNative(profiles []aether.Profile, dir, key string) []aether.Profile {
+	return preferMeasuredNativeForMethod(profiles, dir, key, "masque-h2")
+}
+
+func preferMeasuredNativeForMethod(profiles []aether.Profile, dir, key, method string) []aether.Profile {
+	i := measuredNativeIndex(profiles, dir, key, method)
+	if i <= 0 {
+		return profiles
+	}
+	out := append([]aether.Profile(nil), profiles...)
+	copy(out[1:i+1], out[:i])
+	out[0] = profiles[i]
+	return out
 }
 
 func preferRememberedChain(attempts []ladderAttempt, dir, outerKey, chainKey string) []ladderAttempt {

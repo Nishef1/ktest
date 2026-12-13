@@ -114,10 +114,17 @@ func measuredProfile(p aether.Profile, t Trial) (aether.Profile, bool) {
 // ActiveSummary describes configured runtime options, not an old test result.
 func ActiveSummary(p aether.Profile) string {
 	if !overMasque(p) {
-		if country := p.Value("--exit-loc"); country != "" {
-			return "requested exit country " + country
+		var parts []string
+		if mask := p.ExitNode(); mask != "" {
+			parts = append(parts, "anti-DPI "+mask)
 		}
-		return ""
+		if noise := p.Value("--noize"); noise != "" {
+			parts = append(parts, "core noise "+noise)
+		}
+		if country := p.Value("--exit-loc"); country != "" {
+			parts = append(parts, "requested exit country "+country)
+		}
+		return strings.Join(parts, " · ")
 	}
 	fp := fingerprintOfArgs(p.Value("--tls-ciphers"))
 	name := p.Value("--masque-sni")
@@ -146,7 +153,12 @@ func ActiveSummary(p aether.Profile) string {
 	if strings.Contains(name, ",") {
 		label = "SNI candidates "
 	}
-	summary := fp + " · " + label + name + " · fragment " + fragment
+	summary := fp + " · " + label + name
+	if p.ExitNode() != "" || p.LocalCarrier() {
+		summary += " · anti-DPI " + fragment
+	} else if strings.HasSuffix(p.Transport(), "-h2") {
+		summary += " · fragment " + fragment
+	}
 	for _, option := range []struct{ flag, label string }{
 		{"--handshake-via", "handshake via"},
 		{"--nat64", "NAT64"},

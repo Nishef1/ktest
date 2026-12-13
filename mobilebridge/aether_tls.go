@@ -332,12 +332,16 @@ func AetherTLSResultsForRouteOptions(privateDir, fingerprint, sni, fragment, han
 func aetherTLSResultsForOptions(privateDir string, o tlsshape.Options) string {
 	var lines []string
 	key := nativeTLSHistoryKeyForSettings(nativeOptions{privateDir: privateDir}, o)
-	if hint, ok := freshNativeHint(privateDir, key+"|measured-v1"); key != "" && ok {
+	for _, method := range []string{"auto", "masque-h2", "masque-h3", "wireguard"} {
+		hint, ok := freshNativeHint(privateDir, nativeMeasuredKey(key, method))
+		if key == "" || !ok {
+			continue
+		}
 		summary := hint.Summary
 		if summary == "" {
-			summary = "Previously verified H2 candidate"
+			summary = "Previously verified candidate"
 		}
-		lines = append(lines, "Saved real-tunnel measurement: "+summary)
+		lines = append(lines, "Saved "+method+" measurement: "+summary)
 		lines = append(lines, "Measured "+hint.Checked.Format("2006-01-02 15:04")+". Reuse requires a compatible current profile and a successful connection check.")
 		if live, ok := freshNativeHint(privateDir, key); ok && live.Checked.After(hint.Checked) {
 			lines = append(lines, "A newer live connection result takes priority.")

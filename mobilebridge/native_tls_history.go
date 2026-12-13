@@ -74,7 +74,7 @@ func saveNativeTLSHistory(dir, key string, profile aether.Profile) error {
 	path := nativeTLSHistoryPath(dir)
 	hints := readNativeTLSHistory(dir)
 	hint := nativeHint{Key: key, ID: tlsshape.HistoryKey(profile), Checked: time.Now()}
-	if strings.HasSuffix(key, "|measured-v1") {
+	if strings.Contains(key, "|measured-v1") {
 		hint.Summary = comparisonLabel(profile)
 	}
 	hints[key] = hint

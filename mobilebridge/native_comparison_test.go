@@ -78,3 +78,27 @@ func TestDeepSNIComparisonRestoresOnlyCompatibleWinner(t *testing.T) {
 		t.Fatal("winner outside allowed SNI pool was restored")
 	}
 }
+
+func TestTransportComparisonIncludesDirectAndUDPMask(t *testing.T) {
+	h3 := aether.Profile{Label: "H3", Args: []string{"--masque", "--h3"}}
+	wg := aether.Profile{Label: "WG", Args: []string{"--wg"}}
+	profiles := aether.WithExitNodesOptions([]aether.Profile{h3, wg}, false)
+	got := transportComparisonCandidates(profiles, "masque-h3", 3)
+	if len(got) != 2 || got[0].OwnedUpstream() || got[1].ExitNode() != "udp-noise" {
+		t.Fatalf("H3 comparison lost direct or UDP mask: %v", got)
+	}
+	attempts := nativeAutoAttemptProfiles(profiles)
+	if len(attempts) != len(profiles)+4 {
+		t.Fatalf("quick scan omitted a distinct UDP path: %v", attempts)
+	}
+	dir := t.TempDir()
+	if err := saveNativeTLSHistory(dir, nativeMeasuredKey("network", "masque-h3"), measuredNativeProfile(got[1])); err != nil {
+		t.Fatal(err)
+	}
+	if ranked := preferMeasuredNativeForMethod(attempts, dir, "network", "masque-h3"); ranked[0].ExitNode() != "udp-noise" || ranked[0].Method() != "masque-h3" {
+		t.Fatal("H3 winner was not reapplied")
+	}
+	if ranked := preferMeasuredNativeForMethod(attempts, dir, "network", "auto"); ranked[0].ExitNode() != "" {
+		t.Fatal("transport-only test was treated as a cross-transport winner")
+	}
+}

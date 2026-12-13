@@ -119,7 +119,58 @@ func comparisonSNICandidatesLimit(profiles []aether.Profile, sni string, limit i
 	return out, names[len(out):]
 }
 
+func transportComparisonCandidates(profiles []aether.Profile, method string, limit int) []aether.Profile {
+	var direct, protected, alternatives []aether.Profile
+	seen := map[string]bool{}
+	for _, p := range profiles {
+		if p.Has("--ech") || p.LocalCarrier() || (p.Has("--upstream") && p.ExitNode() == "") {
+			continue
+		}
+		if method == "auto" {
+			switch p.Method() {
+			case "masque-h2", "masque-h3", "wireguard":
+			default:
+				continue
+			}
+		} else if p.Method() != method {
+			continue
+		}
+		key := p.Method() + "|" + p.ExitNode()
+		if method != "auto" && p.Has("-6") {
+			key += "|6"
+		}
+		if seen[key] {
+			alternatives = append(alternatives, p)
+			continue
+		}
+		seen[key] = true
+		if p.ExitNode() != "" {
+			protected = append(protected, p)
+		} else {
+			direct = append(direct, p)
+		}
+	}
+	var out []aether.Profile
+	if method == "auto" {
+		out = append(append(direct, protected...), alternatives...)
+	} else {
+		for i := 0; i < max(len(direct), len(protected)); i++ {
+			if i < len(direct) {
+				out = append(out, direct[i])
+			}
+			if i < len(protected) {
+				out = append(out, protected[i])
+			}
+		}
+		out = append(out, alternatives...)
+	}
+	return out[:min(limit, len(out))]
+}
+
 func comparisonLabel(p aether.Profile) string {
+	if !aether.UsesMASQUE(p.Transport()) {
+		return strings.TrimSpace(p.Label + " · " + tlsshape.ActiveSummary(p))
+	}
 	name := p.Value("--masque-sni")
 	if name == "" {
 		name = "core default"
@@ -186,7 +237,16 @@ func CompareAetherNative(nativeDir, privateDir string) (string, error) {
 }
 
 func CompareAetherNativeDepth(nativeDir, privateDir string, deep bool) (string, error) {
-	if currentAetherTLS().Transport.Routes.CustomTLS() {
+	return CompareAetherNativeTransport(nativeDir, privateDir, "masque-h2", deep)
+}
+
+func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep bool) (string, error) {
+	switch method {
+	case "auto", "masque-h2", "masque-h3", "wireguard":
+	default:
+		return "", errors.New("unsupported comparison transport")
+	}
+	if currentAetherTLS().Transport.Routes.CustomTLS() && method != "wireguard" {
 		return "", errors.New("standard comparison is incompatible with custom TLS or upstream settings")
 	}
 	if !calibrateMu.TryLock() {
@@ -225,21 +285,31 @@ func CompareAetherNativeDepth(nativeDir, privateDir string, deep bool) (string, 
 		nativeComparisonActive.Store(false)
 		nativeCompareMu.Unlock()
 	}()
-	o := nativeOptions{method: "masque-h2", libraryDir: nativeDir, privateDir: privateDir, stateDir: filepath.Join(privateDir, "aether")}
+	o := nativeOptions{method: method, libraryDir: nativeDir, privateDir: privateDir, stateDir: filepath.Join(privateDir, "aether"), profileHelp: &nativeProfileHelp{}, identityChecks: make(map[string]error)}
 	key := nativeTLSHistoryKey(o)
 	if key == "" {
 		return "", errors.New("network identity is unavailable")
 	}
-	profiles, err := nativeAutoCandidatesWithECHAndPrivateDir(false, "", "", privateDir)
+	profiles, err := nativeAdaptiveCandidates(false, "", "", privateDir, method)
 	if err != nil {
 		return "", err
 	}
-	profiles = eligibleOuterProfiles(profiles, currentOuterIPv6())
-	profiles, untested := comparisonSNICandidatesLimit(profiles, currentAetherTLS().SNI, limit)
-	if len(profiles) == 0 || !aether.ReadyIdentity(profiles[0], o.stateDir) {
-		return "", errors.New("a valid existing MASQUE identity is required; connect Aether once first")
+	var untested []string
+	var ready []aether.Profile
+	for _, p := range profiles {
+		if aether.ReadyIdentity(p, o.stateDir) {
+			ready = append(ready, p)
+		}
 	}
-	lines := []string{"Real MASQUE H2 verification (not a TLS-only test)."}
+	if method == "masque-h2" {
+		profiles, untested = comparisonSNICandidatesLimit(ready, currentAetherTLS().SNI, limit)
+	} else {
+		profiles = transportComparisonCandidates(ready, method, limit)
+	}
+	if len(profiles) == 0 {
+		return "", errors.New("no compatible profile with an existing identity; connect the selected transport once first")
+	}
+	lines := []string{"Real tunnel comparison · " + method + " (only existing identities; HTTPS verification required)."} 
 	if len(untested) > 0 {
 		lines = append(lines, "Not tested in this bounded run: "+strings.Join(untested, ", "))
 	}
@@ -325,10 +395,10 @@ func CompareAetherNativeDepth(nativeDir, privateDir string, deep bool) (string, 
 		return strings.Join(lines, "\n") + "\nNo usable native sample; no winner saved.", nil
 	}
 	setNativeCompareStatus("Saving verified route")
-	if err := saveNativeTLSHistory(privateDir, key+"|measured-v1", measuredNativeProfile(best.profile)); err != nil {
+	if err := saveNativeTLSHistory(privateDir, nativeMeasuredKey(key, method), measuredNativeProfile(best.profile)); err != nil {
 		return "", fmt.Errorf("native comparison winner could not be saved: %w", err)
 	}
-	return strings.Join(lines, "\n") + "\nSaved winner for compatible Auto / MASQUE H2: " + comparisonLabel(best.profile) + ". Revalidated on next connection.", nil
+	return strings.Join(lines, "\n") + "\nSaved winner for " + method + ": " + comparisonLabel(best.profile) + ". Revalidated on compatible connection.", nil
 }
 
 // AetherTLSCapabilities reports the exact APK binary's advertised options.

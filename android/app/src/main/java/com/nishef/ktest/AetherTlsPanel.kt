@@ -333,6 +333,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         if (section == 18) {
         SectionLabel("Connection optimization")
         var depth by rememberSaveable { mutableStateOf("quick") }
+        var transport by rememberSaveable { mutableStateOf("auto") }
         var progress by remember { mutableStateOf("") }
         var expandedResults by rememberSaveable { mutableStateOf(false) }
         val measuring = state.measuring
@@ -380,11 +381,14 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             TestActivity("TLS measurement running", progress.ifBlank { "Preparing network…" })
             SecondaryButton("Cancel TLS measurement", { Mobilebridge.cancelAetherTLSCalibration() }, Modifier.fillMaxWidth())
         }
+        SectionLabel("Transport comparison")
+        Segmented(listOf("auto" to "Auto", "masque-h2" to "H2", "masque-h3" to "H3", "wireguard" to "WG"), transport,
+            { transport = it }, enabled = !busy)
         Segmented(listOf("quick" to "Quick", "deep" to "Deep"), depth,
             { depth = it }, enabled = !busy)
         Note(if (depth == "deep") "Up to 8 candidates · 8 minutes · HTTPS and transfer verification"
             else "Up to 3 candidates · 2 minutes · HTTPS and transfer verification")
-        PrimaryButton(if (comparing) "Comparing routes…" else "Find and save best H2 route", {
+        PrimaryButton(if (comparing) "Comparing routes…" else "Find and save best route", {
             if (canStart() && !busy && !state.dirty && !customTLS) {
                 busy = true
                 comparing = true
@@ -399,7 +403,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                             Mobilebridge.setAetherTLSRouteOptions(state.savedFingerprint, state.savedSni, state.savedFragment,
                                 state.savedHandshakeVia, state.savedNat64, state.savedOpener, state.savedGoolExitLoc, state.savedRoutes)
                             ProxyService.prepareUnderlyingNetwork(context)
-                            Mobilebridge.compareAetherNativeDepth(context.applicationInfo.nativeLibraryDir, privateDir, depth == "deep")
+                            Mobilebridge.compareAetherNativeTransport(context.applicationInfo.nativeLibraryDir, privateDir, transport, depth == "deep")
                         }
                     } catch (e: CancellationException) {
                         Mobilebridge.cancelAetherNativeComparison()
@@ -414,12 +418,12 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             }
         }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty && !customTLS, busy = comparing)
         if (comparing) {
-            TestActivity("H2 comparison running", progress.ifBlank { "Preparing candidates…" })
+            TestActivity("Route comparison running", progress.ifBlank { "Preparing candidates…" })
             SecondaryButton("Cancel comparison", {
                 Mobilebridge.cancelAetherNativeComparison()
             }, Modifier.fillMaxWidth())
         }
-        Note("Requires an existing MASQUE identity. The verified winner is saved for this network and compatible settings, then tried automatically on Connect.")
+        Note("Auto compares eligible H2, H3 and WireGuard routes. Deep includes compatible anti-DPI variants. Existing identities only; the verified winner is reused on compatible connections.")
         SecondaryButton("Check core TLS capabilities", {
             if (!busy) {
                 busy = true

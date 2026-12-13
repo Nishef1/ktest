@@ -239,6 +239,19 @@ func nativeProfilesForSelection(profiles []aether.Profile, method string, viaFas
 	return profiles, nil
 }
 
+func nativeAdaptiveCandidates(viaCarrier bool, ech, ip, privateDir, method string) ([]aether.Profile, error) {
+	profiles, err := nativeAutoCandidatesWithECHAndPrivateDir(viaCarrier, ech, ip, privateDir)
+	if err != nil {
+		return nil, err
+	}
+	profiles = eligibleOuterProfiles(profiles, currentOuterIPv6())
+	profiles, err = nativeProfilesForSelection(profiles, method, viaCarrier)
+	if err != nil {
+		return nil, err
+	}
+	return aether.WithExitNodesOptions(profiles, currentAetherTLS().Fragment != tlsshape.Auto), nil
+}
+
 func nativeAutoAttemptProfiles(profiles []aether.Profile) []aether.Profile {
 	var quick []aether.Profile
 	seen := map[string]bool{}
@@ -251,6 +264,8 @@ func nativeAutoAttemptProfiles(profiles []aether.Profile) []aether.Profile {
 		}
 		if p.LocalCarrier() {
 			key += "/local-carrier"
+		} else if p.ExitNode() != "" {
+			key += "/" + p.ExitNode()
 		}
 		if seen[key] {
 			continue
@@ -281,12 +296,7 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	// data before it can be reconstructed from the current inventory.
 	viaCarrier := o.carrier != "" || o.ensureCarrier != nil
 	build := func(ech, ip string) ([]aether.Profile, error) {
-		profiles, err := nativeAutoCandidatesWithECHAndPrivateDir(viaCarrier, ech, ip, o.privateDir)
-		if err != nil {
-			return nil, err
-		}
-		profiles = eligibleOuterProfiles(profiles, currentOuterIPv6())
-		profiles, err = nativeProfilesForSelection(profiles, o.method, viaCarrier)
+		profiles, err := nativeAdaptiveCandidates(viaCarrier, ech, ip, o.privateDir, o.method)
 		if err != nil {
 			return nil, err
 		}
@@ -298,13 +308,8 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		return nil, observedExit{}, err
 	}
 	warm := hasRememberedNativeRoute(attempts, outerHint, outerKnown, exactHint, exactKnown)
-	if measured, ok := freshNativeHint(o.privateDir, hintKey+"|measured-v1"); ok {
-		for _, p := range attempts {
-			if tlsshape.HistoryKey(measuredNativeProfile(p)) == measured.ID {
-				warm = true
-				break
-			}
-		}
+	if measuredNativeIndex(attempts, o.privateDir, hintKey, o.method) >= 0 {
+		warm = true
 	}
 	recoverSNI := nativeSNIRecoveryEligible(o.method, currentAetherTLS())
 	if !warm && nativeTLSCalibrationEligible(o.method, currentAetherTLS()) && refreshMobileTLSShape(ctx, o.privateDir, false) {
@@ -323,7 +328,7 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	// A fully matched route outranks a shared outer hint from another mode.
 	attempts = preferSharedOuterProfiles(attempts, o.privateDir, memoryKey)
 	attempts = preferNativeTLSHistory(attempts, o.privateDir, hintKey)
-	attempts = preferMeasuredNative(attempts, o.privateDir, hintKey)
+	attempts = preferMeasuredNativeForMethod(attempts, o.privateDir, hintKey, o.method)
 	var lastErr error
 	refreshedAfterFailure := false
 	o.identityChecks = make(map[string]error)
@@ -334,9 +339,8 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 			// once, as a fallback, without repeating existing candidates.
 			ech, ip := discoverNativeECH(ctx)
 			if ech != "" {
-				if extra, err := nativeAutoCandidatesWithECHAndPrivateDir(viaCarrier, ech, ip, o.privateDir); err == nil {
-					extra = eligibleOuterProfiles(extra, currentOuterIPv6())
-					if extra, err = nativeProfilesForSelection(extra, o.method, viaCarrier); err == nil {
+				if extra, err := nativeAdaptiveCandidates(viaCarrier, ech, ip, o.privateDir, o.method); err == nil {
+					{
 						seen := make(map[string]bool)
 						for _, p := range attempts {
 							seen[tlsshape.HistoryKey(p)] = true
@@ -358,6 +362,7 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		if err := ctx.Err(); err != nil {
 			return nil, observedExit{}, err
 		}
+		setNativeStartupDetail("aether", fmt.Sprintf("Testing %d/%d · %s", i+1, len(attempts), profile.Label))
 		candidate := o
 		candidate.profile = &profile
 		candidate.preferCachedIdentity = i == 0
@@ -380,6 +385,7 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 			lastErr = fmt.Errorf("%s: %w", profile.Label, err)
 			continue
 		}
+		setNativeStartupDetail("aether", fmt.Sprintf("Verifying %d/%d · %s", i+1, len(attempts), profile.Label))
 		attempt, cancel := context.WithTimeout(ctx, aether.AttemptTimeout(profile)+15*time.Second)
 		checked, err := waitNative(attempt, "aether", core)
 		cancel()
