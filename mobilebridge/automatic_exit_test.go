@@ -292,3 +292,25 @@ func TestAutomaticExitDoesNotReprobeSatisfiedDemand(t *testing.T) {
 		t.Fatal("new unanswered demand did not request verification")
 	}
 }
+
+func TestAutomaticExitBroadcastsAndRenewsReadinessSignal(t *testing.T) {
+	a := newAutomaticExit("fast", "", t.TempDir(), "")
+	defer a.stop()
+	first := a.changed
+	a.mu.Lock()
+	a.notifyChangedLocked()
+	second := a.changed
+	a.mu.Unlock()
+	for range 3 {
+		select {
+		case <-first:
+		default:
+			t.Fatal("readiness event was consumed by a single waiter")
+		}
+	}
+	select {
+	case <-second:
+		t.Fatal("next readiness event was already signaled")
+	default:
+	}
+}

@@ -557,8 +557,9 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 	address := listener.Addr().String()
 	_ = listener.Close() // Aether binds its own socket; no inherited-fd API.
 	args := paths.ProfileArgs(p, port, o.stateDir)
-	usesExternalCarrier := o.carrier != "" && (p.LocalCarrier() ||
-		(!p.OwnedUpstream() && mode != "aether" && (p.ChainFlag() == "" || p.Transport() == "masque-h2")))
+	attachCarrier := o.carrier != "" && !p.Has("--upstream") && mode != "aether" &&
+		(p.Psiphon() || p.Has("--tor-only") || strings.HasSuffix(p.Transport(), "-h2"))
+	usesExternalCarrier := o.carrier != "" && (p.LocalCarrier() || attachCarrier)
 	var ownedNodeCancel context.CancelFunc
 	if preset := p.ExitNode(); preset != "" {
 		mask, err := exitnode.Preset(preset)
@@ -585,7 +586,7 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 		if err != nil {
 			return nil, err
 		}
-	} else if o.carrier != "" && mode != "aether" && (p.ChainFlag() == "" || p.Has("--h2") || p.Has("--http2")) {
+	} else if attachCarrier {
 		// Fast carries standalone Psiphon/Tor and WARP-over-H2 chains only.
 		// H3 and WireGuard chains cannot cross a TCP-only SOCKS carrier.
 		args = append(args, "--upstream", "socks5://"+o.carrier)
@@ -661,21 +662,31 @@ func verifyModeUpstream(ctx context.Context, mode, address string) (observedExit
 	return checked, err
 }
 
-func waitNative(ctx context.Context, mode string, n *nativeCore) (observedExit, error) {
-	probe := verifyModeUpstream
-	if n.requestedCountry != "" && mode == "aether" {
-		probe = func(ctx context.Context, _, address string) (observedExit, error) {
-			return checkLocalUpstream(ctx, address, func(ctx context.Context, socks string) (string, string, error) {
-				return egresscheck.ProbeRequestedLocation(ctx, socks, n.requestedCountry)
-			})
-		}
+func (n *nativeCore) verifyExit(ctx context.Context, mode, address string) (observedExit, error) {
+	if n.requestedCountry == "" {
+		return verifyModeUpstream(ctx, mode, address)
 	}
-	checked, err := waitNativeWithProbe(ctx, mode, n, probe)
+	checked, err := checkLocalUpstream(ctx, address, func(ctx context.Context, socks string) (string, string, error) {
+		return egresscheck.ProbeRequestedLocation(ctx, socks, n.requestedCountry)
+	})
+	if err == nil && mode != "aether" && !foreignRegion(checked) {
+		return observedExit{}, errors.New("requested country does not satisfy the selected mode's foreign exit policy")
+	}
+	if err == nil && mode == "tor" {
+		err = egresscheck.ProbeTorExit(ctx, checked.Address)
+	}
+	return checked, err
+}
+
+func waitNative(ctx context.Context, mode string, n *nativeCore) (observedExit, error) {
+	checked, err := waitNativeWithProbe(ctx, mode, n, n.verifyExit)
 	if err == nil && n.gatewayMemory != nil {
 		n.gatewayMemory.saveVerified()
 	}
-	if last := n.log.last(); err != nil && last != "" {
-		err = fmt.Errorf("%w; core said: %s", err, last)
+	if err != nil && n.log != nil {
+		if last := n.log.last(); last != "" {
+			err = fmt.Errorf("%w; core said: %s", err, last)
+		}
 	}
 	return checked, err
 }

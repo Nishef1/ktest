@@ -62,7 +62,7 @@ func mobileHistory(mode, dir string) (string, string) {
 
 func newAutomaticExit(mode, libraryDir, stateDir, key string) *automaticExit {
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &automaticExit{ctx: ctx, cancel: cancel, done: make(chan struct{}), demand: make(chan struct{}, 1), changed: make(chan struct{}, 1), mode: mode, historyKey: key,
+	a := &automaticExit{ctx: ctx, cancel: cancel, done: make(chan struct{}), demand: make(chan struct{}, 1), changed: make(chan struct{}), mode: mode, historyKey: key,
 		options: nativeOptions{libraryDir: libraryDir, stateDir: filepath.Join(stateDir, "aether"), privateDir: stateDir}}
 	a.attempt = func(ctx context.Context, p aether.Profile) (*nativeCore, observedExit, error) {
 		o, err := a.optionsForProfile(p)
@@ -70,8 +70,8 @@ func newAutomaticExit(mode, libraryDir, stateDir, key string) *automaticExit {
 			return nil, observedExit{}, err
 		}
 		releaseEnrollment := a.lockColdIdentity(p, o.stateDir)
-		defer releaseEnrollment()
 		n, err := launchNative(ctx, mode, o)
+		releaseEnrollment()
 		if err != nil {
 			return nil, observedExit{}, err
 		}
@@ -150,6 +150,9 @@ func (a *automaticExit) ensure(ctx context.Context) error {
 	}
 	a.once.Do(func() { go func() { defer close(a.done); a.run() }() })
 	for {
+		a.mu.Lock()
+		changed := a.changed
+		a.mu.Unlock()
 		if a.proxy.HasVerifiedExit() {
 			return nil
 		}
@@ -158,12 +161,17 @@ func (a *automaticExit) ensure(ctx context.Context) error {
 			return ctx.Err()
 		case <-a.ctx.Done():
 			return a.ctx.Err()
-		case <-a.changed:
+		case <-changed:
 		}
 	}
 }
 
 func (a *automaticExit) stop() { a.cancel(); a.once.Do(func() { close(a.done) }); <-a.done }
+
+func (a *automaticExit) notifyChangedLocked() {
+	close(a.changed)
+	a.changed = make(chan struct{})
+}
 
 func (a *automaticExit) snapshot() (string, string, string, string) {
 	address, method, location, tlsSummary, _ := a.snapshotWithCandidates()
@@ -300,6 +308,10 @@ func (a *automaticExit) discover(profiles []aether.Profile) *nativeResult {
 		}
 	}
 	<-finished
+	if selected != nil && a.ctx.Err() != nil {
+		selected.core.stop()
+		return nil
+	}
 	return selected
 }
 
@@ -358,11 +370,8 @@ func (a *automaticExit) run() {
 		}
 		a.mu.Lock()
 		a.current, a.location = r.core, r.checked.Region
+		a.notifyChangedLocked()
 		a.mu.Unlock()
-		select {
-		case a.changed <- struct{}{}:
-		default:
-		}
 		if a.historyKey != "" {
 			raw, _ := json.Marshal(nativeHint{Key: a.historyKey, ID: tlsshape.HistoryKey(r.profile), Checked: time.Now()})
 			_ = os.MkdirAll(a.options.stateDir, 0700)
@@ -373,6 +382,7 @@ func (a *automaticExit) run() {
 		a.mu.Lock()
 		a.current = nil
 		a.location = ""
+		a.notifyChangedLocked()
 		a.mu.Unlock()
 		r.core.stop()
 		lastWorking = tlsshape.HistoryKey(r.profile)
@@ -401,13 +411,22 @@ func (a *automaticExit) watch(n *nativeCore) {
 				continue
 			}
 			ctx, stop := context.WithTimeout(a.ctx, 10*time.Second)
-			_, err := verifyModeUpstream(ctx, a.mode, n.address)
+			mode := a.mode
+			if n.method == "tor" {
+				mode = "tor"
+			}
+			checked, err := n.verifyExit(ctx, mode, n.address)
 			stop()
 			if err != nil {
 				failures++
 			} else {
 				lastHealthyProbeTraffic = up
 				failures = 0
+				a.mu.Lock()
+				if a.current == n {
+					a.location = checked.Region
+				}
+				a.mu.Unlock()
 			}
 			if failures >= 2 || errors.Is(err, context.Canceled) {
 				return
