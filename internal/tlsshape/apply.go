@@ -192,7 +192,7 @@ func applyProfiles(profiles []aether.Profile, o Options, r *Result, multiSNI boo
 	var out []aether.Profile
 	seen := map[string]bool{}
 	emit := func(p aether.Profile) {
-		key := strings.Join(p.Args, "\x00")
+		key := strings.Join(p.Args, "\x00") + "\x00mtu=" + p.MTU
 		if !seen[key] {
 			seen[key] = true
 			out = append(out, p)
@@ -217,7 +217,8 @@ func applyProfiles(profiles []aether.Profile, o Options, r *Result, multiSNI boo
 			alt = measured.AltFingerprint
 		}
 		altFP, _ := FingerprintByName(alt)
-		q := aether.Profile{Label: p.Label, Args: append([]string(nil), p.Args...)}
+		q := p
+		q.Args = append([]string(nil), p.Args...)
 		// ECH controls the visible outer name. A fixed SNI must not be
 		// silently replaced by an ECH fallback of the same MASQUE method.
 		if q.Has("--ech") && o.SNI != Auto {
@@ -265,7 +266,9 @@ func applyProfiles(profiles []aether.Profile, o Options, r *Result, multiSNI boo
 			emit(q)
 			continue
 		}
-		twin := aether.Profile{Label: q.Label + ", F&F " + altFP.Name, Args: append(append([]string(nil), q.Args...), altFP.Args()...)}
+		twin := q
+		twin.Label += ", F&F " + altFP.Name
+		twin.Args = append(append([]string(nil), q.Args...), altFP.Args()...)
 		// The network answered the twin and not Chrome: try the twin first.
 		if r != nil && predict(*r, q) == predictFail && predict(*r, twin) == predictPass {
 			emit(twin)
@@ -294,7 +297,9 @@ func applyProfiles(profiles []aether.Profile, o Options, r *Result, multiSNI boo
 				if name == p.Value("--masque-sni") {
 					continue
 				}
-				q := aether.Profile{Label: p.Label + ", SNI " + name, Args: removeTLSFlags(p.Args, false, "--masque-sni")}
+				q := p
+				q.Label += ", SNI " + name
+				q.Args = removeTLSFlags(p.Args, false, "--masque-sni")
 				q.Args = append(q.Args, "--masque-sni", name)
 				emit(q)
 			}

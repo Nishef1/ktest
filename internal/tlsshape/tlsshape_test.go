@@ -563,3 +563,33 @@ func TestNoneFingerprintLeavesCoreDefault(t *testing.T) {
 		}
 	}
 }
+
+func TestTLSShapingPreservesExistingMTU(t *testing.T) {
+	o, _ := ParseOptions("auto", "auto", "auto")
+	base := aether.Profile{Label: "H2", Args: []string{"--masque", "--h2"}, MTU: "1360"}
+	second := base
+	second.MTU = "1280"
+	r := &Result{Options: o.Key(), Trials: []Trial{
+		{Shape: Shape{DefaultSNI, Chrome, NoFragment}, Attempts: 1, OK: 1},
+	}}
+	seen := map[string]bool{}
+	for _, p := range ApplyForCore([]aether.Profile{base, second}, o, r, "v2.5.1") {
+		if p.MTU != "1360" && p.MTU != "1280" {
+			t.Fatalf("TLS shaping dropped MTU: %+v", p)
+		}
+		seen[p.MTU] = true
+	}
+	if len(seen) != 2 {
+		t.Fatal("distinct MTU profiles were merged")
+	}
+}
+
+func TestCoreDefaultFingerprintUsesEquivalentTrial(t *testing.T) {
+	r := Result{Trials: []Trial{
+		{Shape: Shape{DefaultSNI, None, NoFragment}, Attempts: 1, OK: 1},
+	}}
+	p := aether.Profile{Args: []string{"--masque", "--h2"}}
+	if Prediction(&r, p) != "hello passed calibration" {
+		t.Fatal("core default trial not recognized")
+	}
+}

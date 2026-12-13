@@ -138,10 +138,17 @@ func (r Result) Reached() bool {
 
 // Lookup finds the trial of a shape.
 func (r Result) Lookup(s Shape) (Trial, bool) {
+	normalize := func(shape Shape) Shape {
+		if shape.Fingerprint == None {
+			shape.Fingerprint = Chrome
+		}
+		return shape
+	}
+	s = normalize(s)
 	var selected Trial
 	found := false
 	for _, t := range r.Trials {
-		if t.Shape == s && (!found || betterTrial(t, selected)) {
+		if normalize(t.Shape) == s && (!found || betterTrial(t, selected)) {
 			selected, found = t, true
 		}
 	}

@@ -78,7 +78,9 @@ func measuredProfile(p aether.Profile, t Trial) (aether.Profile, bool) {
 		p.Has("--upstream") || p.Has("--tls-ciphers") || p.Has("--disable-grease") {
 		return aether.Profile{}, false
 	}
-	q := aether.Profile{Label: p.Label + ", measured " + t.Fingerprint}
+	q := p
+	q.Label += ", measured " + t.Fingerprint
+	q.Args = nil
 	for i := 0; i < len(p.Args); i++ {
 		name, _, inline := strings.Cut(p.Args[i], "=")
 		switch name {
@@ -127,6 +129,12 @@ func ActiveSummary(p aether.Profile) string {
 		return strings.Join(parts, " · ")
 	}
 	fp := fingerprintOfArgs(p.Value("--tls-ciphers"))
+	if p.Value("--tls-ciphers") == "" {
+		fp = "core default"
+	}
+	if p.Has("--disable-grease") {
+		fp += " (GREASE off)"
+	}
 	name := p.Value("--masque-sni")
 	if name == "" {
 		name = DefaultSNI
