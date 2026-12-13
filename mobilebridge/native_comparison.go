@@ -26,6 +26,7 @@ var nativeComparisonActive atomic.Bool
 var nativeCompareMu sync.Mutex
 var nativeCompareCancel context.CancelFunc
 var nativeCompareStatus string
+var nativeCompareStopping bool
 
 func AetherNativeComparisonStatus() string {
 	nativeCompareMu.Lock()
@@ -35,7 +36,9 @@ func AetherNativeComparisonStatus() string {
 
 func setNativeCompareStatus(status string) {
 	nativeCompareMu.Lock()
-	nativeCompareStatus = status
+	if !nativeCompareStopping {
+		nativeCompareStatus = status
+	}
 	nativeCompareMu.Unlock()
 }
 
@@ -43,6 +46,8 @@ func CancelAetherNativeComparison() {
 	nativeCompareMu.Lock()
 	defer nativeCompareMu.Unlock()
 	if nativeCompareCancel != nil {
+		nativeCompareStopping = true
+		nativeCompareStatus = "Stopping comparison…"
 		nativeCompareCancel()
 	}
 }
@@ -439,6 +444,7 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 	defer stopBudget()
 	nativeCompareMu.Lock()
 	nativeCompareStatus = "Preparing verified candidates"
+	nativeCompareStopping = false
 	nativeCompareCancel = cancel
 	nativeComparisonActive.Store(true)
 	nativeCompareMu.Unlock()
@@ -447,6 +453,7 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 		cancel()
 		nativeCompareMu.Lock()
 		nativeCompareCancel = nil
+		nativeCompareStopping = false
 		nativeCompareStatus = ""
 		nativeComparisonActive.Store(false)
 		nativeCompareMu.Unlock()
@@ -564,9 +571,11 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 			lines = append(lines, "FAILED · "+comparisonLabel(p)+": startup failed: "+err.Error())
 			continue
 		}
+		stopOnCancel := context.AfterFunc(ctx, core.cancel)
 		checked, err := waitNative(attempt, "aether", core)
 		stop()
 		if err != nil {
+			stopOnCancel()
 			core.stop()
 			verdict := "FAILED"
 			if errors.Is(err, context.DeadlineExceeded) {
@@ -574,6 +583,11 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 			}
 			lines = append(lines, verdict+" · "+comparisonLabel(p)+": HTTPS exit not verified: "+err.Error())
 			continue
+		}
+		if ctx.Err() != nil {
+			stopOnCancel()
+			core.stop()
+			break
 		}
 		setNativeCompareStatus(fmt.Sprintf("Candidate %d (max %d) · checking HTTPS and transfer", i+1, limit))
 		sample := nativeComparisonSample{profile: p}
@@ -589,11 +603,12 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 				timings = append(timings, result.Took)
 			}
 		}
-		if len(timings) > 0 {
+		if len(timings) > 0 && ctx.Err() == nil {
 			sort.Slice(timings, func(i, j int) bool { return timings[i] < timings[j] })
 			sample.latency = timings[len(timings)/2]
 			sample.bytesPerSecond = nativeTransfer(ctx, core.address)
 		}
+		stopOnCancel()
 		select {
 		case <-core.done:
 			core.stop()
@@ -636,8 +651,15 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 	if best.successes == 0 {
 		return strings.Join(lines, "\n") + "\nNo usable native sample; no winner saved.", nil
 	}
-	setNativeCompareStatus("Saving verified route")
-	if err := saveNativeTLSHistory(privateDir, nativeMeasuredKey(key, method), measuredNativeProfile(best.profile)); err != nil {
+	nativeCompareMu.Lock()
+	if parent.Err() != nil || nativeCompareStopping {
+		nativeCompareMu.Unlock()
+		return strings.Join(lines, "\n") + "\nComparison cancelled; previous winner kept.", nil
+	}
+	nativeCompareStatus = "Saving verified route"
+	err = saveNativeTLSHistory(privateDir, nativeMeasuredKey(key, method), measuredNativeProfile(best.profile))
+	nativeCompareMu.Unlock()
+	if err != nil {
 		return "", fmt.Errorf("native comparison winner could not be saved: %w", err)
 	}
 	return strings.Join(lines, "\n") + "\nSaved winner for " + method + ": " + comparisonLabel(best.profile) + ". Revalidated on compatible connection.", nil

@@ -211,8 +211,9 @@ var calibrateMu sync.Mutex
 var manualTLSActive atomic.Bool
 var manualTLSProgress struct {
 	sync.Mutex
-	status string
-	cancel context.CancelFunc
+	status   string
+	cancel   context.CancelFunc
+	stopping bool
 }
 
 func AetherTLSCalibrationStatus() string {
@@ -225,6 +226,8 @@ func CancelAetherTLSCalibration() {
 	manualTLSProgress.Lock()
 	defer manualTLSProgress.Unlock()
 	if manualTLSProgress.cancel != nil {
+		manualTLSProgress.stopping = true
+		manualTLSProgress.status = "Stopping TLS measurement…"
 		manualTLSProgress.cancel()
 	}
 }
@@ -272,12 +275,14 @@ func CalibrateAetherTLS(privateDir string) (string, error) {
 	defer stop()
 	manualTLSProgress.Lock()
 	manualTLSProgress.status = "Checking reachable gateways"
+	manualTLSProgress.stopping = false
 	manualTLSProgress.cancel = cancel
 	manualTLSProgress.Unlock()
 	defer func() {
 		manualTLSProgress.Lock()
 		manualTLSProgress.status = ""
 		manualTLSProgress.cancel = nil
+		manualTLSProgress.stopping = false
 		manualTLSProgress.Unlock()
 	}()
 	config := tlsCalibrationConfig(privateDir)
@@ -286,6 +291,9 @@ func CalibrateAetherTLS(privateDir string) (string, error) {
 	config.Progress = func(t tlsshape.Trial) {
 		manualTLSProgress.Lock()
 		defer manualTLSProgress.Unlock()
+		if manualTLSProgress.stopping {
+			return
+		}
 		completed++
 		if t.OK > 0 {
 			passed++
@@ -302,7 +310,14 @@ func CalibrateAetherTLS(privateDir string) (string, error) {
 	if !r.Reached() {
 		return summarizeCalibration(r) + "\nNo successful measurement; previous results kept.", nil
 	}
-	if err := tlsshape.Save(tlsCalibrationPath(privateDir), key, r); err != nil {
+	manualTLSProgress.Lock()
+	if parent.Err() != nil || manualTLSProgress.stopping {
+		manualTLSProgress.Unlock()
+		return "Measurement cancelled; previous results kept.", nil
+	}
+	err = tlsshape.Save(tlsCalibrationPath(privateDir), key, r)
+	manualTLSProgress.Unlock()
+	if err != nil {
 		return "", fmt.Errorf("measurement completed but could not save: %w", err)
 	}
 	return summarizeCalibration(r), nil

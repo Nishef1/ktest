@@ -157,6 +157,21 @@ internal class AetherTlsState(preferences: SharedPreferences) {
     var showDetails by mutableStateOf(false)
     var comparing by mutableStateOf(false)
     var measuring by mutableStateOf(false)
+    var cancelling by mutableStateOf(false)
+    fun cancelTest(scope: CoroutineScope) {
+        if (cancelling || (!comparing && !measuring)) return
+        cancelling = true
+        val comparison = comparing
+        scope.launch {
+            while (cancelling && (if (comparison) comparing else measuring)) {
+                withContext(Dispatchers.IO) {
+                    if (comparison) Mobilebridge.cancelAetherNativeComparison()
+                    else Mobilebridge.cancelAetherTLSCalibration()
+                }
+                delay(100)
+            }
+        }
+    }
     var capabilities by mutableStateOf("")
 }
 
@@ -448,6 +463,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             if (canStart() && !busy && !state.dirty && !customTLS && savedAntiDPI == "auto") {
                 busy = true
                 state.measuring = true
+                state.cancelling = false
                 progress = ""
                 error = ""
                 state.diagnosticMessage = true
@@ -467,14 +483,17 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                         error = e.message ?: "Measurement failed"
                     } finally {
                         state.measuring = false
+                        state.cancelling = false
                         busy = false
                     }
                 }
             }
         }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty && !customTLS && savedAntiDPI == "auto", busy = measuring)
         if (measuring) {
-            TestActivity("TLS measurement running", progress.ifBlank { "Preparing network…" })
-            SecondaryButton("Cancel TLS measurement", { Mobilebridge.cancelAetherTLSCalibration() }, Modifier.fillMaxWidth())
+            TestActivity(if (state.cancelling) "Stopping TLS measurement…" else "TLS measurement running",
+                if (state.cancelling) "Closing active probes" else progress.ifBlank { "Preparing network…" })
+            SecondaryButton(if (state.cancelling) "Stopping…" else "Cancel TLS measurement",
+                { state.cancelTest(scope) }, Modifier.fillMaxWidth(), enabled = !state.cancelling)
         }
         }
         SectionLabel(if (section == 18) "Transport comparison" else "Test this setting")
@@ -519,6 +538,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             if (canStart() && !busy && !state.dirty && canCompare) {
                 busy = true
                 comparing = true
+                state.cancelling = false
                 progress = ""
                 state.diagnosticMessage = true
                 expandedResults = false
@@ -539,16 +559,18 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                         error = e.message ?: "Native comparison failed"
                     } finally {
                         comparing = false
+                        state.cancelling = false
                         busy = false
                     }
                 }
             }
         }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty && canCompare, busy = comparing)
         if (comparing) {
-            TestActivity("Route comparison running", progress.ifBlank { "Preparing candidates…" })
-            SecondaryButton("Cancel comparison", {
-                Mobilebridge.cancelAetherNativeComparison()
-            }, Modifier.fillMaxWidth())
+            TestActivity(if (state.cancelling) "Stopping comparison…" else "Route comparison running",
+                if (state.cancelling) "Closing temporary core and requests" else progress.ifBlank { "Preparing candidates…" })
+            SecondaryButton(if (state.cancelling) "Stopping…" else "Cancel comparison", {
+                state.cancelTest(scope)
+            }, Modifier.fillMaxWidth(), enabled = !state.cancelling)
         }
         Note("Only verified, completed tunnel samples are saved for compatible connections. Set the option to Auto to test alternatives; explicit values are not overridden. Existing identities only.")
         if (axis == "route" && section in 13..17) Note("Checks the saved route settings. Does not invent new peers, countries, TLS algorithms or proxy addresses.")

@@ -377,9 +377,18 @@ func trial(ctx context.Context, c Config, s Shape, limit chan struct{}) Trial {
 	var total time.Duration
 	var failures []string
 	for _, gw := range c.Gateways {
+		if ctx.Err() != nil {
+			t.Failure = "cancelled"
+			return t
+		}
 		select {
 		case limit <- struct{}{}:
 		case <-ctx.Done():
+			t.Failure = "cancelled"
+			return t
+		}
+		if ctx.Err() != nil {
+			<-limit
 			t.Failure = "cancelled"
 			return t
 		}
@@ -424,6 +433,8 @@ func Probe(ctx context.Context, gateway string, s Shape) (time.Duration, error) 
 		return 0, err
 	}
 	defer raw.Close()
+	stopOnCancel := context.AfterFunc(ctx, func() { _ = raw.Close() })
+	defer stopOnCancel()
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = raw.SetDeadline(deadline)
 	}

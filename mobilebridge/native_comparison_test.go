@@ -1,6 +1,7 @@
 package mobilebridge
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -169,5 +170,27 @@ func TestAxisComparisonRestoresOnlyAllowedSNIs(t *testing.T) {
 	o.SNI = "example.org"
 	if got := restoreMeasuredAxisCandidate([]aether.Profile{p}, dir, "network", "masque-h2", o); len(got) != 1 {
 		t.Fatal("manual SNI was overridden")
+	}
+}
+
+func TestNativeComparisonCancellationKeepsStoppingStatus(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	nativeCompareMu.Lock()
+	nativeCompareCancel = cancel
+	nativeCompareStatus = "Preparing"
+	nativeCompareStopping = false
+	nativeCompareMu.Unlock()
+	t.Cleanup(func() {
+		cancel()
+		nativeCompareMu.Lock()
+		nativeCompareCancel = nil
+		nativeCompareStopping = false
+		nativeCompareStatus = ""
+		nativeCompareMu.Unlock()
+	})
+	CancelAetherNativeComparison()
+	setNativeCompareStatus("Candidate 2")
+	if ctx.Err() != context.Canceled || AetherNativeComparisonStatus() != "Stopping comparison…" {
+		t.Fatal("cancelled comparison resumed progress")
 	}
 }
