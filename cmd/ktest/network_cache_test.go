@@ -147,8 +147,16 @@ func TestWindscribeCarrierScoreFavoursThroughput(t *testing.T) {
 	if measurementScore(fast, ModeWindscribeAether) >= measurementScore(slow, ModeWindscribeAether) {
 		t.Fatal("a much faster carrier lost to a marginally lower-latency slow one")
 	}
-	// Other modes are unchanged: latency alone decides outside Fast.
-	if measurementScore(fast, ModeAether) <= measurementScore(slow, ModeAether) {
-		t.Fatal("Aether mode scoring changed")
+	if measurementScore(fast, ModeAether) >= measurementScore(slow, ModeAether) {
+		t.Fatal("Aether mode ignored carrier throughput")
+	}
+	foreignSlow := slow
+	foreignSlow.State = "verified"
+	foreignSlow.Country = "DE"
+	foreignFast := fast
+	foreignFast.State = "verified"
+	foreignFast.Country = "DE"
+	if measurementScore(foreignFast, ModeTor) <= measurementScore(foreignSlow, ModeTor) {
+		t.Fatal("non-carrier modes stopped deciding on latency alone")
 	}
 }
