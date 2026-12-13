@@ -2,6 +2,9 @@ package systemtun
 
 import (
 	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/Nishef1/ktest/internal/splitpreset"
@@ -404,5 +407,36 @@ func TestThreeWayRoutingRules(t *testing.T) {
 	}
 	if err := r.Validate(nil, []string{"blocked.example"}, nil); err == nil {
 		t.Fatal("duplicate cross-mode target accepted")
+	}
+}
+
+func TestOfficialSingBoxAcceptsThreeWayRouting(t *testing.T) {
+	bin := os.Getenv("KTEST_SINGBOX_BIN")
+	if bin == "" {
+		t.Skip("requires pinned sing-box")
+	}
+	for _, mode := range []string{"tunnel", "direct", "block"} {
+		t.Run(mode, func(t *testing.T) {
+			buf, err := BuildSystemConfig(Options{
+				SocksPort: 10808, PhysicalNIC: "Ethernet", DirectProcesses: []string{"ktest.exe"},
+				BypassDomains: []string{"direct.example"},
+				Routing: RoutingRules{
+					Tunnel:  RuleTargets{Apps: []string{`C:\test\tunnel.exe`}, Domains: []string{"tunnel.example"}, CIDRs: []string{"192.0.2.0/24"}},
+					Block:   RuleTargets{Apps: []string{`C:\test\block.exe`}, Domains: []string{"*.blocked.example"}, CIDRs: []string{"198.51.100.0/24"}},
+					Default: mode,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "config.json")
+			if err := os.WriteFile(path, buf, 0600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := exec.Command(bin, "check", "-c", path).CombinedOutput()
+			if err != nil {
+				t.Fatalf("sing-box rejected %s: %v\n%s", mode, err, out)
+			}
+		})
 	}
 }
