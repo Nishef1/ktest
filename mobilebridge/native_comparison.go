@@ -324,6 +324,7 @@ func CompareAetherNativeDepth(nativeDir, privateDir string, deep bool) (string, 
 	if best.successes == 0 {
 		return strings.Join(lines, "\n") + "\nNo usable native sample; no winner saved.", nil
 	}
+	setNativeCompareStatus("Saving verified route")
 	if err := saveNativeTLSHistory(privateDir, key+"|measured-v1", measuredNativeProfile(best.profile)); err != nil {
 		return "", fmt.Errorf("native comparison winner could not be saved: %w", err)
 	}

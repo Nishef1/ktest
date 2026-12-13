@@ -185,7 +185,7 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 		switch answer {
 		case "1":
 			flagName, current = "aether-fingerprint", t.options.aetherFingerprint
-			prompt = "auto / chrome / firefox / semi-python / go"
+			prompt = "auto / none / chrome / firefox / semi-python / go"
 		case "2":
 			flagName, current = "masque-sni", t.options.masqueSNI
 			prompt = "auto / name / name1,name2,..."

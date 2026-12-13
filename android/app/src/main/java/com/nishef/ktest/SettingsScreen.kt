@@ -177,7 +177,7 @@ internal fun SettingsScreen(
             SettingsDestination(15, "MTU", "Outer MASQUE packet size", KIcons.Chip),
             SettingsDestination(16, "Advanced TLS / ECH", "Encryption and handshake options", KIcons.Lock),
             SettingsDestination(17, "H2 upstream", "Optional SOCKS5 or HTTP proxy", KIcons.Route),
-            SettingsDestination(18, "Connection tests", "TLS reachability and real H2 verification", KIcons.Wrench)
+            SettingsDestination(18, "Connection optimization", if (s.tls.busy) "Test in progress · open to view" else "Quick / deep scans and saved routes", KIcons.Wrench)
         )
         fun navigate(next: Int, searchResult: Boolean = false) {
             fromSearch = searchResult

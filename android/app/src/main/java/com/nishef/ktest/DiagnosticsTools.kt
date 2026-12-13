@@ -171,10 +171,10 @@ private fun ToolCard(
                 Text(title, color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text(summary, color = K.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 when {
-                    busy -> Text("Running", color = K.cyan, fontSize = 12.sp)
+                    busy -> Text("Test in progress", color = K.cyan, fontSize = 12.sp)
                     failed -> Text("Check error", color = K.amber, fontSize = 12.sp)
                     hasResult -> Text("Result available", color = K.muted, fontSize = 12.sp)
-                    else -> Unit
+                    else -> Text("Ready to test", color = K.faint, fontSize = 12.sp)
                 }
             }
             if (busy) {
@@ -211,6 +211,7 @@ private fun DiagnoseTool(s: ToolsState, scope: CoroutineScope, allowed: Boolean,
             { Mobilebridge.diagnoseNetwork(target, network) }) { s.diagReport = it }
         s.diagReport = null
     }, enabled = allowed && s.diagTarget.isNotBlank(), busy = s.diagBusy)
+    if (s.diagBusy) TestActivity("Network diagnosis running", "Checking DNS, TCP and TLS. Results appear when the checks finish.")
     s.diagError?.let { Note(it, Tone.Danger) }
     s.diagReport?.let { r ->
         val stages = listOf(
@@ -309,6 +310,7 @@ private fun DNSResolverTool(s: ToolsState, scope: CoroutineScope, allowed: Boole
             enabled = allowed && !s.dnsBusy && s.dnsSelected.isNotBlank()
         )
     }
+    if (s.dnsBusy) TestActivity("DNS comparison running", "Checking resolver responses and HTTPS access.")
     if (s.dnsSelected.isNotBlank()) {
         Note("Selected for the next connection: ${s.dnsSelected}", Tone.Good)
     } else {
@@ -560,7 +562,9 @@ private fun CDNScanTool(s: ToolsState, scope: CoroutineScope, onCopy: (String) -
     val results = status.optJSONArray("results")?.let { array ->
         (0 until array.length()).mapNotNull { array.optJSONObject(it) }
     }.orEmpty()
+    if (s.cdnStarting) TestActivity("Starting CDN scan", "Preparing provider inventory and network checks.")
     if (busy || attempted > 0) {
+        if (running) Text(if (status.optBoolean("canceled")) "Stopping scan…" else "Scanning provider edges…", color = K.cyan, fontSize = 13.sp)
         if (unlimited && busy) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
                 color = K.mint, trackColor = K.stroke)
@@ -812,6 +816,7 @@ private fun FrontingTool(s: ToolsState, scope: CoroutineScope, allowed: Boolean,
         }) { s.frontReport = it }
     }, enabled = allowed && s.frontEdges.isNotBlank() && s.frontUrl.isNotBlank() &&
         (!automatic || preset?.optBoolean("supported") == true), busy = busy)
+    if (busy) TestActivity("Fronting comparison running", "Testing the selected edges and HTTPS target.")
     s.frontError?.let { Note(it, Tone.Danger) }
     s.frontReport?.let { r ->
         val autoResult = s.frontRunMode == "auto"
@@ -889,6 +894,7 @@ private fun EchTool(s: ToolsState, scope: CoroutineScope, allowed: Boolean, canS
         s.echReport = null
         scope.runTool({ s.echBusy = it }, { s.echError = it }, "ECH probe failed", { Mobilebridge.probeEch() }) { s.echReport = it }
     }, Modifier.fillMaxWidth(), enabled = allowed, busy = s.echBusy, icon = KIcons.Key)
+    if (s.echBusy) TestActivity("ECH check running", "Requesting and validating the retry configuration.")
     s.echError?.let { Note(it, Tone.Danger) }
     s.echReport?.let { r ->
         KeyValue("Edge", r.optString("edge"), K.mint, mono = true)

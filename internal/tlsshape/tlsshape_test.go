@@ -546,3 +546,20 @@ func TestCustomECHAndH2UpstreamAreScoped(t *testing.T) {
 		t.Fatalf("unexpected custom routes: %+v", got)
 	}
 }
+
+func TestNoneFingerprintLeavesCoreDefault(t *testing.T) {
+	o, err := ParseOptions("none", "auto", "off")
+	if err != nil || o.Fingerprint != None {
+		t.Fatalf("none fingerprint: %v, %v", o, err)
+	}
+	fp, ok := FingerprintByName(None)
+	if !ok || len(fp.Args()) != 0 {
+		t.Fatal("none must not add custom fingerprint flags")
+	}
+	p := aether.Profile{Label: "H2", Args: []string{"--masque", "--h2", "--tls-ciphers", "custom", "--disable-grease"}}
+	for _, candidate := range ApplyForCore([]aether.Profile{p}, o, nil, "2.5.1") {
+		if candidate.Has("--tls-ciphers") || candidate.Has("--disable-grease") {
+			t.Fatal("none retained custom fingerprint flags")
+		}
+	}
+}

@@ -165,7 +165,7 @@ func runTLSCalibration(ctx context.Context, u *term, opts tlsshape.Options) int 
 
 func runTLSCalibrate(args []string) int {
 	fs := flag.NewFlagSet("tls-calibrate", flag.ContinueOnError)
-	fp := fs.String("fingerprint", "auto", "auto, chrome, firefox, semi-python or go")
+	fp := fs.String("fingerprint", "auto", "auto, none, chrome, firefox, semi-python or go")
 	sni := fs.String("sni", "auto", "auto, a MASQUE server name, or comma-separated names to compare")
 	fragment := fs.String("fragment", "auto", "auto, off, or size/delay such as "+tlsshape.DefaultFragment)
 	if err := fs.Parse(args); err != nil {

@@ -206,6 +206,25 @@ func shapeProfiles(profiles []aether.Profile, o tlsshape.Options, r *tlsshape.Re
 
 var calibrateMu sync.Mutex
 var manualTLSActive atomic.Bool
+var manualTLSProgress struct {
+	sync.Mutex
+	status string
+	cancel context.CancelFunc
+}
+
+func AetherTLSCalibrationStatus() string {
+	manualTLSProgress.Lock()
+	defer manualTLSProgress.Unlock()
+	return manualTLSProgress.status
+}
+
+func CancelAetherTLSCalibration() {
+	manualTLSProgress.Lock()
+	defer manualTLSProgress.Unlock()
+	if manualTLSProgress.cancel != nil {
+		manualTLSProgress.cancel()
+	}
+}
 
 func beginManualTLSCalibration() (func(), error) {
 	if !calibrateMu.TryLock() {
@@ -241,11 +260,36 @@ func CalibrateAetherTLS(privateDir string) (string, error) {
 	if key == "" {
 		return "", errors.New("cannot measure without a stable network identity")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	parent, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	ctx, stop := context.WithTimeout(parent, 90*time.Second)
+	defer stop()
+	manualTLSProgress.Lock()
+	manualTLSProgress.status = "Checking reachable gateways"
+	manualTLSProgress.cancel = cancel
+	manualTLSProgress.Unlock()
+	defer func() {
+		manualTLSProgress.Lock()
+		manualTLSProgress.status = ""
+		manualTLSProgress.cancel = nil
+		manualTLSProgress.Unlock()
+	}()
 	config := tlsCalibrationConfig(privateDir)
 	config.GatewayLimit = 4
+	completed, passed := 0, 0
+	config.Progress = func(t tlsshape.Trial) {
+		manualTLSProgress.Lock()
+		defer manualTLSProgress.Unlock()
+		completed++
+		if t.OK > 0 {
+			passed++
+		}
+		manualTLSProgress.status = fmt.Sprintf("%d TLS combinations checked · %d answered", completed, passed)
+	}
 	r := tlsshape.Calibrate(ctx, o, config)
+	if parent.Err() != nil {
+		return "Measurement cancelled; previous results kept.", nil
+	}
 	if tlsNetworkKey() != key || currentAetherTLS().Key() != o.Key() {
 		return "", errors.New("network or TLS settings changed during measurement; result not saved")
 	}

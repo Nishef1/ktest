@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
 import mobilebridge.Mobilebridge
 import org.json.JSONObject
 
-internal val aetherFingerprints = listOf("auto", "chrome", "firefox", "semi-python", "go")
+internal val aetherFingerprints = listOf("auto", "none", "chrome", "firefox", "semi-python", "go")
 
 internal data class AetherRouteField(val key: String, val label: String, val hint: String = "Auto")
 
@@ -102,6 +102,7 @@ internal class AetherTlsState(preferences: SharedPreferences) {
     var details by mutableStateOf("")
     var showDetails by mutableStateOf(false)
     var comparing by mutableStateOf(false)
+    var measuring by mutableStateOf(false)
     var capabilities by mutableStateOf("")
 }
 
@@ -186,9 +187,10 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                     fingerprint = fp
                     message = ""
                     error = ""
-                }, label = { Text(fp) }, enabled = canMeasure && !busy)
+                }, label = { Text(if (fp == "none") "None" else fp) }, enabled = canMeasure && !busy)
             }
         }
+        if (fingerprint == "none") Note("Core default TLS handshake. No custom fingerprint or automatic fingerprint selection.")
         OutlinedTextField(
             value = sni, onValueChange = { sni = it; message = ""; error = "" }, modifier = Modifier.fillMaxWidth(),
             label = { Text("MASQUE SNI") },
@@ -333,18 +335,26 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         var depth by rememberSaveable { mutableStateOf("quick") }
         var progress by remember { mutableStateOf("") }
         var expandedResults by rememberSaveable { mutableStateOf(false) }
-        LaunchedEffect(comparing) {
-            progress = ""
-            while (comparing) {
-                progress = withContext(Dispatchers.IO) { Mobilebridge.aetherNativeComparisonStatus() }
-                delay(500)
+        val measuring = state.measuring
+        if (comparing || measuring) {
+            WhileVisible {
+                while (true) {
+                    progress = withContext(Dispatchers.IO) {
+                        if (comparing) Mobilebridge.aetherNativeComparisonStatus()
+                        else Mobilebridge.aetherTLSCalibrationStatus()
+                    }
+                    delay(500)
+                }
             }
         }
         if (customTLS) Note("Normal TLS diagnostics are unavailable with saved custom TLS or H2 upstream settings.", Tone.Warn)
         Note("TLS reachability is preliminary. Only a real MASQUE H2 tunnel with verified HTTPS can confirm a usable SNI.")
-        SecondaryButton("Measure TLS candidates", {
+        SecondaryButton(if (measuring) "Measuring TLS…" else "Measure TLS candidates", {
             if (canStart() && !busy && !state.dirty && !customTLS) {
                 busy = true
+                state.measuring = true
+                progress = ""
+                error = ""
                 state.diagnosticMessage = true
                 message = ""
                 scope.launch {
@@ -360,11 +370,16 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                     } catch (e: Exception) {
                         error = e.message ?: "Measurement failed"
                     } finally {
+                        state.measuring = false
                         busy = false
                     }
                 }
             }
-        }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty && !customTLS, busy = busy && !comparing)
+        }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty && !customTLS, busy = measuring)
+        if (measuring) {
+            TestActivity("TLS measurement running", progress.ifBlank { "Preparing network…" })
+            SecondaryButton("Cancel TLS measurement", { Mobilebridge.cancelAetherTLSCalibration() }, Modifier.fillMaxWidth())
+        }
         Segmented(listOf("quick" to "Quick", "deep" to "Deep"), depth,
             { depth = it }, enabled = !busy)
         Note(if (depth == "deep") "Up to 8 candidates · 8 minutes · HTTPS and transfer verification"
@@ -373,6 +388,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             if (canStart() && !busy && !state.dirty && !customTLS) {
                 busy = true
                 comparing = true
+                progress = ""
                 state.diagnosticMessage = true
                 expandedResults = false
                 error = ""
@@ -398,7 +414,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             }
         }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty && !customTLS, busy = comparing)
         if (comparing) {
-            Note(progress.ifBlank { "Preparing candidates…" })
+            TestActivity("H2 comparison running", progress.ifBlank { "Preparing candidates…" })
             SecondaryButton("Cancel comparison", {
                 Mobilebridge.cancelAetherNativeComparison()
             }, Modifier.fillMaxWidth())

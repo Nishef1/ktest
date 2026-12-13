@@ -23,6 +23,7 @@ type Fingerprint struct {
 }
 
 const (
+	None       = "none"
 	Chrome     = "chrome"
 	Firefox    = "firefox"
 	SemiPython = "semi-python"
@@ -55,6 +56,11 @@ var Fingerprints = []Fingerprint{
 // FingerprintByName finds a fingerprint by its PattNG name.
 func FingerprintByName(name string) (Fingerprint, bool) {
 	name = strings.ToLower(strings.TrimSpace(name))
+	if name == None {
+		f := Fingerprints[0]
+		f.Name, f.Title = None, "None (core default)"
+		return f, true
+	}
 	for _, f := range Fingerprints {
 		if f.Name == name {
 			return f, true
@@ -66,7 +72,7 @@ func FingerprintByName(name string) (Fingerprint, bool) {
 // Args are the core options of this fingerprint. Chrome is the core's own
 // default and adds none, so existing profiles keep their identity.
 func (f Fingerprint) Args() []string {
-	if f.Name == Chrome || f.Name == "" {
+	if f.Name == None || f.Name == Chrome || f.Name == "" {
 		return nil
 	}
 	args := []string{"--tls-ciphers", f.Ciphers}

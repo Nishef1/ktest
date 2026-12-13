@@ -318,6 +318,18 @@ internal fun ResultBadge(ok: Boolean?, text: String) {
 @Composable
 internal fun Hairline() = HorizontalDivider(color = K.stroke, thickness = 1.dp)
 
+@Composable
+internal fun TestActivity(label: String, detail: String) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CircularProgressIndicator(Modifier.size(16.dp), color = K.cyan, strokeWidth = 2.dp)
+            Text(label, color = K.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp), color = K.cyan, trackColor = K.stroke)
+        Text(detail, color = K.muted, fontSize = 12.sp, lineHeight = 17.sp)
+    }
+}
+
 internal fun formatDuration(seconds: Long): String {
     val h = seconds / 3600
     val m = (seconds % 3600) / 60

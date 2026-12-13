@@ -27,7 +27,7 @@ var FragmentCandidates = []string{DefaultFragment, "1-3/1-3", "3-8/5-15", "16-32
 
 // Options are the user's choices. Each is Auto unless the user set it.
 type Options struct {
-	// Fingerprint: auto, chrome, firefox, semi-python or go.
+	// Fingerprint: auto, none, chrome, firefox, semi-python or go.
 	Fingerprint string
 	// SNI: auto, a server name, or comma-separated names to measure among.
 	SNI string
@@ -41,7 +41,7 @@ func ParseOptions(fingerprint, sni, fragment string) (Options, error) {
 	o := Options{Fingerprint: norm(fingerprint), SNI: norm(sni), Fragment: norm(fragment)}
 	if o.Fingerprint != Auto {
 		if _, ok := FingerprintByName(o.Fingerprint); !ok {
-			return Options{}, fmt.Errorf("TLS fingerprint %q: use auto, chrome, firefox, semi-python or go", fingerprint)
+			return Options{}, fmt.Errorf("TLS fingerprint %q: use auto, none, chrome, firefox, semi-python or go", fingerprint)
 		}
 	}
 	if o.SNI != Auto {
