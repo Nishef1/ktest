@@ -361,10 +361,10 @@ class ProxyService : Service() {
                     return START_NOT_STICKY
                 }
                 if (!automaticRecovery) automaticRecoveryAttempts = 0
-                val options = if (automaticRecovery) activeOptions ?: return START_NOT_STICKY
-                    else ConnectionOptions.read(this)
-                activeOptions = options
                 val mode = intent.getStringExtra(EXTRA_MODE) ?: "balanced"
+                val options = if (automaticRecovery) activeOptions ?: return START_NOT_STICKY
+                    else ConnectionOptions.read(this).forMode(mode)
+                activeOptions = options
                 val upstream = connectionUpstream(mode, intent.getStringExtra(EXTRA_UPSTREAM).orEmpty())
                 val method = intent.getStringExtra(EXTRA_METHOD) ?: "auto"
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: mode.replaceFirstChar { it.uppercase() }

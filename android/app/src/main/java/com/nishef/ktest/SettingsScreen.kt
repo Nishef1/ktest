@@ -785,7 +785,7 @@ private fun ManualDnsPanel(saved: String, editable: Boolean, canStart: () -> Boo
             }
         }, Modifier.fillMaxWidth(), enabled = editable)
         Note("DNS filtering blocks known advertising and tracking domains. It cannot remove ads served from the same domain as content or traffic using independent DNS.")
-        if (adBlock) Note("No unfiltered DNS fallback for this preset. Serverless requires its own DNS.", Tone.Warn)
+        if (adBlock) Note("No unfiltered DNS fallback for this preset. Serverless temporarily uses its own DNS without changing the saved preference.", Tone.Warn)
         KeyValue("Saved DNS", saved.ifBlank { "Automatic" }, mono = true)
         KField(draft, { draft = it; error = null }, "DNS IP or IP:port (empty = Auto)",
             enabled = editable, mono = true)
@@ -812,7 +812,7 @@ private fun ManualDnsPanel(saved: String, editable: Boolean, canStart: () -> Boo
             }, Modifier.weight(1f), enabled = editable && (saved.isNotBlank() || draft.isNotBlank()))
         }
         error?.let { Note(it, Tone.Warn) }
-        Note("Saved for the next connection. Standard custom DNS can use encrypted fallback. AdGuard filtering does not fall back to unfiltered DNS. Serverless requires Auto.")
+        Note("Saved for the next connection. Standard custom DNS can use encrypted fallback. AdGuard filtering does not fall back to unfiltered DNS. Serverless temporarily uses its own DNS.")
     }
 }
 

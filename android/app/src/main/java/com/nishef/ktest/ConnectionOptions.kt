@@ -32,6 +32,8 @@ internal data class ConnectionOptions(
     val splitBlockedCIDRs: String = ""
 ) {
     companion object {
+        const val DEFAULT_DNS = "94.140.14.14:53"
+
         fun read(context: Context): ConnectionOptions = from(
             context.getSharedPreferences("ktest_android", Context.MODE_PRIVATE).all
         )
@@ -41,7 +43,7 @@ internal data class ConnectionOptions(
             fun flag(key: String, default: Boolean) = values[key] as? Boolean ?: default
             fun port(key: String, default: Int) = values[key] as? Int ?: default
             return ConnectionOptions(
-                dns = string("dns_override", ""),
+                dns = string("dns_override", DEFAULT_DNS),
                 fingerprint = string("aether_fingerprint", "auto"),
                 sni = string("masque_sni", "auto"),
                 fragmentation = string("aether_fragment", "auto"),
@@ -70,6 +72,9 @@ internal data class ConnectionOptions(
         }
     }
 
+    fun forMode(mode: String): ConnectionOptions =
+        if (mode == "serverless" && dns.isNotBlank()) copy(dns = "") else this
+
     fun viaFast(mode: String): Boolean = when (mode) {
         "aether" -> aetherViaFast
         "psiphon", "tor" -> nativeViaFast
@@ -79,7 +84,7 @@ internal data class ConnectionOptions(
     /** Used only before starting an offline measurement or connection. Do not
      * silently overwrite saved values or inherit stale native globals on error. */
     fun applyToBridge(family: String, vpn: Boolean = false, mode: String = "") {
-        Mobilebridge.configureConnectionRouting(family, dns, fingerprint, sni, fragmentation,
+        Mobilebridge.configureConnectionRouting(family, forMode(mode).dns, fingerprint, sni, fragmentation,
             psiphonRegion, nativeViaAether, socksPort.toLong(), httpPort.toLong(),
             if (vpn) Mobilebridge.iranDirectDomains(splitDomains, iranDirect && mode != "serverless") else "",
             if (vpn) splitCIDRs else "", vpn && splitLAN, handshakeVia, nat64, h3Opener, goolExitLoc, aetherRoutes,
