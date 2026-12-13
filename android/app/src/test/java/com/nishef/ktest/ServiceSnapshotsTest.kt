@@ -32,6 +32,16 @@ class ServiceSnapshotsTest {
             ProxyServiceSnapshot(connectionState = "connected"), VpnServiceSnapshot()))
     }
 
+    @Test fun pendingExitAndFailedExitAreDistinct() {
+        val proxy = ProxyServiceSnapshot(connectionState = "limited", exitCheckInProgress = true)
+        assertEquals("Verifying", activeConnectionLabel(proxy, VpnServiceSnapshot()))
+        assertEquals("Exit check failed", activeConnectionLabel(
+            proxy.copy(exitCheckInProgress = false, exitCheckError = "timeout"), VpnServiceSnapshot()))
+        assertEquals("Connected", activeConnectionLabel(
+            proxy.copy(connectionState = "connected", exitCheckInProgress = false, verifiedExitIP = "192.0.2.1"),
+            VpnServiceSnapshot()))
+    }
+
     @Test fun verifiedProxyOnlyDoesNotRequireTun() {
         assertEquals("Connected", activeConnectionLabel(
             ProxyServiceSnapshot(connectionState = "connected", verifiedExitIP = "192.0.2.1"),

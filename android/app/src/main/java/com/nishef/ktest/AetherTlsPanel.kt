@@ -397,7 +397,18 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         }, Modifier.fillMaxWidth(), enabled = !busy)
         if (capabilities.isNotBlank()) Text(capabilities, color = K.muted, fontSize = 12.sp, lineHeight = 18.sp)
         if (!canMeasure) Note("Disconnect to measure: it must see this network, not the tunnel.", Tone.Warn)
-        if (message.isNotBlank()) Note(message, if (state.diagnosticMessage) Tone.Info else Tone.Good)
+        if (message.isNotBlank()) {
+            if (!state.diagnosticMessage) Note(message, Tone.Good)
+            else message.lineSequence().filter { it.isNotBlank() }.forEach { line ->
+                Note(line, when {
+                    line.startsWith("VERIFIED ·") -> Tone.Good
+                    line.startsWith("FAILED ·") -> Tone.Danger
+                    line.startsWith("LIMITED ·") || line.contains("preliminary", ignoreCase = true) ||
+                        line.contains("gateway replies", ignoreCase = true) -> Tone.Warn
+                    else -> Tone.Info
+                })
+            }
+        }
         SecondaryButton(if (showDetails) "Hide measurements" else "Show saved measurements", {
             if (showDetails) showDetails = false else {
                 scope.launch {

@@ -22,11 +22,11 @@ import (
 type nativeOptions struct {
 	method, libraryDir, stateDir string
 	// viaFast carries Aether through a private Fast proxy (carrier address).
-	viaFast    bool
-	privateDir string
-	carrier    string
+	viaFast       bool
+	privateDir    string
+	carrier       string
 	ensureCarrier func(context.Context) (string, error)
-	profile    *aether.Profile // automatic discovery preserves exact variants
+	profile       *aether.Profile // automatic discovery preserves exact variants
 	// Only sequential session launchers set this map. Parallel discovery
 	// deliberately keeps its existing identity serialization.
 	identityChecks       map[string]error
