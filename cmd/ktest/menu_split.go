@@ -182,7 +182,7 @@ func (t *terminal) splitProfilesMenu(in *input) bool {
 			names = append(names, name)
 		}
 		sort.Strings(names)
-		t.ui.Note("Saved: "+strings.Join(names, ", "))
+		t.ui.Note("Saved: " + strings.Join(names, ", "))
 		t.ui.menuOption("1", "Save current rules as profile", "New name")
 		t.ui.menuOption("2", "Load profile", "")
 		t.ui.menuOption("3", "Delete profile", "")
