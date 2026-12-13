@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
-	"sort"
 	"os/exec"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -152,12 +152,12 @@ func (t *terminal) saveSplitOptions(candidate connectOptions) {
 }
 
 type splitProfile struct {
-	Apps string `json:"apps"`
-	Domains string `json:"domains"`
-	CIDRs string `json:"cidrs"`
-	DisableLAN bool `json:"disable_lan"`
-	StrictDNS bool `json:"strict_dns"`
-	IranDirect bool `json:"iran_direct"`
+	Apps       string `json:"apps"`
+	Domains    string `json:"domains"`
+	CIDRs      string `json:"cidrs"`
+	DisableLAN bool   `json:"disable_lan"`
+	StrictDNS  bool   `json:"strict_dns"`
+	IranDirect bool   `json:"iran_direct"`
 }
 
 func snapshotSplit(o connectOptions) splitProfile {
@@ -189,17 +189,30 @@ func (t *terminal) splitProfilesMenu(in *input) bool {
 		t.ui.menuOption("0", "Back", backHint)
 		t.ui.Printf("\n  Select > ")
 		action, ok := in.read()
-		if !ok { return false }
-		if action == "" || isBackChoice(action) { return true }
-		if action != "1" && action != "2" && action != "3" { continue }
+		if !ok {
+			return false
+		}
+		if action == "" || isBackChoice(action) {
+			return true
+		}
+		if action != "1" && action != "2" && action != "3" {
+			continue
+		}
 		t.ui.Printf("  Profile name > ")
 		name, ok := in.read()
-		if !ok { return false }
+		if !ok {
+			return false
+		}
 		name = strings.TrimSpace(name)
-		if name == "" || len([]rune(name)) > 40 || strings.ContainsAny(name, "\r\n,") { continue }
+		if name == "" || len([]rune(name)) > 40 || strings.ContainsAny(name, "\r\n,") {
+			continue
+		}
 		existing := ""
 		for _, n := range names {
-			if strings.EqualFold(n, name) { existing = n; break }
+			if strings.EqualFold(n, name) {
+				existing = n
+				break
+			}
 		}
 		switch action {
 		case "1":
@@ -207,21 +220,34 @@ func (t *terminal) splitProfilesMenu(in *input) bool {
 				t.ui.Note("Choose a new name; at most 32 profiles.")
 				continue
 			}
-			if t.settings.SplitProfiles == nil { t.settings.SplitProfiles = map[string]splitProfile{} }
+			if t.settings.SplitProfiles == nil {
+				t.settings.SplitProfiles = map[string]splitProfile{}
+			}
 			t.settings.SplitProfiles[name] = snapshotSplit(t.options)
-			if !t.savePreferences() { delete(t.settings.SplitProfiles, name) }
+			if !t.savePreferences() {
+				delete(t.settings.SplitProfiles, name)
+			}
 		case "2":
 			p, found := t.settings.SplitProfiles[existing]
-			if !found { continue }
+			if !found {
+				continue
+			}
 			candidate, err := p.apply(t.options)
-			if err != nil { t.ui.Note(err.Error()); continue }
+			if err != nil {
+				t.ui.Note(err.Error())
+				continue
+			}
 			t.saveSplitOptions(candidate)
 			return true
 		case "3":
 			p, found := t.settings.SplitProfiles[existing]
-			if !found { continue }
+			if !found {
+				continue
+			}
 			delete(t.settings.SplitProfiles, existing)
-			if !t.savePreferences() { t.settings.SplitProfiles[existing] = p }
+			if !t.savePreferences() {
+				t.settings.SplitProfiles[existing] = p
+			}
 		}
 	}
 }
