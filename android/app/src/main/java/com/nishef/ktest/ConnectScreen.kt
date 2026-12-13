@@ -116,16 +116,29 @@ internal fun ConnectScreen(
             Banner(error.orEmpty(), Tone.Danger, onDismissError)
         }
         if (scanBusy) Note("A CDN scan is running. Stop it in Tools before connecting or testing routes.", Tone.Warn)
-        if (state != LinkState.Active) ModeCard(activeMode, !locked, onMode)
+        val active = state == LinkState.Active
         var connectionOptionsOpen by rememberSaveable { mutableStateOf(false) }
-        if (state != LinkState.Active) ConnectionOptionsSummary(coverage, destinationFamily, locked, connectionOptionsOpen) {
-            connectionOptionsOpen = !connectionOptionsOpen
+        var nativeDetailsOpen by rememberSaveable(activeMode.id) { mutableStateOf(false) }
+        if (!active) {
+            ModeCard(activeMode, !locked, onMode)
+            if (activeMode.id in nativeModes) {
+                NativeMethodPanel(activeMode.id, nativeMethod, onNativeMethod, !locked, state)
+            }
+            ConnectionOptionsSummary(coverage, destinationFamily, locked, connectionOptionsOpen) {
+                connectionOptionsOpen = !connectionOptionsOpen
+            }
+            if (connectionOptionsOpen) ConnectionOptionsControls(
+                coverage, destinationFamily, locked, onCoverage, onDestinationFamily)
+            if (activeMode.available && activeMode.id in listOf("balanced", "aether")) {
+                UpstreamPanel(activeMode.id, upstream, onUpstream, !locked)
+            }
         }
-        if (state != LinkState.Active && connectionOptionsOpen) ConnectionOptionsControls(
-            coverage, destinationFamily, locked, onCoverage, onDestinationFamily)
-        PublicIpPanel(state == LinkState.Active, destinationFamily, !locked || state == LinkState.Active,
-            verifiedExit, exitBusy, exitError)
-        if (state == LinkState.Active) {
+        if (activeMode.id == "serverless") {
+            Note("Serverless uses the ISP's public IP. VPN coverage routes device apps through the local Xray core; it does not create a foreign exit.", Tone.Warn)
+            if (destinationFamily != "both") Note("Single-family mode disables FakeDNS and CDN destination rewrites to enforce numeric destinations. Both preserves the native profile.", Tone.Warn)
+        }
+        PublicIpPanel(active, destinationFamily, !locked || active, verifiedExit, exitBusy, exitError)
+        if (active) {
             if (coverage != "proxy" && vpnActive) {
                 Panel {
                     SectionLabel("Active VPN")
@@ -143,21 +156,19 @@ internal fun ConnectScreen(
             }
             EndpointsPanel(status, routeReport, checkingRoute, onCheckRoute, onCopy,
                 nativePacketRoute = vpnActive && vpnReport.optString("packet_route") == "Native Serverless SOCKS")
-        }
-        if (state == LinkState.Active) ConnectionOptionsSummary(coverage, destinationFamily, locked, connectionOptionsOpen) {
-            connectionOptionsOpen = !connectionOptionsOpen
-        }
-        if (state == LinkState.Active && connectionOptionsOpen) ConnectionOptionsControls(
-            coverage, destinationFamily, locked, onCoverage, onDestinationFamily)
-        if (activeMode.id == "serverless") {
-            Note("Serverless uses the ISP's public IP. VPN coverage routes device apps through the local Xray core; it does not create a foreign exit.", Tone.Warn)
-            if (destinationFamily != "both") Note("Single-family mode disables FakeDNS and CDN destination rewrites to enforce numeric destinations. Both preserves the native profile.", Tone.Warn)
-        }
-        if (activeMode.id in nativeModes) {
-            NativeMethodPanel(activeMode.id, nativeMethod, onNativeMethod, !locked, state)
-        }
-        if (activeMode.available && activeMode.id in listOf("balanced", "aether")) {
-            UpstreamPanel(activeMode.id, upstream, onUpstream, !locked)
+            ConnectionOptionsSummary(coverage, destinationFamily, true, connectionOptionsOpen) {
+                connectionOptionsOpen = !connectionOptionsOpen
+            }
+            if (connectionOptionsOpen) ConnectionOptionsControls(
+                coverage, destinationFamily, true, onCoverage, onDestinationFamily)
+            if (activeMode.id in nativeModes) {
+                SecondaryButton(if (nativeDetailsOpen) "Hide native method and diagnostics" else "Native method and diagnostics",
+                    { nativeDetailsOpen = !nativeDetailsOpen }, Modifier.fillMaxWidth())
+                if (nativeDetailsOpen) NativeMethodPanel(activeMode.id, nativeMethod, onNativeMethod, false, state)
+            }
+            if (activeMode.available && activeMode.id in listOf("balanced", "aether") && connectionOptionsOpen) {
+                UpstreamPanel(activeMode.id, upstream, onUpstream, false)
+            }
         }
         if ((activeMode.id == "balanced" || activeMode.id == "fast") && destinationFamily == "both") {
             RoutePlanPanel(routePlan, state == LinkState.Active, state == LinkState.Connecting,
@@ -449,7 +460,7 @@ private fun ConnectionOptionsSummary(coverage: String, destinationFamily: String
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("Connection options", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text((if (coverage == "proxy") "Proxy" else "VPN") + " · " +
+                Text((when (coverage) { "proxy" -> "Proxy"; "both" -> "VPN + proxy"; else -> "VPN" }) + " · " +
                     when (destinationFamily) { "ipv4" -> "IPv4 only"; "ipv6" -> "IPv6 only"; else -> "IPv4 + IPv6" } +
                     if (locked) " · Locked" else "", color = K.muted, fontSize = 12.sp)
             }
@@ -695,7 +706,7 @@ private fun ModeCard(active: ConnectionMode, enabled: Boolean, onMode: (String) 
             Column(Modifier.weight(1f)) {
                 Text("Connection mode", color = K.muted, fontSize = 12.sp)
                 Text(active.title, color = K.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text(active.subtitle, color = K.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(active.subtitle, color = K.muted, fontSize = 13.sp, lineHeight = 18.sp)
             }
             if (enabled) Icon(KIcons.ChevronRight, "Change mode", tint = K.muted)
             else Icon(KIcons.Lock, "Locked while connected", tint = K.faint, modifier = Modifier.size(18.dp))
@@ -767,7 +778,7 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
     var expanded by remember { mutableStateOf(false) }
     Panel {
         val needsWARP = mode == "aether" || (mode == "psiphon" && method == "psiphon-warp")
-        if (needsWARP) {
+        if (needsWARP && state != LinkState.Active) {
             val privateDir = androidx.compose.ui.platform.LocalContext.current.filesDir.absolutePath
             var identityStatus by remember(privateDir) { mutableStateOf<JSONObject?>(null) }
             LaunchedEffect(privateDir, method) {
@@ -777,7 +788,7 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
             }
             val valid = identityStatus?.optInt("valid", -1) ?: -1
             if (valid >= 0) {
-                Note("Saved WARP identities: $valid. Aether can register missing keys automatically; manage or back up keys in Settings. A key is not proof of a working connection.",
+                Note(if (valid == 0) "No saved WARP key. Aether will attempt registration automatically." else "Saved WARP identities: $valid · manage in Settings.",
                     if (valid == 0) Tone.Warn else Tone.Info)
             }
         }

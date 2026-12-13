@@ -13,6 +13,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -132,6 +133,7 @@ internal fun SettingsScreen(
     }
 
     var category by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    val categoryState = rememberSaveableStateHolder()
     var savedValues by remember(preferences) { mutableStateOf(preferences.all) }
     val saved = ConnectionOptions.from(savedValues)
     DisposableEffect(preferences) {
@@ -142,7 +144,7 @@ internal fun SettingsScreen(
         savedValues = preferences.all
         onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    var showPorts by remember { mutableStateOf(false) }
+    var showPorts by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var savedSocksPort by s::savedSocksPort
     var savedHttpPort by s::savedHttpPort
     var socksPort by s::socksPort
@@ -155,7 +157,7 @@ internal fun SettingsScreen(
         val categories = listOf("Connection", "Advanced", "Maintenance", "About")
         Segmented(categories.mapIndexed { index, title -> index.toString() to title },
             category.toString(), { category = it.toInt() })
-        if (category == 0) {
+        if (category == 0) categoryState.SaveableStateProvider(0) {
         if (!targetsEditable) Note("Connection settings are locked while the service or route work is active.")
         ManualDnsPanel(saved.dns, targetsEditable, canStart) { value ->
             preferences.edit().putString("dns_override", value).apply()
@@ -241,7 +243,7 @@ internal fun SettingsScreen(
         ActiveSettingsPanel(saved, savedValues, active, coreStatus, serviceState, vpnServiceState, onRefreshCore)
 
         }
-        if (category == 1) {
+        if (category == 1) categoryState.SaveableStateProvider(1) {
         AetherTlsPanel(s.tls, scope, preferences, privateDir, targetsEditable && !manualTesting, canStart)
 
         RouteTargetsPanel(routeTargets, scope, privateDir, targetsEditable, canStart,
@@ -379,7 +381,7 @@ internal fun SettingsScreen(
         }
 
         }
-        if (category == 2) {
+        if (category == 2) categoryState.SaveableStateProvider(2) {
         AetherIdentityBackupPanel(s.identity, scope, privateDir, nativeLibraryDir, targetsEditable && !manualTesting, canStart)
 
         Panel {
@@ -414,7 +416,7 @@ internal fun SettingsScreen(
         }
 
         }
-        if (category == 3) {
+        if (category == 3) categoryState.SaveableStateProvider(3) {
         Panel {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppMark(48.dp)

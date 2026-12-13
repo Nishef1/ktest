@@ -98,8 +98,8 @@ internal fun Panel(
 
 @Composable
 internal fun SectionLabel(text: String, color: Color = K.mint) {
-    Text(text.uppercase(), color = color, fontSize = 11.sp, letterSpacing = 1.4.sp,
-        fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+    Text(text, color = color, fontSize = 13.sp, letterSpacing = 0.2.sp,
+        fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
 }
 
 @Composable
@@ -130,8 +130,8 @@ internal fun StatusPill(text: String, color: Color, modifier: Modifier = Modifie
     ) {
         Box(Modifier.size(7.dp).background(color, CircleShape))
         Spacer(Modifier.width(7.dp))
-        Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.4.sp)
+        Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.1.sp)
     }
 }
 
@@ -161,7 +161,7 @@ internal fun PrimaryButton(
                 Spacer(Modifier.width(10.dp))
             }
             Text(text, color = if (enabled && !busy) K.bg else K.muted, fontWeight = FontWeight.SemiBold,
-                fontSize = 15.sp)
+                fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }
@@ -185,7 +185,8 @@ internal fun SecondaryButton(
             Icon(icon, null, Modifier.size(17.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+        Text(text, fontWeight = FontWeight.Medium, fontSize = 14.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -203,7 +204,7 @@ internal fun KField(
         shape = RoundedCornerShape(14.dp),
         textStyle = TextStyle(fontSize = 14.sp, fontFamily = if (mono) K.mono else FontFamily.Default),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, autoCorrectEnabled = false),
-        supportingText = supporting?.let { { Text(it, fontSize = 11.sp) } },
+        supportingText = supporting?.let { { Text(it, fontSize = 12.sp, lineHeight = 17.sp) } },
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = K.mint, unfocusedBorderColor = K.stroke,
             disabledBorderColor = K.stroke, focusedLabelColor = K.mint,
@@ -225,7 +226,7 @@ internal fun Segmented(
         Modifier.fillMaxWidth().selectableGroup().clip(shape).background(K.bg).border(1.dp, K.stroke, shape).padding(4.dp)
     ) {
         val rows = when {
-            maxWidth < 244.dp && options.size > 2 -> options.chunked(1)
+            (maxWidth < 244.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f) && options.size > 2 -> options.chunked(1)
             maxWidth < 440.dp && options.size == 4 -> options.chunked(2)
             else -> listOf(options)
         }
@@ -263,7 +264,7 @@ internal fun Note(text: String, tone: Tone = Tone.Info, modifier: Modifier = Mod
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Icon(icon, null, tint = color, modifier = Modifier.padding(top = 1.dp).size(14.dp))
         Spacer(Modifier.width(8.dp))
-        Text(text, color = if (tone == Tone.Info) K.muted else color, fontSize = 12.sp, lineHeight = 17.sp)
+        Text(text, color = if (tone == Tone.Info) K.muted else color, fontSize = 13.sp, lineHeight = 19.sp)
     }
 }
 
@@ -288,11 +289,22 @@ internal fun Banner(text: String, tone: Tone, onDismiss: (() -> Unit)? = null) {
 
 @Composable
 internal fun KeyValue(label: String, value: String, valueColor: Color = K.text, mono: Boolean = false) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = K.muted, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(end = 12.dp))
-        Text(value, color = valueColor, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-            textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1.35f),
-            fontFamily = if (mono) K.mono else FontFamily.Default)
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 280.dp || fontScale >= 1.3f || value.length > 48 || value.contains('\n')) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(label, color = K.muted, fontSize = 13.sp)
+                Text(value, color = valueColor, fontSize = 14.sp, lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium, fontFamily = if (mono) K.mono else FontFamily.Default)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, color = K.muted, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                Text(value, color = valueColor, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1.35f),
+                    fontFamily = if (mono) K.mono else FontFamily.Default)
+            }
+        }
     }
 }
 

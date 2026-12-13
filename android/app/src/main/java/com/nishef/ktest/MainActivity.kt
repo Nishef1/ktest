@@ -39,6 +39,7 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -127,6 +128,7 @@ private fun KTestApp(appState: KTestActivityState) {
     val scope = appState.viewModelScope
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val scrolls = listOf(rememberScrollState(), rememberScrollState(), rememberScrollState())
+    val pageState = rememberSaveableStateHolder()
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val wideNavigation = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
     // The floating tab bar sits above the system navigation bar (3-button mode
@@ -417,7 +419,7 @@ private fun KTestApp(appState: KTestActivityState) {
             Brush.verticalGradient(listOf(glow.copy(alpha = if (linkState == LinkState.Active || linkState == LinkState.Connecting) .14f else .9f), Color.Transparent))
         ))
         Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
-            if (wideNavigation && !keyboardVisible) {
+            if (wideNavigation) {
                 NavigationRail(
                     modifier = Modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
                     containerColor = K.surface,
@@ -433,16 +435,19 @@ private fun KTestApp(appState: KTestActivityState) {
                 }
             }
             Column(Modifier.weight(1f).fillMaxHeight().then(
-                if (wideNavigation && !keyboardVisible) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                if (wideNavigation) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                 else Modifier
             )) {
             Header(linkState, proxySnapshot, vpnSnapshot)
             AnimatedContent(tab, Modifier.weight(1f).fillMaxWidth().imePadding(), label = "tab",
                 contentAlignment = Alignment.TopCenter,
                 transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) }) { page ->
+                pageState.SaveableStateProvider(page) {
+                BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                val gutter = if (maxWidth < 360.dp) 12.dp else 20.dp
                 Column(
                     Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(scrolls[page])
-                        .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 24.dp)
+                        .padding(horizontal = gutter).padding(top = 8.dp, bottom = 24.dp)
                 ) {
                     when (page) {
                         0 -> ConnectScreen(
@@ -614,6 +619,8 @@ private fun KTestApp(appState: KTestActivityState) {
                             openUrl = openUrl
                         )
                     }
+                }
+                }
                 }
             }
             // Reserve the tab bar's actual measured height rather than overlaying

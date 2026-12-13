@@ -46,15 +46,16 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                             preferences: SharedPreferences) {
     val context = LocalContext.current.applicationContext
     var open by rememberSaveable { mutableStateOf(false) }
-    var mode by remember(saved.splitMode) { mutableStateOf(saved.splitMode) }
-    var selected by remember(saved.splitPackages) { mutableStateOf(saved.splitPackages) }
+    var mode by rememberSaveable(saved.splitMode) { mutableStateOf(saved.splitMode) }
+    var selectedText by rememberSaveable(saved.splitPackages) { mutableStateOf(saved.splitPackages.sorted().joinToString("\n")) }
+    val selected = remember(selectedText) { selectedText.lineSequence().filter { it.isNotBlank() }.toSet() }
     var apps by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var search by rememberSaveable { mutableStateOf("") }
-    var domains by remember(saved.splitDomains) { mutableStateOf(saved.splitDomains) }
-    var cidrs by remember(saved.splitCIDRs) { mutableStateOf(saved.splitCIDRs) }
-    var lan by remember(saved.splitLAN) { mutableStateOf(saved.splitLAN) }
-    var blockedDomains by remember(saved.splitBlockedDomains) { mutableStateOf(saved.splitBlockedDomains) }
-    var blockedCIDRs by remember(saved.splitBlockedCIDRs) { mutableStateOf(saved.splitBlockedCIDRs) }
+    var domains by rememberSaveable(saved.splitDomains) { mutableStateOf(saved.splitDomains) }
+    var cidrs by rememberSaveable(saved.splitCIDRs) { mutableStateOf(saved.splitCIDRs) }
+    var lan by rememberSaveable(saved.splitLAN) { mutableStateOf(saved.splitLAN) }
+    var blockedDomains by rememberSaveable(saved.splitBlockedDomains) { mutableStateOf(saved.splitBlockedDomains) }
+    var blockedCIDRs by rememberSaveable(saved.splitBlockedCIDRs) { mutableStateOf(saved.splitBlockedCIDRs) }
     val dirty = mode != saved.splitMode || selected != saved.splitPackages || domains != saved.splitDomains ||
         cidrs != saved.splitCIDRs || lan != saved.splitLAN || blockedDomains != saved.splitBlockedDomains || blockedCIDRs != saved.splitBlockedCIDRs
     val scope = rememberCoroutineScope()
@@ -162,7 +163,7 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                 items(rows, key = { it.first }) { (pkg, title) ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
                         value = pkg in selected, enabled = editable, role = Role.Checkbox,
-                        onValueChange = { checked -> selected = if (checked) selected + pkg else selected - pkg }),
+                        onValueChange = { checked -> selectedText = (if (checked) selected + pkg else selected - pkg).sorted().joinToString("\n") }),
                         verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(pkg in selected, onCheckedChange = null, enabled = editable)
                         Column(Modifier.weight(1f)) {
@@ -189,7 +190,7 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
             }
             Note("Domain rules require ordinary VPN DNS or a named SOCKS destination. Serverless retains its own DNS: clear domain/IP rules before using that mode. App-level Block is not supported on Android.")
             if (dirty) SecondaryButton("Discard routing changes", {
-                mode = saved.splitMode; selected = saved.splitPackages
+                mode = saved.splitMode; selectedText = saved.splitPackages.sorted().joinToString("\n")
                 domains = saved.splitDomains; cidrs = saved.splitCIDRs; lan = saved.splitLAN
                 blockedDomains = saved.splitBlockedDomains; blockedCIDRs = saved.splitBlockedCIDRs
             }, Modifier.fillMaxWidth(), enabled = editable)
