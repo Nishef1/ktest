@@ -158,6 +158,9 @@ internal fun ConnectScreen(
                 Panel {
                     SectionLabel("Active connection")
                     status.optString("method").takeIf { it.isNotBlank() }?.let { KeyValue("Selected transport", it) }
+                    verifiedExit?.optString("country")?.takeIf { it.isNotBlank() }?.let {
+                        KeyValue("Verified exit country", countryLabel(it))
+                    }
                     var transportDetails by rememberSaveable { mutableStateOf(false) }
                     if (transportDetails) {
                         status.optString("tls_summary").takeIf { it.isNotBlank() }?.let { KeyValue("Effective transport options", it) }
@@ -784,6 +787,65 @@ private fun ModeCard(active: ConnectionMode, enabled: Boolean, onMode: (String) 
 }
 
 @Composable
+private fun ConnectionCountryControl(mode: String, method: String, enabled: Boolean) {
+    val countryKey = when {
+        mode == "psiphon" -> "psiphon_region"
+        mode != "aether" -> return
+        method.startsWith("gool-") -> "aether_gool_exit_loc"
+        method in setOf("masque-h2", "masque-h3") -> "masque_country"
+        method == "wireguard" -> "wg_country"
+        method in setOf("mim-h2", "mim-h3") -> "mim_country"
+        method == "wiw" -> "wiw_country"
+        else -> return
+    }
+    val prefs = androidx.compose.ui.platform.LocalContext.current
+        .getSharedPreferences("ktest_android", android.content.Context.MODE_PRIVATE)
+    var saved by remember(prefs) { mutableStateOf(ConnectionOptions.from(prefs.all)) }
+    DisposableEffect(prefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            saved = ConnectionOptions.from(prefs.all)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        saved = ConnectionOptions.from(prefs.all)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val value = when (countryKey) {
+        "psiphon_region" -> saved.psiphonRegion
+        "aether_gool_exit_loc" -> saved.goolExitLoc
+        else -> aetherRouteValues(saved.aetherRoutes)?.optString(countryKey).orEmpty()
+    }
+    var error by remember(countryKey) { mutableStateOf("") }
+    val modern = remember { Mobilebridge.aetherModernOptionsAvailable() }
+    Hairline()
+    CountryPicker(value, { choice ->
+        if (enabled) {
+            error = runCatching {
+                val current = ConnectionOptions.from(prefs.all)
+                when (countryKey) {
+                    "psiphon_region" -> prefs.edit().putString(countryKey, choice).apply()
+                    "aether_gool_exit_loc" -> {
+                        Mobilebridge.validateAetherTransportLocation(current.handshakeVia, current.nat64, current.h3Opener, choice)
+                        prefs.edit().putString(countryKey, choice).apply()
+                    }
+                    else -> {
+                        val routes = JSONObject(current.aetherRoutes)
+                        if (choice == "auto") routes.remove(countryKey) else routes.put(countryKey, choice)
+                        val normalized = Mobilebridge.normalizeAetherRouteSettings(routes.toString(), current.sni,
+                            current.socksPort.toLong(), current.httpPort.toLong())
+                        prefs.edit().putString("aether_route_options", normalized).apply()
+                    }
+                }
+            }.exceptionOrNull()?.message.orEmpty()
+        }
+    }, "Exit country", enabled = enabled && (countryKey != "aether_gool_exit_loc" || modern),
+        defaultValue = if (mode == "psiphon") "" else "auto")
+    if (error.isNotBlank()) Note(error, Tone.Danger)
+    else if (countryKey == "aether_gool_exit_loc" && !modern) Note("Gool country selection requires Aether 2.5 or newer.", Tone.Warn)
+    else Text("Applies on next connection · availability is verified at connection time.",
+        color = K.muted, fontSize = 12.sp, lineHeight = 16.sp)
+}
+
+@Composable
 private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -> Unit, enabled: Boolean, state: LinkState) {
     val choices = remember(mode) {
         runCatching {
@@ -798,21 +860,6 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
     }
     var expanded by remember { mutableStateOf(false) }
     Panel {
-        val needsWARP = mode == "aether" || (mode == "psiphon" && method == "psiphon-warp")
-        if (needsWARP && state != LinkState.Active) {
-            val privateDir = androidx.compose.ui.platform.LocalContext.current.filesDir.absolutePath
-            var identityStatus by remember(privateDir) { mutableStateOf<JSONObject?>(null) }
-            LaunchedEffect(privateDir, method) {
-                identityStatus = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching { JSONObject(Mobilebridge.aetherIdentityStatus(privateDir)) }.getOrNull()
-                }
-            }
-            val valid = identityStatus?.optInt("valid", -1) ?: -1
-            if (valid >= 0) {
-                Note(if (valid == 0) "No saved WARP key. Aether will attempt registration automatically." else "Saved WARP identities: $valid · manage in Settings.",
-                    if (valid == 0) Tone.Warn else Tone.Info)
-            }
-        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(KIcons.Bolt, K.cyan)
             Spacer(Modifier.width(14.dp))
@@ -843,6 +890,24 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
                 }
             }
         }
+        if (state != LinkState.Active) {
+            ConnectionCountryControl(mode, method, enabled)
+        }
+        val needsWARP = mode == "aether" || (mode == "psiphon" && method == "psiphon-warp")
+        if (needsWARP && state != LinkState.Active) {
+            val privateDir = androidx.compose.ui.platform.LocalContext.current.filesDir.absolutePath
+            var identityStatus by remember(privateDir) { mutableStateOf<JSONObject?>(null) }
+            LaunchedEffect(privateDir, method) {
+                identityStatus = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { JSONObject(Mobilebridge.aetherIdentityStatus(privateDir)) }.getOrNull()
+                }
+            }
+            val valid = identityStatus?.optInt("valid", -1) ?: -1
+            if (valid >= 0) {
+                Note(if (valid == 0) "No saved WARP key. Aether will attempt registration automatically." else "Saved WARP identities: $valid · manage in Settings.",
+                    if (valid == 0) Tone.Warn else Tone.Info)
+            }
+        }
         if (choices.isEmpty()) {
             Note(if (mode == "serverless") "Serverless profiles unavailable. Check the pinned Xray bundle."
                 else "Native method catalog unavailable. Check the packaged Aether core before starting.", Tone.Warn)
@@ -858,45 +923,20 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
                 .getSharedPreferences("ktest_android", android.content.Context.MODE_PRIVATE)
             var viaFast by remember(prefs) { mutableStateOf(prefs.getBoolean("aether_via_fast", false)) }
             var savedFragment by remember(prefs) { mutableStateOf(ConnectionOptions.from(prefs.all).fragmentation) }
-            var savedGoolCountry by remember(prefs) { mutableStateOf(ConnectionOptions.from(prefs.all).goolExitLoc) }
             var savedRoutes by remember(prefs) { mutableStateOf(ConnectionOptions.from(prefs.all).aetherRoutes) }
             DisposableEffect(prefs) {
                 val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
                     if (key == null || key == "aether_fragment") savedFragment = ConnectionOptions.from(prefs.all).fragmentation
-                    if (key == null || key == "aether_gool_exit_loc") savedGoolCountry = ConnectionOptions.from(prefs.all).goolExitLoc
                     if (key == null || key == "aether_route_options") savedRoutes = ConnectionOptions.from(prefs.all).aetherRoutes
                     if (key == null || key == "aether_via_fast") viaFast = prefs.getBoolean("aether_via_fast", false)
                 }
                 prefs.registerOnSharedPreferenceChangeListener(listener)
                 savedFragment = ConnectionOptions.from(prefs.all).fragmentation
-                savedGoolCountry = ConnectionOptions.from(prefs.all).goolExitLoc
                 savedRoutes = ConnectionOptions.from(prefs.all).aetherRoutes
                 viaFast = prefs.getBoolean("aether_via_fast", false)
                 onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
-            if (method == "auto" || method in setOf("gool-h2", "gool-h3")) {
-                CountryPicker(savedGoolCountry, { value ->
-                    savedGoolCountry = value
-                    prefs.edit().putString("aether_gool_exit_loc", value).apply()
-                }, "Gool exit country", enabled = enabled && Mobilebridge.aetherModernOptionsAvailable())
-                if (savedGoolCountry.lowercase() !in setOf("", "auto", "off", "any")) {
-                    Note(when {
-                        !Mobilebridge.aetherModernOptionsAvailable() -> "Requested Gool country needs Aether 2.5 or newer."
-                        method == "auto" -> "Country policy applies to Gool only; Auto may select another method."
-                        else -> "The requested country is checked by Aether before accepting the tunnel."
-                    }, if (method == "auto" || !Mobilebridge.aetherModernOptionsAvailable()) Tone.Warn else Tone.Info)
-                }
-            }
             val routeValues = remember(savedRoutes) { aetherRouteValues(savedRoutes) }
-            val countryKey = when (method) {
-                "masque-h2", "masque-h3" -> "masque_country"
-                "wireguard" -> "wg_country"
-                "mim-h2", "mim-h3" -> "mim_country"
-                "wiw" -> "wiw_country"
-                else -> ""
-            }
-            val country = routeValues?.optString(countryKey).orEmpty()
-            if (countryKey.isNotEmpty() && configuredRouteValue(country)) KeyValue("Requested exit country", country)
             val customCount = aetherRouteGroups.values.flatten().count { configuredRouteValue(routeValues?.optString(it.key).orEmpty()) }
             if (customCount > 0) {
                 KeyValue("Saved advanced policies", "$customCount custom")
@@ -967,17 +1007,6 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
                 }
                 Note("Fast is a local anti-DPI helper, NOT Aether/WARP. If it fails to start, direct dialing remains available; standalone Psiphon also retries directly when the helper cannot carry it.")
             }
-        }
-        if (mode == "psiphon") {
-            val prefs = androidx.compose.ui.platform.LocalContext.current
-                .getSharedPreferences("ktest_android", android.content.Context.MODE_PRIVATE)
-            var region by remember { mutableStateOf(prefs.getString("psiphon_region", "").orEmpty()) }
-            CountryPicker(region, { code ->
-                region = code
-                prefs.edit().putString("psiphon_region", code).apply()
-            }, "Psiphon exit country", enabled = enabled, defaultValue = "")
-            Text("Psiphon is asked to leave from this country. If it has no server there, the connection fails instead of using another country.",
-                color = K.muted, fontSize = 12.sp, lineHeight = 16.sp)
         }
         var coreLog by remember(mode) { mutableStateOf("") }
         var logsOpen by rememberSaveable(mode) { mutableStateOf(false) }

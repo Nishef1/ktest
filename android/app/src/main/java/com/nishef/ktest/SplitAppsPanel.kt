@@ -2,7 +2,16 @@ package com.nishef.ktest
 
 import android.content.Intent
 import android.content.SharedPreferences
+import android.util.LruCache
+import androidx.core.graphics.drawable.toBitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
@@ -50,6 +59,8 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
     var selectedText by rememberSaveable(saved.splitPackages) { mutableStateOf(saved.splitPackages.sorted().joinToString("\n")) }
     val selected = remember(selectedText) { selectedText.lineSequence().filter { it.isNotBlank() }.toSet() }
     var apps by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    val iconPixels = with(LocalDensity.current) { 40.dp.roundToPx() }
+    val iconCache = remember(context, iconPixels) { LruCache<String, ImageBitmap>(96) }
     var search by rememberSaveable { mutableStateOf("") }
     var domains by rememberSaveable(saved.splitDomains) { mutableStateOf(saved.splitDomains) }
     var cidrs by rememberSaveable(saved.splitCIDRs) { mutableStateOf(saved.splitCIDRs) }
@@ -160,11 +171,24 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                 } else {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 288.dp)) {
                 items(rows, key = { it.first }) { (pkg, title) ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                    val appIcon by produceState<ImageBitmap?>(iconCache.get(pkg), pkg, iconPixels) {
+                        value = iconCache.get(pkg) ?: withContext(Dispatchers.IO) {
+                            runCatching {
+                                context.packageManager.getApplicationIcon(pkg)
+                                    .toBitmap(iconPixels, iconPixels).asImageBitmap()
+                            }.getOrNull()?.also { iconCache.put(pkg, it) }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).toggleable(
                         value = pkg in selected, enabled = editable, role = Role.Checkbox,
                         onValueChange = { checked -> selectedText = (if (checked) selected + pkg else selected - pkg).sorted().joinToString("\n") }),
                         verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(pkg in selected, onCheckedChange = null, enabled = editable)
+                        val icon = appIcon
+                        if (icon != null) Image(icon, contentDescription = null,
+                            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)))
+                        else Icon(KIcons.Chip, contentDescription = null, tint = K.muted, modifier = Modifier.size(40.dp))
+                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(title, color = K.text, fontSize = 14.sp)
                             Text(pkg, color = K.muted, fontSize = 11.sp)

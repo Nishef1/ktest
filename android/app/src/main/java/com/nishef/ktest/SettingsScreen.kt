@@ -140,6 +140,9 @@ internal fun SettingsScreen(
     val categoryState = rememberSaveableStateHolder()
     var savedValues by remember(preferences) { mutableStateOf(preferences.all) }
     val saved = ConnectionOptions.from(savedValues)
+    LaunchedEffect(saved.goolExitLoc, saved.aetherRoutes) {
+        s.tls.refreshExternalCountrySettings(saved)
+    }
     DisposableEffect(preferences) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, _ ->
             savedValues = prefs.all

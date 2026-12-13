@@ -2,6 +2,14 @@ package com.nishef.ktest
 
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.AlertDialog
@@ -47,8 +55,19 @@ internal fun CountryPicker(value: String, onChange: (String) -> Unit, label: Str
     }
     val display = if (value.isBlank() || value.equals(defaultValue, true)) defaultValue.ifBlank { "auto" }.replaceFirstChar { it.uppercase() }
         else value.split(",").joinToString(", ") { countryLabel(it.trim()) }
-    SecondaryButton("$label · $display", { query = ""; custom = false; open = true },
-        Modifier.fillMaxWidth(), enabled = enabled)
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(14.dp))
+        .background(K.bg).clickable(enabled = enabled, role = Role.Button) {
+            query = ""; custom = false; open = true
+        }.padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        IconTile(KIcons.Globe, K.cyan)
+        Column(Modifier.weight(1f)) {
+            Text(label, color = K.muted, fontSize = 12.sp)
+            Text(display, color = if (enabled) K.text else K.muted, fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold)
+        }
+        if (enabled) Icon(KIcons.ExpandMore, null, tint = K.cyan)
+    }
     if (open) AlertDialog(
         onDismissRequest = { open = false },
         title = { Text(label) },
@@ -63,7 +82,12 @@ internal fun CountryPicker(value: String, onChange: (String) -> Unit, label: Str
                         }
                     }
                     items(codes.filter { countryLabel(it).contains(query, true) }) { code ->
-                        TextButton({ onChange(code); open = false }, Modifier.fillMaxWidth()) { Text(countryLabel(code)) }
+                        TextButton({ onChange(code); open = false }, Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(countryLabel(code), Modifier.weight(1f), color = K.text)
+                                if (code.equals(value, true)) Icon(KIcons.Check, null, tint = K.mint)
+                            }
+                        }
                     }
                 }
             }
@@ -137,6 +161,27 @@ internal class AetherTlsState(preferences: SharedPreferences) {
     var savedRoutes by mutableStateOf(routes)
     val dirty: Boolean get() = fingerprint != savedFingerprint || sni != savedSni || fragment != savedFragment ||
         handshakeVia != savedHandshakeVia || nat64 != savedNat64 || opener != savedOpener || goolExitLoc != savedGoolExitLoc || routes != savedRoutes
+    fun refreshExternalCountrySettings(saved: ConnectionOptions) {
+        if (goolExitLoc == savedGoolExitLoc) goolExitLoc = saved.goolExitLoc
+        savedGoolExitLoc = saved.goolExitLoc
+        if (saved.aetherRoutes == savedRoutes) return
+        val old = aetherRouteValues(savedRoutes)
+        val draft = aetherRouteValues(routes)
+        val updated = aetherRouteValues(saved.aetherRoutes)
+        if (routes == savedRoutes) {
+            routes = saved.aetherRoutes
+        } else if (old != null && draft != null && updated != null) {
+            for (key in listOf("masque_country", "wg_country", "mim_country", "wiw_country")) {
+                if (draft.optString(key) == old.optString(key)) {
+                    if (updated.has(key)) draft.put(key, updated.get(key)) else draft.remove(key)
+                }
+            }
+            routes = draft.toString()
+        }
+        savedRoutes = saved.aetherRoutes
+        showDetails = false
+        details = ""
+    }
     fun discard() {
         fingerprint = savedFingerprint
         sni = savedSni
