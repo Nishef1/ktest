@@ -120,7 +120,7 @@ func comparisonSNICandidatesLimit(profiles []aether.Profile, sni string, limit i
 }
 
 func transportComparisonCandidates(profiles []aether.Profile, method string, limit int) []aether.Profile {
-	var direct, protected, alternatives []aether.Profile
+	var direct, protected, helpers, alternatives []aether.Profile
 	seen := map[string]bool{}
 	for _, p := range profiles {
 		if p.Has("--ech") || p.LocalCarrier() || (p.Has("--upstream") && p.ExitNode() == "") {
@@ -135,7 +135,7 @@ func transportComparisonCandidates(profiles []aether.Profile, method string, lim
 		} else if p.Method() != method {
 			continue
 		}
-		key := p.Method() + "|" + p.ExitNode()
+		key := p.Method() + "|" + p.ExitNode() + "|" + p.Value("--handshake-via")
 		if method != "auto" && p.Has("-6") {
 			key += "|6"
 		}
@@ -144,7 +144,9 @@ func transportComparisonCandidates(profiles []aether.Profile, method string, lim
 			continue
 		}
 		seen[key] = true
-		if p.ExitNode() != "" {
+		if p.Has("--handshake-via") {
+			helpers = append(helpers, p)
+		} else if p.ExitNode() != "" {
 			protected = append(protected, p)
 		} else {
 			direct = append(direct, p)
@@ -152,14 +154,17 @@ func transportComparisonCandidates(profiles []aether.Profile, method string, lim
 	}
 	var out []aether.Profile
 	if method == "auto" {
-		out = append(append(direct, protected...), alternatives...)
+		out = append(append(append(direct, protected...), helpers...), alternatives...)
 	} else {
-		for i := 0; i < max(len(direct), len(protected)); i++ {
+		for i := 0; i < max(len(direct), len(protected), len(helpers)); i++ {
 			if i < len(direct) {
 				out = append(out, direct[i])
 			}
 			if i < len(protected) {
 				out = append(out, protected[i])
+			}
+			if i < len(helpers) {
+				out = append(out, helpers[i])
 			}
 		}
 		out = append(out, alternatives...)
@@ -399,7 +404,11 @@ func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep boo
 			return "", errors.New("network or settings changed; comparison discarded")
 		}
 		setNativeCompareStatus(fmt.Sprintf("Candidate %d (max %d) · %s", i+1, limit, comparisonLabel(p)))
-		attempt, stop := context.WithTimeout(ctx, attemptBudget)
+		candidateBudget := attemptBudget
+		if p.Has("--handshake-via") {
+			candidateBudget = max(candidateBudget, 105*time.Second)
+		}
+		attempt, stop := context.WithTimeout(ctx, candidateBudget)
 		candidate := o
 		launch := p
 		if !deep {

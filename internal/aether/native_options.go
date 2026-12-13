@@ -189,6 +189,7 @@ func NormalizeExitLocation(spec string) (string, error) {
 
 type RouteOptions struct {
 	AntiDPI       string `json:"anti_dpi,omitempty"`
+	H3HelperRegion string `json:"h3_helper_region,omitempty"`
 	MasqueCountry string `json:"masque_country,omitempty"`
 	WGCountry     string `json:"wg_country,omitempty"`
 	MimCountry    string `json:"mim_country,omitempty"`
@@ -238,6 +239,8 @@ func ParseRouteOptions(raw string) (RouteOptions, error) {
 		switch key {
 		case "anti_dpi":
 			dest = &r.AntiDPI
+		case "h3_helper_region":
+			dest = &r.H3HelperRegion
 		case "masque_country":
 			dest = &r.MasqueCountry
 		case "wg_country":
@@ -309,6 +312,11 @@ func ParseRouteOptions(raw string) (RouteOptions, error) {
 				}
 				value = strconv.Itoa(mtu)
 			}
+		case key == "h3_helper_region":
+			if strings.EqualFold(value, "off") {
+				value = ""
+			}
+			value, err = NormalizeRegion(value)
 		case key == "anti_dpi":
 			value = strings.ToLower(value)
 			if value != "" && value != "off" && value != "manual" {

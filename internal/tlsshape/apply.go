@@ -62,7 +62,11 @@ func ApplyForCore(profiles []aether.Profile, o Options, r *Result, version strin
 
 func applyWithPolicy(profiles []aether.Profile, o Options, r *Result, modern bool) []aether.Profile {
 	if o.AutomaticShaping() {
-		return applyTransportOptions(applyProfiles(profiles, o, r, modern), o.Transport, modern)
+		shaped := applyTransportOptions(applyProfiles(profiles, o, r, modern), o.Transport, modern)
+		if modern && o.Transport.HandshakeVia == "" && o.Transport.Routes.H3HelperRegion != "" {
+			shaped = withH3HelperCandidates(shaped, o.Transport.Routes.H3HelperRegion)
+		}
+		return shaped
 	}
 	off := o.Transport.Routes.AntiDPI == "off"
 	if off || o.Fingerprint == Auto {
@@ -112,6 +116,31 @@ func applyWithPolicy(profiles []aether.Profile, o Options, r *Result, modern boo
 		o.SNI = Auto
 	}
 	return applyTransportOptions(applyProfiles(selected, o, nil, modern), o.Transport, modern)
+}
+
+func withH3HelperCandidates(profiles []aether.Profile, region string) []aether.Profile {
+	if len(profiles) >= 64 {
+		return profiles
+	}
+	var out []aether.Profile
+	seen := map[string]bool{}
+	remaining := 64 - len(profiles)
+	for _, p := range profiles {
+		out = append(out, p)
+		method := p.Method()
+		if remaining == 0 || seen[method] || p.ChainFlag() != "" || !overMasque(p) ||
+			!strings.HasSuffix(p.Transport(), "-h3") || p.Has("-6") || p.Has("--upstream") ||
+			p.Has("--ech") || p.Has("--handshake-via") {
+			continue
+		}
+		seen[method] = true
+		q := p
+		q.Label += " · handshake helper " + region
+		q.Args = append(append([]string(nil), p.Args...), "--handshake-via", region)
+		out = append(out, q)
+		remaining--
+	}
+	return out
 }
 
 func supportsMultiSNI(version string) bool { return SupportsModernCore(version) }

@@ -609,3 +609,18 @@ func TestAetherShapingPolicyRespectsManualSettings(t *testing.T) {
 		t.Fatalf("manual policy did not apply explicit settings: %+v", got)
 	}
 }
+
+func TestOptionalH3HelperPreservesDirectAndManualPolicy(t *testing.T) {
+	o, _ := ParseOptions("none", "auto", "auto")
+	o.Transport.Routes.H3HelperRegion = "DE"
+	p := aether.Profile{Label: "H3", Args: []string{"--masque", "--h3"}}
+	got := ApplyForCore([]aether.Profile{p}, o, nil, "v2.5.1")
+	if len(got) != 2 || got[0].Has("--handshake-via") || got[1].Value("--handshake-via") != "DE" {
+		t.Fatalf("unexpected H3 inventory: %+v", got)
+	}
+	o.Transport.Routes.AntiDPI = "manual"
+	got = ApplyForCore([]aether.Profile{p}, o, nil, "v2.5.1")
+	if len(got) != 1 || got[0].Has("--handshake-via") {
+		t.Fatal("manual policy added optional helper")
+	}
+}

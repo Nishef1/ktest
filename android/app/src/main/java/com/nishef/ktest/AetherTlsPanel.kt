@@ -247,7 +247,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         }
         if (section == 12) {
         SectionLabel("HTTP/3")
-        Text("H3 handshake helper", color = K.text, fontSize = 14.sp)
+        Text("Required handshake helper", color = K.text, fontSize = 14.sp)
         OutlinedTextField(
             value = handshakeVia, onValueChange = { handshakeVia = it; message = ""; error = "" },
             modifier = Modifier.fillMaxWidth(),
@@ -257,6 +257,21 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         )
         if (antiDPI == "off") Note("These optional settings are saved but inactive while connection shaping is Off.", Tone.Warn)
         Note("Optional Psiphon helper for the IPv4 H3 handshake; the core then moves traffic back to the local line. Not for H2, IPv6, or existing chains.")
+        OutlinedTextField(
+            value = routeValues?.optString("h3_helper_region").orEmpty(),
+            onValueChange = { value ->
+                val next = JSONObject(routeValues?.toString() ?: "{}")
+                if (configuredRouteValue(value)) next.put("h3_helper_region", value) else next.remove("h3_helper_region")
+                state.routes = next.toString()
+                error = ""; message = ""
+            },
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("Optional helper country") },
+            supportingText = { Text("Auto policy only. Blank disables it; a country code allows comparison with direct H3.") },
+            enabled = modernCore && canMeasure && !busy && antiDPI == "auto" && routeValues != null &&
+                handshakeVia.trim().lowercase() in setOf("", "off", "auto"),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
+        )
         Text("H3 opener", color = K.text, fontSize = 14.sp)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("auto", "stun", "quic-v2", "off").forEach { value ->
@@ -328,6 +343,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         KeyValue("Saved SNI", state.savedSni, mono = true)
         KeyValue("Saved fragmentation", state.savedFragment, mono = true)
         KeyValue("Saved H3 helper", state.savedHandshakeVia, mono = true)
+        KeyValue("Optional helper country", aetherRouteValues(state.savedRoutes)?.optString("h3_helper_region").orEmpty().ifBlank { "off" })
         KeyValue("Requested Gool exit country", state.savedGoolExitLoc, mono = true)
         KeyValue("Saved Gool NAT64", state.savedNat64, mono = true)
         KeyValue("Saved H3 opener", state.savedOpener, mono = true)

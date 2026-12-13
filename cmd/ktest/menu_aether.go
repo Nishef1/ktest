@@ -298,7 +298,7 @@ func (t *terminal) aetherRouteMenu(in *input) bool {
 		title  string
 		fields []field
 	}{
-		{"Aether anti-DPI", []field{{"anti_dpi", "Connection shaping", "auto/off/manual"}}},
+		{"Aether anti-DPI", []field{{"anti_dpi", "Connection shaping", "auto/off/manual"}, {"h3_helper_region", "Optional H3 helper country", "off or DE"}}},
 		{"Exit country", []field{{"masque_country", "MASQUE", "NL,GB or !IR"}, {"wg_country", "WireGuard", "NL,GB or !IR"}, {"mim_country", "MiM", "NL,GB or !IR"}, {"wiw_country", "WARP-in-WARP", "NL,GB or !IR"}, {"exit_seconds", "Recheck seconds", "60–86400"}}},
 		{"Endpoint", []field{{"masque_peer", "MASQUE peer", "IP:port"}, {"wg_peer", "WireGuard peer", "IP:port"}, {"gool_peer", "Gool inner peer", "IP:port"}, {"mim_peers", "MiM peers", "outer[,inner] IP:port"}, {"wiw_peers", "WARP-in-WARP peers", "outer[,inner] IP:port"}}},
 		{"Outer MTU (Aether 2.5+)", []field{{"masque_mtu", "MASQUE", "1280–1500"}, {"gool_mtu", "Gool", "1280–1500"}, {"mim_mtu", "MiM", "1280–1500"}}},
