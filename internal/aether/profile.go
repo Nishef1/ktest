@@ -59,6 +59,7 @@ WARP, MASQUE over HTTP/2 with ECH, thorough scan | --masque --h2 --fragment --sc
 type Profile struct {
 	Label string
 	Args  []string
+	MTU   string
 }
 
 func (p Profile) Has(flag string) bool {
@@ -259,7 +260,11 @@ func (p Profile) ID() string {
 			}
 		}
 	}
-	sum := sha256.Sum256([]byte(p.Label + "\n" + strings.Join(args, "\x00")))
+	identity := p.Label + "\n" + strings.Join(args, "\x00")
+	if p.MTU != "" {
+		identity += "\x00mtu=" + p.MTU
+	}
+	sum := sha256.Sum256([]byte(identity))
 	return hex.EncodeToString(sum[:8])
 }
 
@@ -584,7 +589,7 @@ func adaptProfileFlags(p Profile, known map[string]bool) Profile {
 			args = append(args, replacement)
 		}
 	}
-	return Profile{Label: p.Label, Args: args}
+	return Profile{Label: p.Label, Args: args, MTU: p.MTU}
 }
 
 // SupportedProfiles also returns CLI-adapted profiles, so a profile that

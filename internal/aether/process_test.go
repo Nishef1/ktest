@@ -48,7 +48,7 @@ func TestManagedEnvironmentRejectsStaleNativeOverrides(t *testing.T) {
 }
 
 func TestRequestedMTUIsScopedToProfile(t *testing.T) {
-	p := Profile{Label: "MASQUE · outer MTU 1400 through local anti-DPI"}
+	p := Profile{Label: "MASQUE through local anti-DPI", MTU: "1400"}
 	if p.RequestedMTU() != "1400" || (Profile{Label: "WireGuard"}).RequestedMTU() != "" {
 		t.Fatal("MTU not scoped to selected profile")
 	}

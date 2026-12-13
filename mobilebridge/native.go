@@ -478,7 +478,7 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 	if edges := psiphonEdges(p, o.privateDir); len(edges) > 0 {
 		// Edges this network verified in CDN scans are tried first by
 		// Psiphon's fronting; its own built-in lists still follow.
-		withEdges := aether.Profile{Label: p.Label, Args: append(append([]string(nil), p.Args...), "--psiphon-cdn-ips", strings.Join(edges, ","))}
+		withEdges := aether.Profile{Label: p.Label, Args: append(append([]string(nil), p.Args...), "--psiphon-cdn-ips", strings.Join(edges, ",")), MTU: p.MTU}
 		if ok, inspectErr := inspectNativeProfiles(ctx, o.profileHelp, paths.Aether, []aether.Profile{withEdges}); inspectErr == nil && len(ok) > 0 {
 			p = ok[0]
 			cdnCandidates = len(edges)

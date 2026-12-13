@@ -66,5 +66,5 @@ func GoolOuterProfile(p Profile) Profile {
 			args = append(args, arg)
 		}
 	}
-	return Profile{Label: "Gool registration carrier " + p.Method(), Args: args}
+	return Profile{Label: "Gool registration carrier " + p.Method(), Args: args, MTU: p.MTU}
 }

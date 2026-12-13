@@ -41,7 +41,7 @@ func WithLocalCarriersOptions(profiles []Profile, manualFragment bool) []Profile
 		if (manualFragment && CanCarryLocally(p)) || (!CanCarryLocally(p) && !standalone) || remaining <= 0 {
 			continue
 		}
-		carried := Profile{Label: p.Label + " through local anti-DPI"}
+		carried := Profile{Label: p.Label + " through local anti-DPI", MTU: p.MTU}
 		carried.Args = withoutFragment(p.Args)
 		// The local proxy collects and shapes the complete first flight.
 		carried.Args = append(carried.Args, "--no-fragment", "--upstream", LocalCarrierURL)
@@ -107,7 +107,7 @@ func WithExitNodesOptions(profiles []Profile, manualFragment bool) []Profile {
 			p.Has("--tor") || p.Has("--tor-reverse") || p.Has("--psiphon") || p.Has("--psiphon-reverse") {
 			continue
 		}
-		node := Profile{Label: p.Label + " through PattNG exit-node (" + preset + ")"}
+		node := Profile{Label: p.Label + " through PattNG exit-node (" + preset + ")", MTU: p.MTU}
 		node.Args = append(withoutFragment(p.Args), "--upstream", ExitNodeURL(preset))
 		out = append(out, node)
 		remaining--

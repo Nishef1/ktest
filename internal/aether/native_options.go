@@ -29,7 +29,7 @@ func WithPsiphonRegion(p Profile, region string) Profile {
 	if region == "" || !(p.Psiphon() || p.ChainFlag() == "--psiphon") || p.Has("--psiphon-region") {
 		return p
 	}
-	return Profile{Label: p.Label, Args: append(append([]string(nil), p.Args...), "--psiphon-region", region)}
+	return Profile{Label: p.Label, Args: append(append([]string(nil), p.Args...), "--psiphon-region", region), MTU: p.MTU}
 }
 
 // StandaloneProfiles are the Psiphon or Tor profiles of a mode and method, in
@@ -342,17 +342,9 @@ func (r RouteOptions) MTUForTransport(method string) string {
 }
 
 func (p Profile) RequestedMTU() string {
-	const marker = " · outer MTU "
-	_, tail, ok := strings.Cut(p.Label, marker)
-	if !ok {
-		return ""
-	}
-	value := strings.Fields(tail)
-	if len(value) != 0 {
-		mtu, err := strconv.Atoi(value[0])
-		if err == nil && mtu >= 1280 && mtu <= 1500 {
-			return strconv.Itoa(mtu)
-		}
+	mtu, err := strconv.Atoi(p.MTU)
+	if err == nil && mtu >= 1280 && mtu <= 1500 {
+		return strconv.Itoa(mtu)
 	}
 	return ""
 }

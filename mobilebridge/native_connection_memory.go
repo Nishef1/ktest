@@ -30,7 +30,7 @@ func chainHistoryKey(o nativeOptions) string {
 // options. An external Fast carrier is normalized to the local placeholder.
 // Cached commands are never executed.
 func memoryProfile(p aether.Profile, fast, outer bool) aether.Profile {
-	q := aether.Profile{Label: "verified-native-route"}
+	q := aether.Profile{Label: "verified-native-route", MTU: p.MTU}
 	for i := 0; i < len(p.Args); i++ {
 		arg := p.Args[i]
 		name, _, inline := strings.Cut(arg, "=")
@@ -74,7 +74,7 @@ func preferSharedOuterProfiles(profiles []aether.Profile, dir, key string) []aet
 // Preserve all effective transport and TLS options, including explicit
 // no-fragment, while normalizing only the startup scan policy.
 func measuredNativeProfile(p aether.Profile) aether.Profile {
-	q := aether.Profile{Label: p.Label}
+	q := aether.Profile{Label: p.Label, MTU: p.MTU}
 	for i := 0; i < len(p.Args); i++ {
 		name, _, inline := strings.Cut(p.Args[i], "=")
 		switch name {

@@ -118,6 +118,7 @@ func applyTransportOptions(profiles []aether.Profile, o aether.TransportOptions,
 			p.Args = append(removeTLSFlags(p.Args, false, "--opener"), "--opener", o.Opener)
 		}
 		if mtu != "" {
+			p.MTU = mtu
 			p.Label += " · outer MTU " + mtu
 		}
 		out = append(out, p)
