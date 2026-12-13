@@ -42,9 +42,9 @@ internal val aetherRouteGroups = linkedMapOf(
         AetherRouteField("wiw_peers", "WARP-in-WARP peers", "Outer IP:port[,inner IP:port]")
     ),
     "MTU" to listOf(
-        AetherRouteField("masque_mtu", "MASQUE outer MTU", "1280–1500"),
-        AetherRouteField("gool_mtu", "Gool outer MTU", "1280–1500"),
-        AetherRouteField("mim_mtu", "MiM outer MTU", "1280–1500")
+        AetherRouteField("masque_mtu", "MASQUE tunnel MTU", "1280–1500"),
+        AetherRouteField("gool_mtu", "Gool tunnel MTU", "1280–1500"),
+        AetherRouteField("mim_mtu", "MiM tunnel MTU", "1280–1500")
     ),
     "TLS / ECH" to listOf(
         AetherRouteField("ech_mode", "ECH"),
@@ -177,11 +177,20 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
     }
 
     Panel {
-        SectionLabel("Aether connection settings")
+        SectionLabel(when (section) {
+            10 -> "Connection shaping"
+            11 -> "Gool exit location"
+            12 -> "HTTP/3 transport"
+            13 -> "Exit policies"
+            14 -> "Transport endpoints"
+            15 -> "Tunnel MTU"
+            16 -> "TLS / ECH"
+            17 -> "H2 upstream"
+            else -> "Connection optimization"
+        })
         KeyValue("Packaged core", Mobilebridge.aetherCoreVersion())
         if (!modernCore) Note("Gool country selection, NAT64 and H3 extras require Aether 2.5 or newer. TLS settings remain available.", Tone.Warn)
         if (section == 10) {
-        SectionLabel("Connection shaping")
         Segmented(listOf("off" to "Off", "auto" to "Auto", "manual" to "Manual"), antiDPI, { choice ->
             val next = JSONObject(routeValues?.toString() ?: "{}")
             if (choice == "auto") next.remove("anti_dpi") else next.put("anti_dpi", choice)
@@ -363,7 +372,6 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             }
         }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && state.dirty)
         if (section == 18) {
-        SectionLabel("Connection optimization")
         var depth by rememberSaveable { mutableStateOf("quick") }
         var transport by rememberSaveable { mutableStateOf("auto") }
         var progress by remember { mutableStateOf("") }

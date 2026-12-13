@@ -156,10 +156,15 @@ internal fun ConnectScreen(
             }
             if (status.optString("method").isNotBlank() || status.optString("tls_summary").isNotBlank()) {
                 Panel {
-                    SectionLabel("Selected connection")
-                    status.optString("method").takeIf { it.isNotBlank() }?.let { KeyValue("Core-selected method", it) }
-                    status.optString("tls_summary").takeIf { it.isNotBlank() }?.let { KeyValue("Effective TLS", it) }
-                    status.optString("dns_policy").takeIf { it.isNotBlank() }?.let { KeyValue("DNS policy", it) }
+                    SectionLabel("Active connection")
+                    status.optString("method").takeIf { it.isNotBlank() }?.let { KeyValue("Selected transport", it) }
+                    var transportDetails by rememberSaveable { mutableStateOf(false) }
+                    if (transportDetails) {
+                        status.optString("tls_summary").takeIf { it.isNotBlank() }?.let { KeyValue("Effective transport options", it) }
+                        status.optString("dns_policy").takeIf { it.isNotBlank() }?.let { KeyValue("DNS policy", it) }
+                    }
+                    SecondaryButton(if (transportDetails) "Hide transport details" else "Show transport details",
+                        { transportDetails = !transportDetails }, Modifier.fillMaxWidth())
                 }
             }
             EndpointsPanel(status, routeReport, checkingRoute, onCheckRoute, onCopy,
@@ -894,17 +899,21 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
                 KeyValue("Saved advanced policies", "$customCount custom")
                 if (method == "auto") Note("Per-transport policies apply only when that method is selected.")
             }
+            val shapingPolicy = routeValues?.optString("anti_dpi").orEmpty().ifBlank { "auto" }
+            KeyValue("Saved shaping policy", shapingPolicy.replaceFirstChar { it.uppercase() })
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Optional: Fast anti-DPI before HTTP/2", color = K.text, fontSize = 14.sp)
                     Text("Optional TCP carrier for H2 only. H3 and WireGuard use their own compatible UDP paths; direct alternatives remain available.",
                         color = K.muted, fontSize = 12.sp, lineHeight = 16.sp)
                 }
-                Switch(viaFast, { viaFast = it; prefs.edit().putBoolean("aether_via_fast", it).apply() }, enabled = enabled,
+                Switch(viaFast && shapingPolicy == "auto", { viaFast = it; prefs.edit().putBoolean("aether_via_fast", it).apply() }, enabled = enabled && shapingPolicy == "auto",
                     colors = SwitchDefaults.colors(checkedThumbColor = K.bg, checkedTrackColor = K.mint,
                         uncheckedThumbColor = K.muted, uncheckedTrackColor = K.surfaceHigh, uncheckedBorderColor = K.strokeStrong))
             }
-            if (viaFast && method != "auto" && method !in setOf("masque-h2", "gool-h2", "mim-h2")) {
+            if (viaFast && shapingPolicy != "auto") {
+                Note("Fast preference is saved but inactive in the selected shaping policy.")
+            } else if (viaFast && method != "auto" && method !in setOf("masque-h2", "gool-h2", "mim-h2")) {
                 Note("Fast is inactive for this transport. Only HTTP/2 can use the TCP carrier.", Tone.Warn)
             } else if (viaFast && configuredRouteValue(routeValues?.optString("h2_upstream").orEmpty())) {
                 Note("Fast is inactive when a custom H2 upstream is configured.", Tone.Warn)

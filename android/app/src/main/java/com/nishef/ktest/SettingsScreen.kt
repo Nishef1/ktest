@@ -169,12 +169,12 @@ internal fun SettingsScreen(
             SettingsDestination(3, "About & updates", "Version, privacy and licenses", KIcons.Info)
         )
         val aetherDestinations = listOf(
-            SettingsDestination(10, "TLS & SNI", "Fingerprint, server name and fragmentation", KIcons.Lock),
+            SettingsDestination(10, "Connection shaping", "Off / Auto / Manual · fingerprint, SNI and fragmentation", KIcons.Lock),
             SettingsDestination(11, "Gool location", "Exit country and NAT64", KIcons.Globe),
             SettingsDestination(12, "HTTP/3", "Handshake helper and opener", KIcons.Route),
             SettingsDestination(13, "Exit policies", "Country by transport and recheck interval", KIcons.Globe),
             SettingsDestination(14, "Endpoints", "Manual transport peers", KIcons.Route),
-            SettingsDestination(15, "MTU", "Outer MASQUE packet size", KIcons.Chip),
+            SettingsDestination(15, "Tunnel MTU", "Packet size · automatic or manual", KIcons.Chip),
             SettingsDestination(16, "Advanced TLS / ECH", "Encryption and handshake options", KIcons.Lock),
             SettingsDestination(17, "H2 upstream", "Optional SOCKS5 or HTTP proxy", KIcons.Route),
             SettingsDestination(18, "Connection optimization", if (s.tls.busy) "Test in progress · open to view" else "Quick / deep scans and saved routes", KIcons.Wrench)
@@ -192,12 +192,31 @@ internal fun SettingsScreen(
         if (category == -1 || category == 1) {
             if (category == 1) {
                 SettingsBack(if (fromSearch) "Search results" else "Settings") { back() }
-                ScreenTitle("Aether", "Choose the setting you want to change")
-                if (s.tls.dirty) Note("Unsaved Aether changes are retained. Open a setting to save or discard them.", Tone.Warn)
-                Panel { aetherDestinations.forEachIndexed { index, item ->
-                    SettingsDestinationRow(item) { navigate(item.id) }
-                    if (index < aetherDestinations.lastIndex) Hairline()
-                } }
+                ScreenTitle("Aether", "Connection quality and transport preferences")
+                val policy = aetherRouteValues(s.tls.savedRoutes)?.optString("anti_dpi").orEmpty().ifBlank { "auto" }
+                Panel {
+                    SectionLabel("Connection profile")
+                    KeyValue("Packaged core", Mobilebridge.aetherCoreVersion())
+                    KeyValue("Saved shaping policy", policy.replaceFirstChar { it.uppercase() })
+                    if (s.tls.dirty) Note("Unsaved changes · open a setting to save or discard.", Tone.Warn)
+                    SettingsDestinationRow(aetherDestinations.first { it.id == 18 }) { navigate(18) }
+                }
+                Panel {
+                    SectionLabel("Connection essentials")
+                    val essentials = aetherDestinations.filter { it.id in 10..12 }
+                    essentials.forEachIndexed { index, item ->
+                        SettingsDestinationRow(item) { navigate(item.id) }
+                        if (index < essentials.lastIndex) Hairline()
+                    }
+                }
+                Panel {
+                    SectionLabel("Advanced transport")
+                    val advanced = aetherDestinations.filter { it.id in 13..17 }
+                    advanced.forEachIndexed { index, item ->
+                        SettingsDestinationRow(item) { navigate(item.id) }
+                        if (index < advanced.lastIndex) Hairline()
+                    }
+                }
             } else {
                 ScreenTitle("Settings", "Connection preferences and app information")
                 KField(search, { search = it }, "Find a setting")
@@ -622,7 +641,7 @@ private fun ActiveSettingsPanel(
             KeyValue("Mode", current.optString("mode", active.mode))
             KeyValue("Requested method", active.requestedMethod)
             KeyValue("Core-selected method", current.optString("method").ifBlank { "Not reported" })
-            KeyValue("Effective TLS", current.optString("tls_summary").ifBlank { "Not reported / not applicable" })
+            KeyValue("Effective transport options", current.optString("tls_summary").ifBlank { "Not reported / not applicable" })
             KeyValue("DNS policy", current.optString("dns_policy").ifBlank { "Not reported" })
             KeyValue("Configured DNS", current.optString("dns_override").ifBlank { "Auto / default" }, mono = true)
             KeyValue("Destination family", current.optString("destination_family", active.family))
