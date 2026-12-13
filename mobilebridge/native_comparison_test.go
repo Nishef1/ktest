@@ -124,8 +124,28 @@ func TestMeasuredMTURequiresCompatibleProfile(t *testing.T) {
 	if len(got) != 2 || got[1].MTU != "1360" {
 		t.Fatal("verified MTU not restored")
 	}
+	if err := saveNativeTLSHistory(dir, key, variants[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveNativeTLSHistory(dir, nativeMeasuredKey(key, "masque-h2"), p); err != nil {
+		t.Fatal(err)
+	}
+	got = restoreMeasuredMTUCandidate([]aether.Profile{p}, dir, key, "masque-h2", "auto")
+	if len(got) != 2 || got[1].MTU != "1360" {
+		t.Fatal("new benchmark erased reconstructable live MTU")
+	}
 	p.MTU = "1400"
 	if got := restoreMeasuredMTUCandidate([]aether.Profile{p}, dir, key, "masque-h2", "auto"); len(got) != 1 || got[0].MTU != "1400" {
 		t.Fatal("manual MTU changed")
+	}
+}
+
+func TestComparisonIncludesPreviousWinnerWithinBudget(t *testing.T) {
+	p := aether.Profile{Label: "H2", Args: []string{"--masque", "--h2"}}
+	previous := measuredMTUCandidates(p)[0]
+	id := previous.ID()
+	got := includePreviousComparisonWinner([]aether.Profile{p}, []aether.Profile{p, previous}, id, 1)
+	if len(got) != 1 || got[0].ID() != id {
+		t.Fatal("previous winner not tested within budget")
 	}
 }

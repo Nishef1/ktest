@@ -313,6 +313,9 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		}
 		sni := currentAetherTLS().SNI
 		profiles = restoreMeasuredSNICandidate(profiles, o.privateDir, hintKey, sni)
+		if viaCarrier && directKey != hintKey {
+			profiles = restoreMeasuredSNICandidate(profiles, o.privateDir, directKey, sni)
+		}
 		if manifest, err := aether.AndroidBundleManifest(); err == nil && tlsshape.SupportsModernCore(manifest.Version) {
 			profiles = restoreMeasuredMTUCandidate(profiles, o.privateDir, hintKey, o.method, sni)
 			if viaCarrier && directKey != hintKey {

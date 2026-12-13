@@ -104,6 +104,7 @@ func restoreMeasuredSNICandidate(profiles []aether.Profile, dir, key, sni string
 		return profiles
 	}
 	live, liveKnown := freshNativeHint(dir, key)
+	liveKnown = liveKnown && !compatibleLiveTime(profiles, dir, key).IsZero()
 	candidates, _ := comparisonSNICandidatesLimit(profiles, sni, 8)
 	for _, p := range candidates {
 		if tlsshape.HistoryKey(measuredNativeProfile(p)) != hint.ID {
@@ -139,8 +140,9 @@ func restoreMeasuredMTUCandidate(profiles []aether.Profile, dir, key, method, sn
 	if method == "" || method == "auto" {
 		method = "masque-h2"
 	}
-	hint, ok := freshNativeHint(dir, nativeMeasuredKey(key, method))
-	if !ok {
+	hint, measured := freshNativeHint(dir, nativeMeasuredKey(key, method))
+	live, liveKnown := freshNativeHint(dir, key)
+	if !measured && !liveKnown {
 		return profiles
 	}
 	candidates := append([]aether.Profile(nil), profiles...)
@@ -148,18 +150,21 @@ func restoreMeasuredMTUCandidate(profiles []aether.Profile, dir, key, method, sn
 		pinned, _ := comparisonSNICandidatesLimit(profiles, sni, 8)
 		candidates = append(candidates, pinned...)
 	}
+	seen := make(map[string]bool, len(profiles))
+	for _, p := range profiles {
+		seen[tlsshape.HistoryKey(p)] = true
+	}
 	for _, p := range candidates {
 		if p.Method() != method {
 			continue
 		}
 		for _, q := range measuredMTUCandidates(p) {
-			if tlsshape.HistoryKey(measuredNativeProfile(q)) == hint.ID {
-				for _, existing := range profiles {
-					if tlsshape.HistoryKey(existing) == tlsshape.HistoryKey(q) {
-						return profiles
-					}
-				}
-				return append(profiles, q)
+			id := tlsshape.HistoryKey(q)
+			matchMeasured := measured && tlsshape.HistoryKey(measuredNativeProfile(q)) == hint.ID
+			matchLive := liveKnown && (id == live.ID || tlsshape.HistoryKey(aether.QuickScanProfile(q)) == live.ID)
+			if (matchMeasured || matchLive) && !seen[id] {
+				profiles = append(profiles, q)
+				seen[id] = true
 			}
 		}
 	}

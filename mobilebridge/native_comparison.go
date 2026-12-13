@@ -181,6 +181,25 @@ func comparisonLabel(p aether.Profile) string {
 	return fmt.Sprintf("%s · SNI %s · %s", p.Label, name, tlsshape.ActiveSummary(p))
 }
 
+func includePreviousComparisonWinner(selected, eligible []aether.Profile, id string, limit int) []aether.Profile {
+	for _, p := range eligible {
+		if tlsshape.HistoryKey(measuredNativeProfile(p)) != id {
+			continue
+		}
+		out := []aether.Profile{p}
+		for _, candidate := range selected {
+			if len(out) == limit {
+				break
+			}
+			if tlsshape.HistoryKey(measuredNativeProfile(candidate)) != id {
+				out = append(out, candidate)
+			}
+		}
+		return out
+	}
+	return selected
+}
+
 type nativeComparisonSample struct {
 	profile             aether.Profile
 	successes, attempts int
@@ -327,24 +346,46 @@ func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep boo
 	if len(profiles) == 0 {
 		return "", errors.New("no compatible profile with an existing identity; connect the selected transport once first")
 	}
+	if saved, ok := freshNativeHint(privateDir, nativeMeasuredKey(key, method)); ok {
+		previous := restoreMeasuredSNICandidate(ready, privateDir, key, currentAetherTLS().SNI)
+		previous = restoreMeasuredMTUCandidate(previous, privateDir, key, method, currentAetherTLS().SNI)
+		profiles = includePreviousComparisonWinner(profiles, previous, saved.ID, scanLimit)
+	}
 	lines := []string{"Real tunnel comparison · " + method + " (only existing identities; HTTPS verification required)."}
 	if len(untested) > 0 {
 		lines = append(lines, "Not tested in this bounded run: "+strings.Join(untested, ", "))
 	}
 	var best nativeComparisonSample
+	var bestBaseline nativeComparisonSample
 	testingMTU := false
 	for i := 0; i < len(profiles) || measureMTU; i++ {
 		if i == len(profiles) {
 			measureMTU = false
-			if best.successes == 0 || ctx.Err() != nil {
+			if bestBaseline.successes == 0 || ctx.Err() != nil {
 				break
 			}
-			variants := measuredMTUCandidates(best.profile)
+			variants := measuredMTUCandidates(bestBaseline.profile)
 			if len(variants) == 0 {
 				break
 			}
-			lines = append(lines, "Testing alternative tunnel MTUs on the strongest completed H2 route.")
-			profiles = append(profiles, variants...)
+			var pending []aether.Profile
+			for _, variant := range variants {
+				duplicate := false
+				for _, tested := range profiles {
+					if tlsshape.HistoryKey(measuredNativeProfile(tested)) == tlsshape.HistoryKey(measuredNativeProfile(variant)) {
+						duplicate = true
+						break
+					}
+				}
+				if !duplicate {
+					pending = append(pending, variant)
+				}
+			}
+			if len(pending) == 0 {
+				break
+			}
+			lines = append(lines, "Testing alternative tunnel MTUs on the strongest completed H2 baseline.")
+			profiles = append(profiles, pending...)
 			testingMTU = true
 		}
 		p := profiles[i]
@@ -418,6 +459,10 @@ func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep boo
 			verdict = "VERIFIED"
 		}
 		lines = append(lines, fmt.Sprintf("%s · %s: exit %s · %d/%d requests · %d ms · %.0f KiB/s (0 = not measured)", verdict, comparisonLabel(p), checked.Region, sample.successes, sample.attempts, sample.latency.Milliseconds(), sample.bytesPerSecond/1024))
+		if !testingMTU && p.MTU == "" && sample.successes > 0 &&
+			(bestBaseline.successes == 0 || betterNativeSample(sample, bestBaseline)) {
+			bestBaseline = sample
+		}
 		better := best.successes == 0 || betterNativeSample(sample, best)
 		if testingMTU && best.successes > 0 && sample.successes == best.successes && sample.attempts == best.attempts {
 			if sample.bytesPerSecond > 0 && best.bytesPerSecond > 0 {
