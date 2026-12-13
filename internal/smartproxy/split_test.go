@@ -272,3 +272,21 @@ func TestFullIranPresetReachesAndroidRouting(t *testing.T) {
 		}
 	}
 }
+
+func TestSplitBlockBeforeDirect(t *testing.T) {
+	p, err := NewSplitPolicyWithBlock("*.example.org", "192.0.2.0/24", true, "blocked.example.org", "192.0.2.10/32")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"blocked.example.org", "192.0.2.10"} {
+		if _, _, direct, reject := p.target(host); direct || !reject {
+			t.Fatalf("block lost priority: %s", host)
+		}
+	}
+	if _, _, direct, reject := p.target("allowed.example.org"); !direct || reject {
+		t.Fatal("direct rule lost")
+	}
+	if _, err := NewSplitPolicyWithBlock("same.example.org", "", false, "same.example.org", ""); err == nil {
+		t.Fatal("duplicate mode accepted")
+	}
+}

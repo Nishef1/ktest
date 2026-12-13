@@ -27,7 +27,9 @@ internal data class ConnectionOptions(
     val nat64: String = "auto",
     val h3Opener: String = "auto",
     val goolExitLoc: String = "auto",
-    val aetherRoutes: String = "{}"
+    val aetherRoutes: String = "{}",
+    val splitBlockedDomains: String = "",
+    val splitBlockedCIDRs: String = ""
 ) {
     companion object {
         fun read(context: Context): ConnectionOptions = from(
@@ -61,7 +63,9 @@ internal data class ConnectionOptions(
                 nat64 = string("aether_nat64", "auto"),
                 h3Opener = string("aether_h3_opener", "auto"),
                 goolExitLoc = string("aether_gool_exit_loc", "auto"),
-                aetherRoutes = string("aether_route_options", "{}")
+                aetherRoutes = string("aether_route_options", "{}"),
+                splitBlockedDomains = string("split_block_domains", ""),
+                splitBlockedCIDRs = string("split_block_cidrs", "")
             )
         }
     }
@@ -75,10 +79,11 @@ internal data class ConnectionOptions(
     /** Used only before starting an offline measurement or connection. Do not
      * silently overwrite saved values or inherit stale native globals on error. */
     fun applyToBridge(family: String, vpn: Boolean = false, mode: String = "") {
-        Mobilebridge.configureConnectionRouteOptions(family, dns, fingerprint, sni, fragmentation,
+        Mobilebridge.configureConnectionRouting(family, dns, fingerprint, sni, fragmentation,
             psiphonRegion, nativeViaAether, socksPort.toLong(), httpPort.toLong(),
             if (vpn) Mobilebridge.iranDirectDomains(splitDomains, iranDirect && mode != "serverless") else "",
-            if (vpn) splitCIDRs else "", vpn && splitLAN, handshakeVia, nat64, h3Opener, goolExitLoc, aetherRoutes)
+            if (vpn) splitCIDRs else "", vpn && splitLAN, handshakeVia, nat64, h3Opener, goolExitLoc, aetherRoutes,
+            if (vpn) splitBlockedDomains else "", if (vpn) splitBlockedCIDRs else "")
     }
 
     fun checkedFronting(privateDir: String): Boolean {

@@ -320,7 +320,7 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 	var split *smartproxy.SplitPolicy
 	if !testOnly && (localStateDir != "" || native != nil) {
 		var err error
-		split, err = smartproxy.NewSplitPolicy(pendingSplitDomains, pendingSplitCIDRs, pendingSplitLAN)
+		split, err = smartproxy.NewSplitPolicyWithBlock(pendingSplitDomains, pendingSplitCIDRs, pendingSplitLAN, pendingBlockedDomains, pendingBlockedCIDRs)
 		if err != nil {
 			return "", err
 		}

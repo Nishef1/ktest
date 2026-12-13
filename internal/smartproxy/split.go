@@ -26,13 +26,14 @@ var splitIdentities = struct {
 }{byName: map[string]netip.Addr{}, used: map[netip.Addr]bool{}}
 
 type SplitPolicy struct {
-	iran   *splitpreset.DomainSet
-	exact  map[string]bool
-	suffix []string
-	cidrs  []netip.Prefix
-	lan    bool
-	mu     sync.Mutex
-	byIP   map[netip.Addr]string
+	blocked *SplitPolicy
+	iran    *splitpreset.DomainSet
+	exact   map[string]bool
+	suffix  []string
+	cidrs   []netip.Prefix
+	lan     bool
+	mu      sync.Mutex
+	byIP    map[netip.Addr]string
 }
 
 func NewSplitPolicy(domains, cidrs string, lan bool) (*SplitPolicy, error) {
@@ -86,6 +87,62 @@ func NewSplitPolicy(domains, cidrs string, lan bool) (*SplitPolicy, error) {
 	return p, nil
 }
 
+func NewSplitPolicyWithBlock(domains, cidrs string, lan bool, blockedDomains, blockedCIDRs string) (*SplitPolicy, error) {
+	direct, err := NewSplitPolicy(domains, cidrs, lan)
+	if err != nil {
+		return nil, err
+	}
+	blocked, err := NewSplitPolicy(blockedDomains, blockedCIDRs, false)
+	if err != nil {
+		return nil, err
+	}
+	if blocked == nil {
+		return direct, nil
+	}
+	if blocked.iran != nil {
+		return nil, errors.New("Iran preset is not a block rule")
+	}
+	if direct == nil {
+		direct = &SplitPolicy{exact: map[string]bool{}, byIP: map[netip.Addr]string{}}
+	}
+	for name := range blocked.exact {
+		if direct.exact[name] {
+			return nil, fmt.Errorf("%s is in both Direct and Block", name)
+		}
+	}
+	for _, a := range blocked.suffix {
+		for _, b := range direct.suffix {
+			if a == b {
+				return nil, fmt.Errorf("*%s is in both Direct and Block", a)
+			}
+		}
+	}
+	for _, a := range blocked.cidrs {
+		for _, b := range direct.cidrs {
+			if a == b {
+				return nil, fmt.Errorf("%s is in both Direct and Block", a)
+			}
+		}
+	}
+	direct.blocked = blocked
+	return direct, nil
+}
+
+func (p *SplitPolicy) blockedName(name string) bool {
+	return p.blocked != nil && p.blocked.matchesName(name)
+}
+
+func (p *SplitPolicy) blockedIP(ip netip.Addr) bool {
+	if p.blocked != nil {
+		for _, prefix := range p.blocked.cidrs {
+			if prefix.Contains(ip) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (p *SplitPolicy) matchesName(name string) bool {
 	name = strings.ToLower(strings.TrimSuffix(name, "."))
 	if p.iran != nil && p.iran.Matches(name) {
@@ -118,6 +175,9 @@ func (p *SplitPolicy) target(host string) (name, family string, direct, reject b
 	}
 	ip, err := netip.ParseAddr(host)
 	if err != nil {
+		if p.blockedName(host) {
+			return host, "", false, true
+		}
 		return host, "", p.matchesName(host), false
 	}
 	ip = ip.Unmap()
@@ -130,7 +190,10 @@ func (p *SplitPolicy) target(host string) (name, family string, direct, reject b
 		p.mu.Lock()
 		name = p.byIP[ip]
 		p.mu.Unlock()
-		return name, family, name != "", name == ""
+		return name, family, name != "" && !p.blockedName(name), name == "" || p.blockedName(name)
+	}
+	if p.blockedIP(ip) {
+		return host, family, false, true
 	}
 	if !splitSafeIP(ip) {
 		return "", "", false, false
@@ -203,7 +266,7 @@ func (p *SplitPolicy) exchange(next func(context.Context, []byte) ([]byte, error
 		}
 		typ := binary.BigEndian.Uint16(query[end-4 : end-2])
 		class := binary.BigEndian.Uint16(query[end-2 : end])
-		if class != 1 || (typ != 1 && typ != 28) || (p.iran == nil && len(p.exact) == 0 && len(p.suffix) == 0) {
+		if class != 1 || (p.blocked == nil && (typ != 1 && typ != 28 || p.iran == nil && len(p.exact) == 0 && len(p.suffix) == 0)) {
 			return next(ctx, query)
 		}
 		var nameBuilder strings.Builder
@@ -221,7 +284,13 @@ func (p *SplitPolicy) exchange(next func(context.Context, []byte) ([]byte, error
 			nameBuilder.Write(label)
 		}
 		name := strings.ToLower(nameBuilder.String())
-		if !p.matchesName(name) {
+		if p.blockedName(name) {
+			response := append([]byte(nil), query[:end]...)
+			response[2], response[3] = 0x80|query[2]&1, 0x83
+			clear(response[6:12])
+			return response, nil
+		}
+		if (typ != 1 && typ != 28) || !p.matchesName(name) {
 			return next(ctx, query)
 		}
 		ip, err := p.fake(name, typ == 28)
@@ -267,7 +336,7 @@ func (p *Proxy) splitDial(ctx context.Context, network, name, port, family strin
 	var last error = errors.New("no safe direct destination address")
 	for _, ip := range ips {
 		ip = ip.Unmap()
-		if !splitSafeIP(ip) || resolved && (ip.IsPrivate() || ip.IsLinkLocalUnicast()) ||
+		if (p.cfg.Split != nil && p.cfg.Split.blockedIP(ip)) || !splitSafeIP(ip) || resolved && (ip.IsPrivate() || ip.IsLinkLocalUnicast()) ||
 			family == "4" && !ip.Is4() || family == "6" && ip.Is4() {
 			continue
 		}

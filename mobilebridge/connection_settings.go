@@ -16,6 +16,7 @@ import (
 // publishing any field, using the existing offline admission lock. A rejected
 // value cannot leave a half-applied combination of DNS, TLS and listener ports.
 var pendingSplitDomains, pendingSplitCIDRs string
+var pendingBlockedDomains, pendingBlockedCIDRs string
 var pendingSplitLAN bool // protected by proxyStartMu
 
 // ValidateSplitRouting is a pure settings check; it does not mutate the core.
@@ -72,8 +73,17 @@ func ConfigureConnectionSplitLocation(family, dns, fingerprint, sni, fragment, r
 	return ConfigureConnectionRouteOptions(family, dns, fingerprint, sni, fragment, region, viaAether, socks, http, domains, cidrs, lan, handshakeVia, nat64, opener, goolExitLoc, "")
 }
 
+func ValidateSplitBlock(domains, cidrs string, lan bool, blockedDomains, blockedCIDRs string) error {
+	_, err := smartproxy.NewSplitPolicyWithBlock(domains, cidrs, lan, blockedDomains, blockedCIDRs)
+	return err
+}
+
 func ConfigureConnectionRouteOptions(family, dns, fingerprint, sni, fragment, region string, viaAether bool, socks, http int, domains, cidrs string, lan bool, handshakeVia, nat64, opener, goolExitLoc, routeOptions string) error {
-	if _, err := smartproxy.NewSplitPolicy(domains, cidrs, lan); err != nil {
+	return ConfigureConnectionRouting(family, dns, fingerprint, sni, fragment, region, viaAether, socks, http, domains, cidrs, lan, handshakeVia, nat64, opener, goolExitLoc, routeOptions, "", "")
+}
+
+func ConfigureConnectionRouting(family, dns, fingerprint, sni, fragment, region string, viaAether bool, socks, http int, domains, cidrs string, lan bool, handshakeVia, nat64, opener, goolExitLoc, routeOptions, blockedDomains, blockedCIDRs string) error {
+	if _, err := smartproxy.NewSplitPolicyWithBlock(domains, cidrs, lan, blockedDomains, blockedCIDRs); err != nil {
 		return err
 	}
 	if family == "" || !smartproxy.ValidDestinationFamily(family) {
@@ -125,6 +135,7 @@ func ConfigureConnectionRouteOptions(family, dns, fingerprint, sni, fragment, re
 	viaAetherFirst = viaAether
 	listenerSOCKS, listenerHTTP = socks, http
 	pendingSplitDomains, pendingSplitCIDRs, pendingSplitLAN = domains, cidrs, lan
+	pendingBlockedDomains, pendingBlockedCIDRs = blockedDomains, blockedCIDRs
 	listenerPortMu.Unlock()
 	nativeSettingsMu.Unlock()
 	aetherTLSMu.Unlock()

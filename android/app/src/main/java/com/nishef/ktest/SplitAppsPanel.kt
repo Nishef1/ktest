@@ -52,6 +52,8 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
     var domains by remember(saved.splitDomains) { mutableStateOf(saved.splitDomains) }
     var cidrs by remember(saved.splitCIDRs) { mutableStateOf(saved.splitCIDRs) }
     var lan by remember(saved.splitLAN) { mutableStateOf(saved.splitLAN) }
+    var blockedDomains by remember(saved.splitBlockedDomains) { mutableStateOf(saved.splitBlockedDomains) }
+    var blockedCIDRs by remember(saved.splitBlockedCIDRs) { mutableStateOf(saved.splitBlockedCIDRs) }
     val scope = rememberCoroutineScope()
     var iranSummary by remember { mutableStateOf("") }
     var iranUpdating by remember { mutableStateOf(false) }
@@ -66,7 +68,7 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
     var appsLoaded by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
     var savedNotice by remember { mutableStateOf(false) }
-    LaunchedEffect(mode, selected, domains, cidrs, lan) { savedNotice = false; saveError = null }
+    LaunchedEffect(mode, selected, domains, cidrs, lan, blockedDomains, blockedCIDRs) { savedNotice = false; saveError = null }
     LaunchedEffect(open, mode) {
         if (open && mode != "all" && !appsLoaded) try {
             listError = null
@@ -163,6 +165,10 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
             }
             KField(domains, { domains = it }, "Direct domains (one per line; *.example.org)", enabled = editable, singleLine = false)
             KField(cidrs, { cidrs = it }, "Direct IP prefixes (CIDR)", enabled = editable, singleLine = false)
+            SectionLabel("Block destinations")
+            KField(blockedDomains, { blockedDomains = it }, "Blocked domains", enabled = editable, singleLine = false)
+            KField(blockedCIDRs, { blockedCIDRs = it }, "Blocked IP prefixes (CIDR)", enabled = editable, singleLine = false)
+            Note("Block takes priority over Direct for captured destinations. Bypassed apps are outside VPN control; use IP prefixes to block literal IPs. Unmatched traffic follows the selected connection mode.")
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
                 value = lan, enabled = editable, role = Role.Checkbox, onValueChange = { lan = it }),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -174,17 +180,18 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                 if (canStart()) {
                     saveError = runCatching {
                         vpnAppPolicy(mode, selected, context.packageName)
-                        Mobilebridge.validateSplitRouting(domains, cidrs, lan)
+                        Mobilebridge.validateSplitBlock(domains, cidrs, lan, blockedDomains, blockedCIDRs)
                         preferences.edit().putString("split_mode", mode)
                             .putString("split_packages", selected.sorted().joinToString("\n"))
                             .putString("split_domains", domains).putString("split_cidrs", cidrs)
-                            .putBoolean("split_lan", lan).apply()
+                            .putBoolean("split_lan", lan).putString("split_block_domains", blockedDomains)
+                            .putString("split_block_cidrs", blockedCIDRs).apply()
                     }.exceptionOrNull()?.message
                     savedNotice = saveError == null
                 }
             }, Modifier.fillMaxWidth(), enabled = editable && (mode != "include" || selected.isNotEmpty()) &&
                 (mode != saved.splitMode || selected != saved.splitPackages || domains != saved.splitDomains ||
-                    cidrs != saved.splitCIDRs || lan != saved.splitLAN))
+                    cidrs != saved.splitCIDRs || lan != saved.splitLAN || blockedDomains != saved.splitBlockedDomains || blockedCIDRs != saved.splitBlockedCIDRs))
             saveError?.let { Note(it, Tone.Warn) }
             if (savedNotice) Note("Saved for the next connection.", Tone.Good)
             Note("VPN mode only. Changes apply on the next manual connection. Bypassed apps use your ordinary Internet and DNS; apps sharing an Android UID cannot be isolated from one another.")
@@ -218,12 +225,13 @@ private fun SplitRoutingProfiles(saved: ConnectionOptions, editable: Boolean, ca
             require(label.isNotEmpty() && label.length <= 40 && !label.contains('\n')) { "Invalid name" }
             require(names.none { it.equals(label, ignoreCase = true) }) { "Name already used" }
             vpnAppPolicy(saved.splitMode, saved.splitPackages, self)
-            Mobilebridge.validateSplitRouting(saved.splitDomains, saved.splitCIDRs, saved.splitLAN)
+            Mobilebridge.validateSplitBlock(saved.splitDomains, saved.splitCIDRs, saved.splitLAN, saved.splitBlockedDomains, saved.splitBlockedCIDRs)
             val value = JSONObject(raw)
             value.put(label, JSONObject().put("mode", saved.splitMode)
                 .put("packages", saved.splitPackages.sorted().joinToString("\n"))
                 .put("domains", saved.splitDomains).put("cidrs", saved.splitCIDRs)
-                .put("lan", saved.splitLAN).put("iran", saved.iranDirect))
+                .put("lan", saved.splitLAN).put("iran", saved.iranDirect)
+                .put("block_domains", saved.splitBlockedDomains).put("block_cidrs", saved.splitBlockedCIDRs))
             write(value)
             chosen = label
             name = ""
@@ -248,10 +256,13 @@ private fun SplitRoutingProfiles(saved: ConnectionOptions, editable: Boolean, ca
                     val cidrs = p.getString("cidrs")
                     val lan = p.getBoolean("lan")
                     vpnAppPolicy(mode, packages.lineSequence().filter { it.isNotBlank() }.toSet(), self)
-                    Mobilebridge.validateSplitRouting(domains, cidrs, lan)
+                    val blockedDomains = p.optString("block_domains")
+                    val blockedCIDRs = p.optString("block_cidrs")
+                    Mobilebridge.validateSplitBlock(domains, cidrs, lan, blockedDomains, blockedCIDRs)
                     require(preferences.edit().putString("split_mode", mode).putString("split_packages", packages)
                         .putString("split_domains", domains).putString("split_cidrs", cidrs)
-                        .putBoolean("split_lan", lan).putBoolean("iran_direct", p.getBoolean("iran")).commit()) {
+                        .putBoolean("split_lan", lan).putBoolean("iran_direct", p.getBoolean("iran"))
+                        .putString("split_block_domains", blockedDomains).putString("split_block_cidrs", blockedCIDRs).commit()) {
                         "Could not load profile"
                     }
                 }.exceptionOrNull()?.message

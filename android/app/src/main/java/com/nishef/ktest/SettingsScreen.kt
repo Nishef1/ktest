@@ -570,6 +570,8 @@ private fun ActiveSettingsPanel(
             }),
             Triple("Direct domains", display(saved.splitDomains), session?.let { if (active?.vpn == true) display(it.splitDomains) else "Not applied" }),
             Triple("Direct CIDRs", display(saved.splitCIDRs), session?.let { if (active?.vpn == true) display(it.splitCIDRs) else "Not applied" }),
+            Triple("Blocked domains", display(saved.splitBlockedDomains), session?.let { if (active?.vpn == true) display(it.splitBlockedDomains) else "Not applied" }),
+            Triple("Blocked CIDRs", display(saved.splitBlockedCIDRs), session?.let { if (active?.vpn == true) display(it.splitBlockedCIDRs) else "Not applied" }),
             Triple("Bypass LAN", yesNo(saved.splitLAN), session?.let { if (active?.vpn == true) yesNo(it.splitLAN) else "Not applied" })
         )
         rows.forEach { (label, stored, input) ->
