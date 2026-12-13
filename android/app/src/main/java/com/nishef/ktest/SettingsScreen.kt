@@ -3,6 +3,7 @@ package com.nishef.ktest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -85,7 +86,8 @@ internal fun SettingsScreen(
     active: ActiveConnectionSettings?, coreStatus: JSONObject, serviceState: String,
     onRefreshCore: () -> Unit,
     vpn: JSONObject, vpnServiceState: String, ipv6RouteInstalled: Boolean, vpnError: String?,
-    openUrl: (String) -> Unit
+    openUrl: (String) -> Unit,
+    onNavigate: () -> Unit
 ) {
     val context = LocalContext.current.applicationContext
     val privateDir = remember(context) { context.filesDir.canonicalPath }
@@ -132,7 +134,7 @@ internal fun SettingsScreen(
         }
     }
 
-    var category by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    var category by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(-1) }
     val categoryState = rememberSaveableStateHolder()
     var savedValues by remember(preferences) { mutableStateOf(preferences.all) }
     val saved = ConnectionOptions.from(savedValues)
@@ -144,7 +146,6 @@ internal fun SettingsScreen(
         savedValues = preferences.all
         onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    var showPorts by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var savedSocksPort by s::savedSocksPort
     var savedHttpPort by s::savedHttpPort
     var socksPort by s::socksPort
@@ -153,19 +154,81 @@ internal fun SettingsScreen(
     var portSaved by s::portSaved
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ScreenTitle("Settings", if (targetsEditable) "Configure your next connection" else "Review connection settings")
-        val categories = listOf("Connection", "Advanced", "Maintenance", "About")
-        Segmented(categories.mapIndexed { index, title -> index.toString() to title },
-            category.toString(), { category = it.toInt() })
+        val destinations = listOf(
+            SettingsDestination(0, "DNS", saved.dns.ifBlank { "Automatic resolver" }, KIcons.Globe),
+            SettingsDestination(4, "Split tunneling", "Apps, domains, IP rules and Iran routing", KIcons.Route),
+            SettingsDestination(5, "Local proxy", "SOCKS5 $savedSocksPort · HTTP $savedHttpPort", KIcons.Route),
+            SettingsDestination(6, "VPN status", "Packet adapter and active session", KIcons.Shield),
+            SettingsDestination(1, "Aether", "Core ${Mobilebridge.aetherCoreVersion()} · transport settings", KIcons.Chip),
+            SettingsDestination(7, "Route targets", "Routing tests and destination preferences", KIcons.Route),
+            SettingsDestination(8, "Local certificate", "Optional domain fronting", KIcons.Key),
+            SettingsDestination(2, "WARP identities", "Registration, backup and recovery", KIcons.Key),
+            SettingsDestination(9, "Core integrity", "Verify native executables", KIcons.Shield),
+            SettingsDestination(3, "About & updates", "Version, privacy and licenses", KIcons.Info)
+        )
+        val aetherDestinations = listOf(
+            SettingsDestination(10, "TLS & SNI", "Fingerprint, server name and fragmentation", KIcons.Lock),
+            SettingsDestination(11, "Gool location", "Exit country and NAT64", KIcons.Globe),
+            SettingsDestination(12, "HTTP/3", "Handshake helper and opener", KIcons.Route),
+            SettingsDestination(13, "Exit policies", "Country by transport and recheck interval", KIcons.Globe),
+            SettingsDestination(14, "Endpoints", "Manual transport peers", KIcons.Route),
+            SettingsDestination(15, "MTU", "Outer MASQUE packet size", KIcons.Chip),
+            SettingsDestination(16, "Advanced TLS / ECH", "Encryption and handshake options", KIcons.Lock),
+            SettingsDestination(17, "H2 upstream", "Optional SOCKS5 or HTTP proxy", KIcons.Route),
+            SettingsDestination(18, "Connection tests", "TLS reachability and real H2 verification", KIcons.Wrench)
+        )
+        fun navigate(next: Int) {
+            category = next
+            onNavigate()
+        }
+        fun back() = navigate(if (category >= 10) 1 else -1)
+        BackHandler(enabled = category != -1) { back() }
+        if (category == -1 || category == 1) {
+            if (category == 1) {
+                SettingsBack("Settings") { back() }
+                ScreenTitle("Aether", "Choose the setting you want to change")
+                if (s.tls.dirty) Note("Unsaved Aether changes are retained. Open a setting to save or discard them.", Tone.Warn)
+                Panel { aetherDestinations.forEachIndexed { index, item ->
+                    SettingsDestinationRow(item) { navigate(item.id) }
+                    if (index < aetherDestinations.lastIndex) Hairline()
+                } }
+            } else {
+                ScreenTitle("Settings", "Connection preferences and app information")
+                SectionLabel("Network")
+                Panel { destinations.take(4).forEachIndexed { index, item ->
+                    SettingsDestinationRow(item) { navigate(item.id) }
+                    if (index < 3) Hairline()
+                } }
+                SectionLabel("Connection engines")
+                Panel { destinations.subList(4, 7).forEachIndexed { index, item ->
+                    SettingsDestinationRow(item) { navigate(item.id) }
+                    if (index < 2) Hairline()
+                } }
+                SectionLabel("Maintenance")
+                Panel { destinations.drop(7).forEachIndexed { index, item ->
+                    SettingsDestinationRow(item) { navigate(item.id) }
+                    if (index < 2) Hairline()
+                } }
+            }
+        } else {
+            val destination = (destinations + aetherDestinations).firstOrNull { it.id == category }
+            SettingsBack(if (category >= 10) "Aether" else "Settings") { back() }
+            ScreenTitle(destination?.title ?: "Settings", destination?.detail.orEmpty())
+            if (!targetsEditable && category != 3 && category != 6 && category != 9) {
+                Note("Disconnect before changing connection settings.")
+            }
+        }
         if (category == 0) categoryState.SaveableStateProvider(0) {
-        if (!targetsEditable) Note("Connection settings are locked while the service or route work is active.")
         ManualDnsPanel(saved.dns, targetsEditable, canStart) { value ->
             preferences.edit().putString("dns_override", value).apply()
         }
-        SplitAppsPanel(saved, targetsEditable, canStart, preferences)
+        }
+        if (category == 4) categoryState.SaveableStateProvider(4) {
+            SplitAppsPanel(saved, targetsEditable, canStart, preferences)
+        }
+        if (category == 5) categoryState.SaveableStateProvider(5) {
         Panel {
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .clickable(role = Role.Button) { showPorts = !showPorts },
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 IconTile(KIcons.Route, K.cyan)
                 Spacer(Modifier.width(14.dp))
@@ -173,10 +236,8 @@ internal fun SettingsScreen(
                     Text("Local proxy ports", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text("Saved: SOCKS5 $savedSocksPort · HTTP $savedHttpPort", color = K.muted, fontSize = 12.sp)
                 }
-                Icon(KIcons.ExpandMore, "Change ports", tint = K.muted,
-                    modifier = Modifier.rotate(if (showPorts) 180f else 0f))
             }
-            if (showPorts) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 KField(socksPort, { socksPort = it; portSaved = false }, "SOCKS5 port",
                     enabled = targetsEditable, mono = true, keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
                 KField(httpPort, { httpPort = it; portSaved = false }, "HTTP port",
@@ -206,6 +267,8 @@ internal fun SettingsScreen(
             }
         }
 
+        }
+        if (category == 6) categoryState.SaveableStateProvider(6) {
         Panel {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconTile(KIcons.Shield, if (vpnServiceState == "tun_running_unverified" && vpn.optBoolean("active")) K.mint else K.faint)
@@ -243,12 +306,14 @@ internal fun SettingsScreen(
         ActiveSettingsPanel(saved, savedValues, active, coreStatus, serviceState, vpnServiceState, onRefreshCore)
 
         }
-        if (category == 1) categoryState.SaveableStateProvider(1) {
-        AetherTlsPanel(s.tls, scope, preferences, privateDir, targetsEditable && !manualTesting, canStart)
-
-        RouteTargetsPanel(routeTargets, scope, privateDir, targetsEditable, canStart,
-            s.caReport?.optString("fingerprint").orEmpty(), onTargetsChanged)
-
+        if (category in 10..18) categoryState.SaveableStateProvider(category) {
+            AetherTlsPanel(s.tls, scope, preferences, privateDir, targetsEditable && !manualTesting, canStart, category)
+        }
+        if (category == 7) categoryState.SaveableStateProvider(7) {
+            RouteTargetsPanel(routeTargets, scope, privateDir, targetsEditable, canStart,
+                s.caReport?.optString("fingerprint").orEmpty(), onTargetsChanged)
+        }
+        if (category == 8) categoryState.SaveableStateProvider(8) {
         Panel {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconTile(KIcons.Key, K.cyan)
@@ -383,7 +448,8 @@ internal fun SettingsScreen(
         }
         if (category == 2) categoryState.SaveableStateProvider(2) {
         AetherIdentityBackupPanel(s.identity, scope, privateDir, nativeLibraryDir, targetsEditable && !manualTesting, canStart)
-
+        }
+        if (category == 9) categoryState.SaveableStateProvider(9) {
         Panel {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconTile(KIcons.Chip, K.cyan)
@@ -455,7 +521,7 @@ internal fun SettingsScreen(
 
         Panel {
             SectionLabel("Open-source notices")
-            Text("KTest packages these release binaries without modifying them. Source and license details are available below.",
+            Text("KTest packages verified upstream cores, including Aether built from pinned upstream source. Source and license details are available below.",
                 color = K.muted, fontSize = 12.sp, lineHeight = 17.sp)
             notices.forEachIndexed { i, n ->
                 Row(
@@ -648,5 +714,32 @@ private fun ManualDnsPanel(saved: String, editable: Boolean, canStart: () -> Boo
         }
         error?.let { Note(it, Tone.Warn) }
         Note("Saved for the next connection. Built-in encrypted fallback remains available outside Serverless; Serverless retains its FakeDNS and pinned host rules.")
+    }
+}
+
+private data class SettingsDestination(val id: Int, val title: String, val detail: String, val icon: ImageVector)
+
+@Composable
+private fun SettingsDestinationRow(item: SettingsDestination, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        .clickable(role = Role.Button, onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        IconTile(item.icon, K.cyan)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(item.title, color = K.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(item.detail, color = K.muted, fontSize = 12.sp, lineHeight = 17.sp)
+        }
+        Icon(KIcons.ExpandMore, null, tint = K.muted, modifier = Modifier.rotate(-90f))
+    }
+}
+
+@Composable
+private fun SettingsBack(parent: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+        .clickable(role = Role.Button, onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+        Icon(KIcons.ExpandMore, null, tint = K.cyan, modifier = Modifier.rotate(90f))
+        Spacer(Modifier.width(8.dp))
+        Text(parent, color = K.cyan, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }

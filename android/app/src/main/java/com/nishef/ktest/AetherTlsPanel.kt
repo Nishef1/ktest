@@ -109,7 +109,7 @@ internal class AetherTlsState(preferences: SharedPreferences) {
 // value is used as given. Read by ProxyService at each start.
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, preferences: SharedPreferences, privateDir: String, canMeasure: Boolean, canStart: () -> Boolean) {
+internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, preferences: SharedPreferences, privateDir: String, canMeasure: Boolean, canStart: () -> Boolean, section: Int) {
     val context = LocalContext.current.applicationContext
     var fingerprint by state::fingerprint
     var sni by state::sni
@@ -176,6 +176,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         SectionLabel("Aether connection settings")
         KeyValue("Packaged core", Mobilebridge.aetherCoreVersion())
         if (!modernCore) Note("Gool country selection, NAT64 and H3 extras require Aether 2.5 or newer. TLS settings remain available.", Tone.Warn)
+        if (section == 10) {
         SectionLabel("TLS and MASQUE")
         Text("Fingerprint", color = K.text, fontSize = 14.sp)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -198,6 +199,10 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             label = { Text("TLS fragmentation") }, supportingText = { Text("Auto, off, or size/delay (8-16/2-10)") },
             singleLine = true, enabled = canMeasure && !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
         )
+        Note("Enter auto or up to 12 comma-separated server names. The current core uses measured preferences and retries other configured names when eligible. A fixed single name is never replaced. MASQUE SNI applies to H2/H3, Gool and MiM, including compatible WARP chains. A manual SNI excludes MASQUE ECH variants because ECH controls the outer name. WireGuard and standalone Psiphon/Tor have no MASQUE SNI.")
+        Note("Manual TLS fragmentation (including off) takes priority over optional Fast/exit-node H2 shaping. It applies to TCP MASQUE H2 and Xray TLS routes (Balanced/Fast, Serverless A/B), not QUIC/H3. Serverless OOB and ByeDPI keep their independent strategies. The actual website TLS name is never rewritten.")
+        }
+        if (section == 11) {
         SectionLabel("Gool exit location")
         Text("Gool exit country", color = K.text, fontSize = 14.sp)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -213,10 +218,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
         )
         Note("Select Gool H2 or H3 to require this country. Auto method may use another transport. Country availability and fixed IP are not guaranteed.")
-        var advancedNat64 by rememberSaveable { mutableStateOf(false) }
-        SecondaryButton(if (advancedNat64) "Hide NAT64 routing" else "Advanced NAT64 routing · $nat64",
-            { advancedNat64 = !advancedNat64 }, Modifier.fillMaxWidth())
-        if (advancedNat64) {
+        SectionLabel("NAT64 routing")
         Note("Keep Auto unless you need a particular translator. This is a route setting, not a country guarantee.")
         Text("Gool NAT64 route", color = K.text, fontSize = 14.sp)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -226,6 +228,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             }
         }
         }
+        if (section == 12) {
         SectionLabel("HTTP/3")
         Text("H3 handshake helper", color = K.text, fontSize = 14.sp)
         OutlinedTextField(
@@ -243,10 +246,9 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                     label = { Text(value) }, enabled = modernCore && canMeasure && !busy)
             }
         }
-        Note("Enter auto or up to 12 comma-separated server names. The current core uses measured preferences and retries other configured names when eligible. A fixed single name is never replaced. MASQUE SNI applies to H2/H3, Gool and MiM, including compatible WARP chains. A manual SNI excludes MASQUE ECH variants because ECH controls the outer name. WireGuard and standalone Psiphon/Tor have no MASQUE SNI.")
-        Note("Manual TLS fragmentation (including off) takes priority over optional Fast/exit-node H2 shaping. It applies to TCP MASQUE H2 and Xray TLS routes (Balanced/Fast, Serverless A/B), not QUIC/H3. Serverless OOB and ByeDPI keep their independent strategies. The actual website TLS name is never rewritten.")
-        SectionLabel("Advanced transport policies")
-        var group by rememberSaveable { mutableStateOf("") }
+        }
+        if (section in 13..17) {
+        val group = listOf("Exit country", "Endpoint", "MTU", "TLS / ECH", "Upstream")[section - 13]
         val values = routeValues
         if (values == null) {
             Note("Saved advanced settings are unreadable. Reset the draft to repair them.", Tone.Warn)
@@ -264,9 +266,6 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 message = ""; error = ""
             }
             aetherRouteGroups.forEach { (title, fields) ->
-                val count = fields.count { configuredRouteValue(values.optString(it.key)) }
-                SecondaryButton((if (group == title) "Hide " else "") + title + " · " + if (count == 0) "Auto" else "$count custom",
-                    { group = if (group == title) "" else title }, Modifier.fillMaxWidth())
                 if (group == title) {
                     Note(when (title) {
                         "Exit country" -> "Applies to the named standalone method. Auto may select another method. Country is not a fixed IP."
@@ -300,6 +299,8 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 }
             }
         }
+        }
+        if (section == 18) {
         var savedExpanded by rememberSaveable { mutableStateOf(false) }
         SecondaryButton(if (savedExpanded) "Hide saved values" else "Show saved values",
             { savedExpanded = !savedExpanded }, Modifier.fillMaxWidth())
@@ -317,7 +318,8 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             if (configuredRouteValue(value)) KeyValue(field.label, value, mono = true)
         }
         }
-        if (state.dirty) Note("Unsaved changes. Save before measuring or connecting with these values.", Tone.Warn)
+        }
+        if (state.dirty) Note("Unsaved Aether settings. Save or discard before testing.", Tone.Warn)
         if (state.dirty) SecondaryButton("Discard changes", { state.discard() }, Modifier.fillMaxWidth(), enabled = !busy)
         SecondaryButton("Save for next connection", {
             if (save(fingerprint, sni.trim().ifBlank { "auto" }, fragment.trim().ifBlank { "auto" })) {
@@ -325,6 +327,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 message = "Saved · applies on the next connection"
             }
         }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && state.dirty)
+        if (section == 18) {
         SectionLabel("Diagnostics")
         if (customTLS) Note("Normal TLS diagnostics are unavailable with saved custom TLS or H2 upstream settings.", Tone.Warn)
         Note("TLS reachability is preliminary. Only a real MASQUE H2 tunnel with verified HTTPS can confirm a usable SNI.")
@@ -430,8 +433,8 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         }, Modifier.fillMaxWidth(), enabled = !busy)
         if (showDetails) Text(details.ifBlank { "No fresh measurement for these settings and network." },
             color = K.muted, fontSize = 12.sp, lineHeight = 18.sp)
+        }
+        if (section != 18 && message.isNotBlank() && !state.diagnosticMessage) Note(message, Tone.Good)
         if (error.isNotBlank()) Note(error, Tone.Danger)
-        Note("Off disables configurable Aether and Xray TLS fragmentation paths; independent ByeDPI and OOB strategies remain. " +
-            "Auto uses a saved MASQUE measurement when available; use Measure this network now to refresh it.")
     }
 }

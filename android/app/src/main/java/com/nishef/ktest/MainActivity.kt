@@ -616,7 +616,8 @@ private fun KTestApp(appState: KTestActivityState) {
                             },
                             vpn = vpnCapability, vpnServiceState = vpnState, ipv6RouteInstalled = vpnSnapshot.ipv6RouteInstalled,
                             vpnError = vpnSnapshot.lastError,
-                            openUrl = openUrl
+                            openUrl = openUrl,
+                            onNavigate = { scope.launch { scrolls[2].scrollTo(0) } }
                         )
                     }
                 }
