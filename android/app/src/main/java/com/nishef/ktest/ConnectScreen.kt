@@ -827,15 +827,18 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
             var viaFast by remember(prefs) { mutableStateOf(prefs.getBoolean("aether_via_fast", false)) }
             var savedFragment by remember(prefs) { mutableStateOf(ConnectionOptions.from(prefs.all).fragmentation) }
             var savedGoolCountry by remember(prefs) { mutableStateOf(ConnectionOptions.from(prefs.all).goolExitLoc) }
+            var savedRoutes by remember(prefs) { mutableStateOf(ConnectionOptions.from(prefs.all).aetherRoutes) }
             DisposableEffect(prefs) {
                 val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
                     if (key == null || key == "aether_fragment") savedFragment = ConnectionOptions.from(prefs.all).fragmentation
                     if (key == null || key == "aether_gool_exit_loc") savedGoolCountry = ConnectionOptions.from(prefs.all).goolExitLoc
+                    if (key == null || key == "aether_route_options") savedRoutes = ConnectionOptions.from(prefs.all).aetherRoutes
                     if (key == null || key == "aether_via_fast") viaFast = prefs.getBoolean("aether_via_fast", false)
                 }
                 prefs.registerOnSharedPreferenceChangeListener(listener)
                 savedFragment = ConnectionOptions.from(prefs.all).fragmentation
                 savedGoolCountry = ConnectionOptions.from(prefs.all).goolExitLoc
+                savedRoutes = ConnectionOptions.from(prefs.all).aetherRoutes
                 viaFast = prefs.getBoolean("aether_via_fast", false)
                 onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
@@ -849,6 +852,21 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
                     }, if (method == "auto" || !Mobilebridge.aetherModernOptionsAvailable()) Tone.Warn else Tone.Info)
                 }
             }
+            val routeValues = remember(savedRoutes) { aetherRouteValues(savedRoutes) }
+            val countryKey = when (method) {
+                "masque-h2", "masque-h3" -> "masque_country"
+                "wireguard" -> "wg_country"
+                "mim-h2", "mim-h3" -> "mim_country"
+                "wiw" -> "wiw_country"
+                else -> ""
+            }
+            val country = routeValues?.optString(countryKey).orEmpty()
+            if (countryKey.isNotEmpty() && configuredRouteValue(country)) KeyValue("Requested exit country", country)
+            val customCount = aetherRouteGroups.values.flatten().count { configuredRouteValue(routeValues?.optString(it.key).orEmpty()) }
+            if (customCount > 0) {
+                KeyValue("Saved advanced policies", "$customCount custom")
+                if (method == "auto") Note("Per-transport policies apply only when that method is selected.")
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Optional: Fast anti-DPI before HTTP/2", color = K.text, fontSize = 14.sp)
@@ -861,6 +879,8 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
             }
             if (viaFast && method != "auto" && method !in setOf("masque-h2", "gool-h2", "mim-h2")) {
                 Note("Fast is inactive for this transport. Only HTTP/2 can use the TCP carrier.", Tone.Warn)
+            } else if (viaFast && configuredRouteValue(routeValues?.optString("h2_upstream").orEmpty())) {
+                Note("Fast is inactive when a custom H2 upstream is configured.", Tone.Warn)
             } else if (viaFast && savedFragment.trim().ifEmpty { "auto" }.lowercase() != "auto") {
                 Note("Fast is inactive because saved TLS fragmentation is $savedFragment. Set fragmentation to auto in Settings to enable the carrier.", Tone.Warn)
             }

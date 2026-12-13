@@ -7,6 +7,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
@@ -21,6 +22,45 @@ import mobilebridge.Mobilebridge
 import org.json.JSONObject
 
 internal val aetherFingerprints = listOf("auto", "chrome", "firefox", "semi-python", "go")
+
+internal data class AetherRouteField(val key: String, val label: String, val hint: String = "Auto")
+
+internal val aetherRouteGroups = linkedMapOf(
+    "Exit country" to listOf(
+        AetherRouteField("masque_country", "MASQUE country", "NL,GB or !IR"),
+        AetherRouteField("wg_country", "WireGuard country", "NL,GB or !IR"),
+        AetherRouteField("mim_country", "MiM country", "NL,GB or !IR"),
+        AetherRouteField("wiw_country", "WARP-in-WARP country", "NL,GB or !IR"),
+        AetherRouteField("exit_seconds", "Recheck interval (seconds)", "60–86400")
+    ),
+    "Endpoint" to listOf(
+        AetherRouteField("masque_peer", "MASQUE peer", "IP:port"),
+        AetherRouteField("wg_peer", "WireGuard peer", "IP:port"),
+        AetherRouteField("gool_peer", "Gool inner peer", "IP:port"),
+        AetherRouteField("mim_peers", "MiM peers", "Outer IP:port[,inner IP:port]"),
+        AetherRouteField("wiw_peers", "WARP-in-WARP peers", "Outer IP:port[,inner IP:port]")
+    ),
+    "MTU" to listOf(
+        AetherRouteField("masque_mtu", "MASQUE outer MTU", "1280–1500"),
+        AetherRouteField("gool_mtu", "Gool outer MTU", "1280–1500"),
+        AetherRouteField("mim_mtu", "MiM outer MTU", "1280–1500")
+    ),
+    "TLS / ECH" to listOf(
+        AetherRouteField("ech_mode", "ECH"),
+        AetherRouteField("ech_domain", "ECH domain", "DNS hostname"),
+        AetherRouteField("ech_dns", "ECH DNS URL", "https://…"),
+        AetherRouteField("tls_verify", "TLS verification"),
+        AetherRouteField("tls_groups", "TLS groups", "X25519:P-256"),
+        AetherRouteField("tls_key_shares", "TLS key shares", "Colon-separated names"),
+        AetherRouteField("tls_sigalgs", "TLS signature algorithms", "Colon-separated names"),
+        AetherRouteField("tls_compress", "TLS certificate compression", "zlib:brotli:zstd")
+    ),
+    "Upstream" to listOf(AetherRouteField("h2_upstream", "H2 upstream proxy", "socks5://host:port"))
+)
+
+internal fun aetherRouteValues(raw: String): JSONObject? = runCatching { JSONObject(raw) }.getOrNull()
+
+internal fun configuredRouteValue(value: String): Boolean = value.trim().lowercase() !in setOf("", "auto")
 
 internal class AetherTlsState(preferences: SharedPreferences) {
     private val initial = ConnectionOptions.from(preferences.all)
@@ -42,6 +82,18 @@ internal class AetherTlsState(preferences: SharedPreferences) {
     var savedRoutes by mutableStateOf(routes)
     val dirty: Boolean get() = fingerprint != savedFingerprint || sni != savedSni || fragment != savedFragment ||
         handshakeVia != savedHandshakeVia || nat64 != savedNat64 || opener != savedOpener || goolExitLoc != savedGoolExitLoc || routes != savedRoutes
+    fun discard() {
+        fingerprint = savedFingerprint
+        sni = savedSni
+        fragment = savedFragment
+        handshakeVia = savedHandshakeVia
+        nat64 = savedNat64
+        opener = savedOpener
+        goolExitLoc = savedGoolExitLoc
+        routes = savedRoutes
+        message = ""
+        error = ""
+    }
     var busy by mutableStateOf(false)
     var message by mutableStateOf("")
     var error by mutableStateOf("")
@@ -73,6 +125,9 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
     var showDetails by state::showDetails
     var comparing by state::comparing
     var capabilities by state::capabilities
+    val routeValues = remember(state.routes) { aetherRouteValues(state.routes) }
+    val echRequired = routeValues?.optString("ech_mode")?.trim()?.equals("on", true) == true
+    val customTLS = remember(state.savedRoutes) { runCatching { Mobilebridge.aetherUsesCustomTLS(state.savedRoutes) }.getOrDefault(true) }
 
     // Validated by the same Go parser the connection uses.
     fun save(fp: String, name: String, frag: String): Boolean {
@@ -84,13 +139,16 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             val opening = opener.trim().ifBlank { "auto" }
             val country = goolExitLoc.trim().ifBlank { "auto" }
             Mobilebridge.validateAetherTransportLocation(helper, nat, opening, country)
-            Mobilebridge.validateAetherRouteOptions(state.routes)
-            require(JSONObject(state.routes).optString("ech_mode").lowercase() != "on" || name == "auto") { "Required ECH needs Auto MASQUE SNI" }
+            val ports = ConnectionOptions.from(preferences.all)
+            val normalizedRoutes = Mobilebridge.normalizeAetherRouteSettings(state.routes, name, ports.socksPort.toLong(), ports.httpPort.toLong())
             preferences.edit().putString("aether_fingerprint", fp).putString("masque_sni", name)
                 .putString("aether_fragment", frag)
                 .putString("aether_handshake_via", helper).putString("aether_nat64", nat)
-                .putString("aether_h3_opener", opening).putString("aether_gool_exit_loc", country).putString("aether_route_options", state.routes).apply()
-            state.savedRoutes = state.routes
+                .putString("aether_h3_opener", opening).putString("aether_gool_exit_loc", country).putString("aether_route_options", normalizedRoutes).apply()
+            state.routes = normalizedRoutes
+            state.savedRoutes = normalizedRoutes
+            state.showDetails = false
+            state.details = ""
             state.savedGoolExitLoc = country
             goolExitLoc = country
             state.savedHandshakeVia = helper
@@ -130,12 +188,13 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         }
         OutlinedTextField(
             value = sni, onValueChange = { sni = it; message = ""; error = "" }, modifier = Modifier.fillMaxWidth(),
-            label = { Text("MASQUE SNI: auto, a name, or names separated by commas") },
-            singleLine = true, enabled = canMeasure && !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+            label = { Text("MASQUE SNI") },
+            supportingText = { Text(if (echRequired) "Required ECH uses Auto SNI" else "Auto, one name, or up to 12 names separated by commas") },
+            singleLine = true, enabled = canMeasure && !busy && !echRequired, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
         )
         OutlinedTextField(
             value = fragment, onValueChange = { fragment = it; message = ""; error = "" }, modifier = Modifier.fillMaxWidth(),
-            label = { Text("TLS fragmentation: auto, off, or size/delay (e.g. 8-16/2-10)") },
+            label = { Text("TLS fragmentation") }, supportingText = { Text("Auto, off, or size/delay (8-16/2-10)") },
             singleLine = true, enabled = canMeasure && !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
         )
         SectionLabel("Gool exit location")
@@ -153,7 +212,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
         )
         Note("Select Gool H2 or H3 to require this country. Auto method may use another transport. Country availability and fixed IP are not guaranteed.")
-        var advancedNat64 by remember { mutableStateOf(false) }
+        var advancedNat64 by rememberSaveable { mutableStateOf(false) }
         SecondaryButton(if (advancedNat64) "Hide NAT64 routing" else "Advanced NAT64 routing · $nat64",
             { advancedNat64 = !advancedNat64 }, Modifier.fillMaxWidth())
         if (advancedNat64) {
@@ -185,31 +244,62 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         }
         Note("Enter auto or up to 12 comma-separated server names. The current core uses measured preferences and retries other configured names when eligible. A fixed single name is never replaced. MASQUE SNI applies to H2/H3, Gool and MiM, including compatible WARP chains. A manual SNI excludes MASQUE ECH variants because ECH controls the outer name. WireGuard and standalone Psiphon/Tor have no MASQUE SNI.")
         Note("Manual TLS fragmentation (including off) takes priority over optional Fast/exit-node H2 shaping. It applies to TCP MASQUE H2 and Xray TLS routes (Balanced/Fast, Serverless A/B), not QUIC/H3. Serverless OOB and ByeDPI keep their independent strategies. The actual website TLS name is never rewritten.")
-        var routeExpanded by remember { mutableStateOf(false) }
-        SecondaryButton(if (routeExpanded) "Hide per-transport policies" else "Per-transport country and endpoint",
-            { routeExpanded = !routeExpanded }, Modifier.fillMaxWidth())
-        if (routeExpanded) {
-            Note("Auto uses upstream defaults. Manual peers skip discovery; use a public IP and port. Country policy applies only to the named standalone transport.")
-            val fields = listOf("masque_country" to "MASQUE country", "wg_country" to "WireGuard country",
-                "mim_country" to "MiM country", "wiw_country" to "WARP-in-WARP country",
-                "exit_seconds" to "Country recheck seconds (60–86400)", "masque_peer" to "MASQUE peer",
-                "wg_peer" to "WireGuard peer", "gool_peer" to "Gool inner peer", "mim_peers" to "MiM peers", "wiw_peers" to "WARP-in-WARP peers",
-                "masque_mtu" to "MASQUE outer MTU", "gool_mtu" to "Gool outer MTU", "mim_mtu" to "MiM outer MTU",
-                "ech_mode" to "ECH (auto/on/off)", "ech_domain" to "ECH domain", "ech_dns" to "ECH DNS URL",
-                "tls_verify" to "TLS verification (auto/on)", "tls_groups" to "TLS groups", "tls_key_shares" to "TLS key shares",
-                "tls_sigalgs" to "TLS signature algorithms", "tls_compress" to "TLS certificate compression", "h2_upstream" to "H2 upstream proxy URL")
-            val values = remember(state.routes) { runCatching { JSONObject(state.routes) }.getOrElse { JSONObject() } }
-            fields.forEach { (key, label) ->
-                OutlinedTextField(value = values.optString(key), onValueChange = { value ->
-                    state.routes = JSONObject(values.toString()).put(key, value).toString()
-                    message = ""; error = ""
-                }, modifier = Modifier.fillMaxWidth(), label = { Text(label) }, placeholder = { Text("Auto") },
-                    singleLine = true, enabled = canMeasure && !busy && (!key.endsWith("_mtu") || modernCore))
+        SectionLabel("Advanced transport policies")
+        var group by rememberSaveable { mutableStateOf("") }
+        val values = routeValues
+        if (values == null) {
+            Note("Saved advanced settings are unreadable. Reset the draft to repair them.", Tone.Warn)
+            SecondaryButton("Reset advanced draft", { state.routes = "{}"; error = ""; message = "" },
+                Modifier.fillMaxWidth(), enabled = canMeasure && !busy)
+        } else {
+            fun update(key: String, value: String) {
+                val next = JSONObject(values.toString())
+                if (configuredRouteValue(value)) next.put(key, value) else next.remove(key)
+                if (key == "ech_mode") {
+                    if (value == "on") sni = "auto"
+                    else { next.remove("ech_domain"); next.remove("ech_dns") }
+                }
+                state.routes = next.toString()
+                message = ""; error = ""
             }
-            Note("MTU applies to MASQUE outer hops on Aether 2.5+. H3 is capped by the core. WireGuard inner MTU remains controlled by upstream.")
-            Note("Custom TLS and required ECH bypass the normal TLS measurement. H2 upstream accepts a separate SOCKS5 or HTTP proxy without embedded credentials; it never applies to H3.")
+            aetherRouteGroups.forEach { (title, fields) ->
+                val count = fields.count { configuredRouteValue(values.optString(it.key)) }
+                SecondaryButton((if (group == title) "Hide " else "") + title + " · " + if (count == 0) "Auto" else "$count custom",
+                    { group = if (group == title) "" else title }, Modifier.fillMaxWidth())
+                if (group == title) {
+                    Note(when (title) {
+                        "Exit country" -> "Applies to the named standalone method. Auto may select another method. Country is not a fixed IP."
+                        "Endpoint" -> "Manual peers skip discovery. Use public IP:port; bracket IPv6. MiM and WiW allow two peers."
+                        "MTU" -> "Outer MASQUE only, on Aether 2.5+. H3 is capped by the core; WireGuard inner MTU is managed upstream."
+                        "TLS / ECH" -> "Custom TLS skips normal TLS calibration. Required ECH uses Auto SNI and refuses clear-name fallback."
+                        else -> "H2 only. Use a separate SOCKS5 or HTTP proxy without credentials. It cannot be KTest's own listener."
+                    })
+                    fields.forEach { field ->
+                        val key = field.key
+                        val value = values.optString(key)
+                        val supported = !key.endsWith("_mtu") || modernCore
+                        val editable = canMeasure && !busy && supported &&
+                            (key !in setOf("ech_domain", "ech_dns") || echRequired)
+                        if (key == "ech_mode" || key == "tls_verify") {
+                            Text(field.label, color = K.text, fontSize = 14.sp)
+                            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                (if (key == "ech_mode") listOf("auto", "on", "off") else listOf("auto", "on")).forEach { choice ->
+                                    FilterChip(selected = value.ifBlank { "auto" }.equals(choice, true),
+                                        onClick = { update(key, choice) }, enabled = editable, label = { Text(choice) })
+                                }
+                            }
+                        } else {
+                            OutlinedTextField(value = value, onValueChange = { update(key, it) },
+                                modifier = Modifier.fillMaxWidth(), label = { Text(field.label) },
+                                placeholder = { Text(field.hint) }, singleLine = true, enabled = editable,
+                                keyboardOptions = KeyboardOptions(keyboardType = if (key.endsWith("_mtu") || key == "exit_seconds") KeyboardType.Number else KeyboardType.Ascii))
+                            if (!supported) Note("Unavailable with the packaged core.", Tone.Warn)
+                        }
+                    }
+                }
+            }
         }
-        var savedExpanded by remember { mutableStateOf(false) }
+        var savedExpanded by rememberSaveable { mutableStateOf(false) }
         SecondaryButton(if (savedExpanded) "Hide saved values" else "Show saved values",
             { savedExpanded = !savedExpanded }, Modifier.fillMaxWidth())
         if (savedExpanded) {
@@ -220,13 +310,21 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         KeyValue("Requested Gool exit country", state.savedGoolExitLoc, mono = true)
         KeyValue("Saved Gool NAT64", state.savedNat64, mono = true)
         KeyValue("Saved H3 opener", state.savedOpener, mono = true)
+        val savedRoutes = aetherRouteValues(state.savedRoutes)
+        aetherRouteGroups.values.flatten().forEach { field ->
+            val value = savedRoutes?.optString(field.key).orEmpty()
+            if (configuredRouteValue(value)) KeyValue(field.label, value, mono = true)
+        }
         }
         if (state.dirty) Note("Unsaved changes. Save before measuring or connecting with these values.", Tone.Warn)
-        SecondaryButton("Save", {
+        if (state.dirty) SecondaryButton("Discard changes", { state.discard() }, Modifier.fillMaxWidth(), enabled = !busy)
+        SecondaryButton("Save for next connection", {
             if (save(fingerprint, sni.trim().ifBlank { "auto" }, fragment.trim().ifBlank { "auto" })) message = "Saved · applies on the next connection"
         }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && state.dirty)
+        SectionLabel("Diagnostics")
+        if (customTLS) Note("Normal TLS diagnostics are unavailable with saved custom TLS or H2 upstream settings.", Tone.Warn)
         SecondaryButton("Measure this network now", {
-            if (canStart() && !busy && !state.dirty) {
+            if (canStart() && !busy && !state.dirty && !customTLS) {
                 busy = true
                 message = ""
                 scope.launch {
@@ -246,9 +344,9 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                     }
                 }
             }
-        }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty, busy = busy && !comparing)
+        }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty && !customTLS, busy = busy && !comparing)
         SecondaryButton("Compare real MASQUE H2 tunnels", {
-            if (canStart() && !busy && !state.dirty) {
+            if (canStart() && !busy && !state.dirty && !customTLS) {
                 busy = true
                 comparing = true
                 message = ""
@@ -271,16 +369,23 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                     }
                 }
             }
-        }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty, busy = comparing)
+        }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty && !customTLS, busy = comparing)
         if (comparing) SecondaryButton("Cancel comparison", {
             Mobilebridge.cancelAetherNativeComparison()
         }, Modifier.fillMaxWidth())
         Note("Compares up to three real H2 candidates offline with HTTPS and a small transfer. An existing MASQUE identity is required. The verified winner is reused in Auto or the H2 method when compatible.")
         SecondaryButton("Check core TLS capabilities", {
-            scope.launch {
-                runCatching {
-                    withContext(Dispatchers.IO) { Mobilebridge.aetherTLSCapabilities(context.applicationInfo.nativeLibraryDir) }
-                }.onSuccess { capabilities = it }.onFailure { error = it.message ?: "Core inspection failed" }
+            if (!busy) {
+                busy = true
+                scope.launch {
+                    try {
+                        capabilities = withContext(Dispatchers.IO) { Mobilebridge.aetherTLSCapabilities(context.applicationInfo.nativeLibraryDir) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        error = e.message ?: "Core inspection failed"
+                    } finally { busy = false }
+                }
             }
         }, Modifier.fillMaxWidth(), enabled = !busy)
         if (capabilities.isNotBlank()) Text(capabilities, color = K.muted, fontSize = 12.sp, lineHeight = 18.sp)
@@ -292,8 +397,9 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                     try {
                         details = withContext(Dispatchers.IO) {
                             if (canMeasure) ProxyService.prepareUnderlyingNetwork(context)
-                            Mobilebridge.aetherTLSResultsForOptions(privateDir, state.savedFingerprint,
-                                state.savedSni, state.savedFragment)
+                            Mobilebridge.aetherTLSResultsForRouteOptions(privateDir, state.savedFingerprint,
+                                state.savedSni, state.savedFragment, state.savedHandshakeVia,
+                                state.savedNat64, state.savedOpener, state.savedGoolExitLoc, state.savedRoutes)
                         }
                         showDetails = true
                     } catch (e: CancellationException) {

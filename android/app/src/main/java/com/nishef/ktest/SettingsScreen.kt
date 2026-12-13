@@ -574,7 +574,16 @@ private fun ActiveSettingsPanel(
             Triple("Blocked CIDRs", display(saved.splitBlockedCIDRs), session?.let { if (active?.vpn == true) display(it.splitBlockedCIDRs) else "Not applied" }),
             Triple("Bypass LAN", yesNo(saved.splitLAN), session?.let { if (active?.vpn == true) yesNo(it.splitLAN) else "Not applied" })
         )
-        rows.forEach { (label, stored, input) ->
+        val savedRoutes = aetherRouteValues(saved.aetherRoutes)
+        val sessionRoutes = session?.let { aetherRouteValues(it.aetherRoutes) }
+        val routeRows = aetherRouteGroups.values.flatten().mapNotNull { field ->
+            val stored = savedRoutes?.optString(field.key).orEmpty()
+            val input = sessionRoutes?.optString(field.key)
+            if (!configuredRouteValue(stored) && !configuredRouteValue(input.orEmpty())) null
+            else Triple(field.label, display(stored), input?.let(::display))
+        }
+        if (savedRoutes == null) Note("Saved advanced route settings are invalid.", Tone.Warn)
+        (rows + routeRows).forEach { (label, stored, input) ->
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 KeyValue("$label · saved", stored)
                 if (input != null) KeyValue("Session input", input, if (input == stored) K.muted else K.amber)

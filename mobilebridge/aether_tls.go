@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -59,6 +60,26 @@ func SetAetherTLSAdvanced(fingerprint, masqueSNI, fragment, handshakeVia, nat64,
 func ValidateAetherRouteOptions(raw string) error {
 	_, err := aether.ParseRouteOptions(raw)
 	return err
+}
+
+func NormalizeAetherRouteSettings(raw, sni string, socks, http int) (string, error) {
+	r, err := aether.ParseRouteOptions(raw)
+	if err == nil {
+		err = r.ValidateSNI(strings.ToLower(strings.TrimSpace(sni)))
+	}
+	if err == nil {
+		err = r.ValidateListeners(fmt.Sprintf("127.0.0.1:%d", socks), fmt.Sprintf("127.0.0.1:%d", http))
+	}
+	if err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(r)
+	return string(data), err
+}
+
+func AetherUsesCustomTLS(raw string) (bool, error) {
+	r, err := aether.ParseRouteOptions(raw)
+	return r.CustomTLS(), err
 }
 
 func SetAetherTLSLocation(fingerprint, masqueSNI, fragment, handshakeVia, nat64, opener, goolExitLoc string) error {
@@ -209,6 +230,9 @@ func CalibrateAetherTLS(privateDir string) (string, error) {
 	}
 	defer release()
 	o := currentAetherTLS()
+	if o.Transport.Routes.CustomTLS() {
+		return "", errors.New("normal TLS measurement is incompatible with custom TLS or upstream settings")
+	}
 	key := tlsNetworkKey()
 	if key == "" {
 		return "", errors.New("cannot measure without a stable network identity")
@@ -229,6 +253,25 @@ func AetherTLSResultsForOptions(privateDir, fingerprint, sni, fragment string) (
 	o, err := tlsshape.ParseOptions(fingerprint, sni, fragment)
 	if err != nil {
 		return "", err
+	}
+	return aetherTLSResultsForOptions(privateDir, o), nil
+}
+
+func AetherTLSResultsForRouteOptions(privateDir, fingerprint, sni, fragment, handshakeVia, nat64, opener, goolExitLoc, raw string) (string, error) {
+	o, err := tlsshape.ParseOptions(fingerprint, sni, fragment)
+	if err != nil {
+		return "", err
+	}
+	o.Transport, err = aether.ParseTransportOptionsWithExit(handshakeVia, nat64, opener, goolExitLoc)
+	if err != nil {
+		return "", err
+	}
+	o.Transport.Routes, err = aether.ParseRouteOptions(raw)
+	if err != nil {
+		return "", err
+	}
+	if o.Transport.Routes.CustomTLS() {
+		return "Normal TLS measurement is not applicable to these settings.", nil
 	}
 	return aetherTLSResultsForOptions(privateDir, o), nil
 }
