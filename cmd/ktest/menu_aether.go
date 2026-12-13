@@ -122,7 +122,7 @@ func (t *terminal) aetherMenu(base string, in *input) bool {
 				if answer == "3" {
 					runAetherDiagnosis(ctx, t.ui, base, false, 3*time.Minute)
 				} else {
-					printSavedAether(ctx, t.ui, base)
+					printSavedAether(ctx, t.ui, t.options)
 				}
 			}) {
 				return false
