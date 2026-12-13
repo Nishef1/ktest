@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -200,6 +201,15 @@ type RouteOptions struct {
 	MasqueMTU     string `json:"masque_mtu,omitempty"`
 	GoolMTU       string `json:"gool_mtu,omitempty"`
 	MimMTU        string `json:"mim_mtu,omitempty"`
+	ECHMode       string `json:"ech_mode,omitempty"`
+	ECHDomain     string `json:"ech_domain,omitempty"`
+	ECHDNS        string `json:"ech_dns,omitempty"`
+	TLSVerify     string `json:"tls_verify,omitempty"`
+	TLSGroups     string `json:"tls_groups,omitempty"`
+	TLSKeyShares  string `json:"tls_key_shares,omitempty"`
+	TLSSigAlgs    string `json:"tls_sigalgs,omitempty"`
+	TLSCompress   string `json:"tls_compress,omitempty"`
+	H2Upstream    string `json:"h2_upstream,omitempty"`
 }
 
 func (r RouteOptions) Key() string {
@@ -251,6 +261,24 @@ func ParseRouteOptions(raw string) (RouteOptions, error) {
 			dest = &r.GoolMTU
 		case "mim_mtu":
 			dest = &r.MimMTU
+		case "ech_mode":
+			dest = &r.ECHMode
+		case "ech_domain":
+			dest = &r.ECHDomain
+		case "ech_dns":
+			dest = &r.ECHDNS
+		case "tls_verify":
+			dest = &r.TLSVerify
+		case "tls_groups":
+			dest = &r.TLSGroups
+		case "tls_key_shares":
+			dest = &r.TLSKeyShares
+		case "tls_sigalgs":
+			dest = &r.TLSSigAlgs
+		case "tls_compress":
+			dest = &r.TLSCompress
+		case "h2_upstream":
+			dest = &r.H2Upstream
 		default:
 			return r, fmt.Errorf("unknown Aether route setting %q", key)
 		}
@@ -278,6 +306,69 @@ func ParseRouteOptions(raw string) (RouteOptions, error) {
 				}
 				value = strconv.Itoa(mtu)
 			}
+		case key == "ech_mode":
+			value = strings.ToLower(value)
+			if value != "" && value != "on" && value != "off" {
+				err = errors.New("ECH must be auto, on or off")
+			}
+		case key == "tls_verify":
+			value = strings.ToLower(value)
+			if value != "" && value != "on" {
+				err = errors.New("TLS verification must be auto or on")
+			}
+		case key == "ech_domain":
+			value = strings.ToLower(value)
+			if value != "" && (!strings.Contains(value, ".") || len(value) > 253 || strings.ContainsAny(value, ":/ @?#")) {
+				err = errors.New("ECH domain must be a DNS hostname")
+			}
+			for _, label := range strings.Split(value, ".") {
+				if value != "" && (label == "" || len(label) > 63 || strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-")) {
+					err = errors.New("invalid ECH hostname")
+				}
+				for _, ch := range label {
+					if !(ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '-') {
+						err = errors.New("invalid ECH hostname")
+					}
+				}
+			}
+		case key == "ech_dns", key == "h2_upstream":
+			if value != "" {
+				u, e := url.Parse(value)
+				if e != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+					err = errors.New("invalid URL or embedded credentials")
+				} else if key == "ech_dns" {
+					if u.Scheme != "https" && u.Scheme != "udp" && u.Scheme != "tcp" {
+						err = errors.New("ECH DNS requires https, udp or tcp URL")
+					}
+					if u.Scheme != "https" && (net.ParseIP(u.Hostname()) == nil || u.Path != "" || u.RawQuery != "") {
+						err = errors.New("plain ECH DNS requires an IP address without path or query")
+					}
+				} else if (u.Scheme != "socks5" && u.Scheme != "http") || u.Port() == "" || u.Path != "" || u.RawQuery != "" {
+					err = errors.New("H2 upstream requires socks5://host:port or http://host:port without credentials")
+				}
+				if err == nil && u.Port() != "" {
+					port, e := strconv.Atoi(u.Port())
+					if e != nil || port < 1 || port > 65535 {
+						err = errors.New("invalid port")
+					}
+				}
+			}
+		case strings.HasPrefix(key, "tls_"):
+			if len(value) > 512 {
+				err = errors.New("TLS list too long")
+			}
+			for _, ch := range value {
+				if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == ':' || ch == '_' || ch == '-') {
+					err = errors.New("TLS list requires colon-separated algorithm names")
+				}
+			}
+			if value != "" {
+				for _, item := range strings.Split(value, ":") {
+					if item == "" || key == "tls_compress" && item != "zlib" && item != "brotli" && item != "zstd" {
+						err = errors.New("invalid TLS algorithm list")
+					}
+				}
+			}
 		default:
 			value, err = normalizePeers(value, strings.HasSuffix(key, "_peers"))
 		}
@@ -285,6 +376,9 @@ func ParseRouteOptions(raw string) (RouteOptions, error) {
 			return r, fmt.Errorf("%s: %w", key, err)
 		}
 		*dest = value
+	}
+	if (r.ECHDomain != "" || r.ECHDNS != "") && r.ECHMode != "on" {
+		return r, errors.New("custom ECH domain or DNS requires ECH on")
 	}
 	return r, nil
 }
@@ -347,4 +441,37 @@ func (p Profile) RequestedMTU() string {
 		return strconv.Itoa(mtu)
 	}
 	return ""
+}
+
+func (r RouteOptions) CustomTLS() bool {
+	return r.ECHMode == "on" || r.TLSVerify != "" || r.TLSGroups != "" || r.TLSKeyShares != "" || r.TLSSigAlgs != "" || r.TLSCompress != "" || r.H2Upstream != ""
+}
+
+func (r RouteOptions) ValidateSNI(sni string) error {
+	if r.ECHMode == "on" && sni != "auto" {
+		return errors.New("required ECH cannot be combined with manual MASQUE SNI; choose Auto SNI")
+	}
+	return nil
+}
+
+func (r RouteOptions) ValidateListeners(addresses ...string) error {
+	if r.H2Upstream == "" {
+		return nil
+	}
+	u, err := url.Parse(r.H2Upstream)
+	if err != nil {
+		return err
+	}
+	host := strings.ToLower(u.Hostname())
+	ip := net.ParseIP(host)
+	if host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		return nil
+	}
+	for _, address := range addresses {
+		_, port, err := net.SplitHostPort(address)
+		if err == nil && port == u.Port() {
+			return errors.New("H2 upstream cannot use KTest's own listener port")
+		}
+	}
+	return nil
 }

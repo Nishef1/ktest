@@ -280,9 +280,9 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 }
 
 func (t *terminal) aetherRouteMenu(in *input) bool {
-	keys := []string{"masque_country", "wg_country", "mim_country", "wiw_country", "exit_seconds", "masque_peer", "wg_peer", "gool_peer", "mim_peers", "wiw_peers", "masque_mtu", "gool_mtu", "mim_mtu"}
+	keys := []string{"masque_country", "wg_country", "mim_country", "wiw_country", "exit_seconds", "masque_peer", "wg_peer", "gool_peer", "mim_peers", "wiw_peers", "masque_mtu", "gool_mtu", "mim_mtu", "ech_mode", "ech_domain", "ech_dns", "tls_verify", "tls_groups", "tls_key_shares", "tls_sigalgs", "tls_compress", "h2_upstream"}
 	for {
-		t.ui.menuViewHeight(34)
+		t.ui.menuViewHeight(46)
 		t.ui.Heading("Aether country and endpoint policies", "Auto leaves selection to the official core.")
 		values := map[string]string{}
 		if t.options.aetherRouteOptions != "" {
@@ -319,6 +319,12 @@ func (t *terminal) aetherRouteMenu(in *input) bool {
 		values[key] = value
 		raw, _ := json.Marshal(values)
 		normalized, err := aether.ParseRouteOptions(string(raw))
+		if err == nil {
+			err = normalized.ValidateSNI(autoIfEmpty(t.options.masqueSNI))
+		}
+		if err == nil {
+			err = normalized.ValidateListeners(t.options.listen, t.options.httpListen)
+		}
 		if err != nil {
 			t.notice, t.noticeTone = err.Error(), toneWarn
 			return true

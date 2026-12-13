@@ -85,6 +85,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             val country = goolExitLoc.trim().ifBlank { "auto" }
             Mobilebridge.validateAetherTransportLocation(helper, nat, opening, country)
             Mobilebridge.validateAetherRouteOptions(state.routes)
+            require(JSONObject(state.routes).optString("ech_mode").lowercase() != "on" || name == "auto") { "Required ECH needs Auto MASQUE SNI" }
             preferences.edit().putString("aether_fingerprint", fp).putString("masque_sni", name)
                 .putString("aether_fragment", frag)
                 .putString("aether_handshake_via", helper).putString("aether_nat64", nat)
@@ -193,7 +194,10 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 "mim_country" to "MiM country", "wiw_country" to "WARP-in-WARP country",
                 "exit_seconds" to "Country recheck seconds (60–86400)", "masque_peer" to "MASQUE peer",
                 "wg_peer" to "WireGuard peer", "gool_peer" to "Gool inner peer", "mim_peers" to "MiM peers", "wiw_peers" to "WARP-in-WARP peers",
-                "masque_mtu" to "MASQUE outer MTU", "gool_mtu" to "Gool outer MTU", "mim_mtu" to "MiM outer MTU")
+                "masque_mtu" to "MASQUE outer MTU", "gool_mtu" to "Gool outer MTU", "mim_mtu" to "MiM outer MTU",
+                "ech_mode" to "ECH (auto/on/off)", "ech_domain" to "ECH domain", "ech_dns" to "ECH DNS URL",
+                "tls_verify" to "TLS verification (auto/on)", "tls_groups" to "TLS groups", "tls_key_shares" to "TLS key shares",
+                "tls_sigalgs" to "TLS signature algorithms", "tls_compress" to "TLS certificate compression", "h2_upstream" to "H2 upstream proxy URL")
             val values = remember(state.routes) { runCatching { JSONObject(state.routes) }.getOrElse { JSONObject() } }
             fields.forEach { (key, label) ->
                 OutlinedTextField(value = values.optString(key), onValueChange = { value ->
@@ -203,6 +207,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                     singleLine = true, enabled = canMeasure && !busy && (!key.endsWith("_mtu") || modernCore))
             }
             Note("MTU applies to MASQUE outer hops on Aether 2.5+. H3 is capped by the core. WireGuard inner MTU remains controlled by upstream.")
+            Note("Custom TLS and required ECH bypass the normal TLS measurement. H2 upstream accepts a separate SOCKS5 or HTTP proxy without embedded credentials; it never applies to H3.")
         }
         var savedExpanded by remember { mutableStateOf(false) }
         SecondaryButton(if (savedExpanded) "Hide saved values" else "Show saved values",

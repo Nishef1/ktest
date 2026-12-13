@@ -75,6 +75,9 @@ func SetAetherTLSRouteOptions(fingerprint, masqueSNI, fragment, handshakeVia, na
 		return err
 	}
 	o.Transport.Routes, err = aether.ParseRouteOptions(routes)
+	if err == nil {
+		err = o.Transport.Routes.ValidateSNI(o.SNI)
+	}
 	if err != nil {
 		return err
 	}
@@ -126,7 +129,7 @@ func mobileTLSShape(ctx context.Context, privateDir string, measure bool) (tlssh
 	if r, ok := tlsshape.Cached(path, key, o); ok {
 		return o, &r
 	}
-	if !measure || path == "" || key == "" {
+	if !measure || o.Transport.Routes.CustomTLS() || path == "" || key == "" {
 		return o, nil
 	}
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -138,7 +141,7 @@ func mobileTLSShape(ctx context.Context, privateDir string, measure bool) (tlssh
 }
 
 func nativeSNIRecoveryEligible(method string, options tlsshape.Options) bool {
-	if options.SNI != tlsshape.Auto && !strings.Contains(options.SNI, ",") {
+	if options.Transport.Routes.CustomTLS() || options.SNI != tlsshape.Auto && !strings.Contains(options.SNI, ",") {
 		return false
 	}
 	switch method {

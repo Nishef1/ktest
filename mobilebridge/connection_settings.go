@@ -106,6 +106,12 @@ func ConfigureConnectionRouting(family, dns, fingerprint, sni, fragment, region 
 		return err
 	}
 	tlsOptions.Transport.Routes, err = aether.ParseRouteOptions(routeOptions)
+	if err == nil {
+		err = tlsOptions.Transport.Routes.ValidateSNI(tlsOptions.SNI)
+	}
+	if err == nil {
+		err = tlsOptions.Transport.Routes.ValidateListeners(fmt.Sprintf("127.0.0.1:%d", socks), fmt.Sprintf("127.0.0.1:%d", http))
+	}
 	if err != nil {
 		return err
 	}

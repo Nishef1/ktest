@@ -38,6 +38,12 @@ func aetherTLSOptions(o connectOptions) (tlsshape.Options, error) {
 	if err == nil {
 		opts.Transport.Routes, err = aether.ParseRouteOptions(o.aetherRouteOptions)
 	}
+	if err == nil {
+		err = opts.Transport.Routes.ValidateSNI(opts.SNI)
+	}
+	if err == nil {
+		err = opts.Transport.Routes.ValidateListeners(o.listen, o.httpListen)
+	}
 	return opts, err
 }
 
@@ -65,7 +71,7 @@ func sessionTLSShape(ctx context.Context, o connectOptions, network string, u *t
 		return tlsShape{opts: tlsshape.Options{Fingerprint: tlsshape.Auto, SNI: tlsshape.Auto, Fragment: tlsshape.Auto}}
 	}
 	s := tlsShape{opts: opts}
-	if !sessionNeedsTLSCalibration(o) {
+	if !sessionNeedsTLSCalibration(o) || opts.Transport.Routes.CustomTLS() {
 		return s
 	}
 	if r, ok := tlsshape.Cached(tlsCalibrationFile(), network, opts); ok {

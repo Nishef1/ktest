@@ -79,7 +79,40 @@ func applyTransportOptions(profiles []aether.Profile, o aether.TransportOptions,
 	}
 	out := make([]aether.Profile, 0, len(profiles))
 	for _, p := range profiles {
-		h3 := overMasque(p) && strings.HasSuffix(p.Transport(), "-h3")
+		masque := overMasque(p)
+		h3 := masque && strings.HasSuffix(p.Transport(), "-h3")
+		h2 := masque && strings.HasSuffix(p.Transport(), "-h2")
+		if masque && o.Routes.ECHMode == "off" && p.Has("--ech") {
+			continue
+		}
+		if masque && o.Routes.ECHMode == "on" {
+			if p.Has("--ech") {
+				continue
+			}
+			p.Args = append(removeTLSFlags(p.Args, false, "--masque-sni", "--ech", "--ech-dns", "--ech-domain"), "--ech", "auto")
+			if o.Routes.ECHDomain != "" {
+				p.Args = append(p.Args, "--ech-domain", o.Routes.ECHDomain)
+			}
+			if o.Routes.ECHDNS != "" {
+				p.Args = append(p.Args, "--ech-dns", o.Routes.ECHDNS)
+			}
+		}
+		if masque {
+			for _, option := range []struct{ flag, value string }{
+				{"--tls-groups", o.Routes.TLSGroups}, {"--tls-key-shares", o.Routes.TLSKeyShares},
+				{"--tls-sigalgs", o.Routes.TLSSigAlgs}, {"--tls-cert-compression", o.Routes.TLSCompress},
+			} {
+				if option.value != "" {
+					p.Args = append(removeTLSFlags(p.Args, false, option.flag), option.flag, option.value)
+				}
+			}
+			if o.Routes.TLSVerify == "on" && !p.Has("--tls-verify") {
+				p.Args = append(p.Args, "--tls-verify")
+			}
+		}
+		if h2 && o.Routes.H2Upstream != "" {
+			p.Args = append(removeTLSFlags(p.Args, false, "--upstream"), "--upstream", o.Routes.H2Upstream)
+		}
 		gool := p.Transport() == "gool-h2" || p.Transport() == "gool-h3"
 		handshake := h3 && p.ChainFlag() == "" && o.HandshakeVia != ""
 		nat64 := gool && o.NAT64 != ""
@@ -152,6 +185,9 @@ func orderedSNIs(o Options, r *Result) []string {
 }
 
 func applyProfiles(profiles []aether.Profile, o Options, r *Result, multiSNI bool) []aether.Profile {
+	if o.Transport.Routes.CustomTLS() {
+		r = nil
+	}
 	fixed, _ := FingerprintByName(o.Fingerprint)
 	var out []aether.Profile
 	seen := map[string]bool{}
@@ -315,7 +351,7 @@ func shapeOf(p aether.Profile) (Shape, bool) {
 	default:
 		return Shape{}, false
 	}
-	if !overMasque(p) || p.Has("--ech") || p.LocalCarrier() || (p.Has("--upstream") && p.ExitNode() == "") {
+	if p.Has("--tls-groups") || p.Has("--tls-key-shares") || p.Has("--tls-sigalgs") || p.Has("--tls-cert-compression") || p.Has("--tls-verify") || !overMasque(p) || p.Has("--ech") || p.LocalCarrier() || (p.Has("--upstream") && p.ExitNode() == "") {
 		return Shape{}, false
 	}
 	s := Shape{SNI: DefaultSNI, Fingerprint: fingerprintOfArgs(p.Value("--tls-ciphers")), Fragment: NoFragment}

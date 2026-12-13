@@ -523,3 +523,26 @@ func TestIndependentAetherRoutes(t *testing.T) {
 		t.Fatalf("unexpected route options: %+v", got)
 	}
 }
+
+func TestCustomECHAndH2UpstreamAreScoped(t *testing.T) {
+	o, _ := ParseOptions("chrome", "auto", "auto")
+	var err error
+	o.Transport.Routes, err = aether.ParseRouteOptions(`{"ech_mode":"on","ech_domain":"example.org","ech_dns":"https://dns.example.org/query","tls_groups":"X25519:P-256","h2_upstream":"socks5://127.0.0.1:19080"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := o.Transport.Routes.ValidateSNI("fixed.example.org"); err == nil {
+		t.Fatal("required ECH accepted a manual SNI")
+	}
+	if err := o.Transport.Routes.ValidateListeners("127.0.0.1:19080"); err == nil {
+		t.Fatal("self upstream accepted")
+	}
+	got := ApplyForCore([]aether.Profile{
+		{Label: "H2", Args: []string{"--masque", "--h2"}},
+		{Label: "H3", Args: []string{"--masque", "--h3"}},
+		{Label: "WG", Args: []string{"--wg"}},
+	}, o, nil, "v2.5.1")
+	if len(got) != 3 || got[0].Value("--ech") != "auto" || got[0].Value("--upstream") == "" || got[1].Has("--upstream") || got[2].Has("--ech") {
+		t.Fatalf("unexpected custom routes: %+v", got)
+	}
+}

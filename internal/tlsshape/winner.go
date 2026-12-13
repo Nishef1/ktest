@@ -155,6 +155,10 @@ func ActiveSummary(p aether.Profile) string {
 		{"--peer", "peer"},
 		{"--gool-peer", "inner peer"},
 		{"--mim-peers", "MiM peers"},
+		{"--tls-groups", "TLS groups"},
+		{"--tls-key-shares", "TLS key shares"},
+		{"--tls-sigalgs", "TLS signature algorithms"},
+		{"--tls-cert-compression", "TLS certificate compression"},
 		{"--opener", "H3 opener"},
 	} {
 		if value := p.Value(option.flag); value != "" {
