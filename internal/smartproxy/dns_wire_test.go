@@ -103,3 +103,44 @@ func TestWireDoHDoesNotLetDeadFirstEndpointStarveFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDoHOrderDiversifiesColdCandidates(t *testing.T) {
+	endpoints := []DoHEndpoint{{URL: "a"}, {URL: "a"}, {URL: "b"}, {URL: "c"}}
+	for _, tc := range []struct {
+		preferred int
+		want      []int
+	}{
+		{-1, []int{0, 2, 3, 1}},
+		{1, []int{1, 2, 3, 0}},
+	} {
+		got := dohEndpointOrder(endpoints, tc.preferred)
+		for i, want := range tc.want {
+			if got[i] != want {
+				t.Fatalf("order = %v, want %v", got, tc.want)
+			}
+		}
+	}
+}
+
+func TestWireDoHFallsBackOnResolverFailure(t *testing.T) {
+	query := wireQuery()
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		response := append([]byte(nil), query...)
+		response[2] |= 0x80
+		if r.URL.Path == "/failure" {
+			response[3] = 2
+		}
+		w.Header().Set("Content-Type", "application/dns-message")
+		_, _ = w.Write(response)
+	}))
+	defer server.Close()
+	pool := x509.NewCertPool()
+	pool.AddCert(server.Certificate())
+	exchange, closeIdle := NewWireDoH([]DoHEndpoint{{URL: server.URL + "/failure"}, {URL: server.URL + "/good"}}, nil, pool)
+	defer closeIdle()
+	got, err := exchange(context.Background(), query)
+	if err != nil || got[3]&15 != 0 {
+		t.Fatalf("healthy fallback not used: %x, %v", got, err)
+	}
+}

@@ -29,6 +29,7 @@ func NewWireDoH(endpoints []DoHEndpoint, dial DialFunc, roots *x509.CertPool) (
 		}
 	}
 	var preferred atomic.Int64
+	preferred.Store(-1)
 	exchange = func(ctx context.Context, query []byte) ([]byte, error) {
 		questionEnd, err := dnsQuestionEnd(query)
 		if err != nil || query[2]&0x80 != 0 || query[2]&0x78 != 0 {
@@ -75,12 +76,13 @@ func NewWireDoH(endpoints []DoHEndpoint, dial DialFunc, roots *x509.CertPool) (
 		}
 		results := make(chan result, len(endpoints))
 		first := int(preferred.Load())
+		order := dohEndpointOrder(endpoints, first)
 		next, pending := 0, 0
 		launch := func() {
 			if next >= len(endpoints) {
 				return
 			}
-			i := (first + next) % len(endpoints)
+			i := order[next]
 			next++
 			pending++
 			go func() {
@@ -91,11 +93,16 @@ func NewWireDoH(endpoints []DoHEndpoint, dial DialFunc, roots *x509.CertPool) (
 		launch()
 		var hedge <-chan time.Time
 		if len(endpoints) > 1 {
-			timer := time.NewTicker(150 * time.Millisecond)
+			delay := 150 * time.Millisecond
+			if first < 0 {
+				delay = 75 * time.Millisecond
+			}
+			timer := time.NewTicker(delay)
 			defer timer.Stop()
 			hedge = timer.C
 		}
 		var last error
+		var failureResponse []byte
 		for pending > 0 {
 			select {
 			case <-working.Done():
@@ -108,12 +115,20 @@ func NewWireDoH(endpoints []DoHEndpoint, dial DialFunc, roots *x509.CertPool) (
 			case found := <-results:
 				pending--
 				if found.err == nil {
-					preferred.Store(int64(found.index))
-					return found.body, nil
+					rcode := found.body[3] & 0x0f
+					if rcode != 2 && rcode != 5 {
+						preferred.Store(int64(found.index))
+						return found.body, nil
+					}
+					failureResponse = found.body
+					found.err = fmt.Errorf("DNS resolver returned status %d", rcode)
 				}
 				last = found.err
 				launch()
 			}
+		}
+		if failureResponse != nil {
+			return failureResponse, nil
 		}
 		return nil, fmt.Errorf("encrypted packet DNS unavailable: %w; resolver IP, TLS/SNI or protocol may be blocked; no plaintext fallback", last)
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Nishef1/ktest/internal/aether"
+	"github.com/Nishef1/ktest/internal/edges"
 	"github.com/Nishef1/ktest/internal/egresscheck"
 	"github.com/Nishef1/ktest/internal/exitnode"
 	"github.com/Nishef1/ktest/internal/front"
@@ -297,7 +298,7 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	}
 	warm := hasRememberedNativeRoute(attempts, outerHint, outerKnown, exactHint, exactKnown)
 	recoverSNI := nativeSNIRecoveryEligible(o.method, currentAetherTLS())
-	if !warm && recoverSNI && refreshMobileTLSShape(ctx, o.privateDir, false) {
+	if !warm && nativeTLSCalibrationEligible(o.method, currentAetherTLS()) && refreshMobileTLSShape(ctx, o.privateDir, false) {
 		if fresh, err := build("", ""); err == nil {
 			attempts = fresh
 		}
@@ -493,6 +494,14 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 		}
 	}
 	cdnCandidates := 0
+	if p.Psiphon() && p.Value("--psiphon-mode") == "cdn" && p.Value("--psiphon-cdn-sets") == "" &&
+		!p.Has("--psiphon-cdn-ips") && !p.Has("--upstream") && o.carrier == "" && realPrivateDirectory(o.privateDir) &&
+		len(psiphonEdges(p, o.privateDir)) == 0 {
+		if dir, dirErr := cdnPrivateDirectory(o.privateDir); dirErr == nil {
+			setNativeStartupDetail(mode, "Checking CDN candidates on this network")
+			edges.PrepareVerified(ctx, dir, cdnCacheNetwork(), []string{"cloudflare", "fastly"}, cdnCacheNetwork)
+		}
+	}
 	if edges := psiphonEdges(p, o.privateDir); len(edges) > 0 {
 		// Edges this network verified in CDN scans are tried first by
 		// Psiphon's fronting; its own built-in lists still follow.

@@ -15,6 +15,7 @@ import (
 
 	"github.com/Nishef1/ktest/internal/aether"
 	"github.com/Nishef1/ktest/internal/connectionsession"
+	"github.com/Nishef1/ktest/internal/edges"
 	"github.com/Nishef1/ktest/internal/exitnode"
 	"github.com/Nishef1/ktest/internal/smartproxy"
 	"github.com/Nishef1/ktest/internal/tlsshape"
@@ -628,7 +629,19 @@ func (m *warpManager) startProfile(ctx context.Context, i int, p aetherProfile) 
 		}
 		return false, nil, err.Error()
 	}
-	args = withPsiphonEdges(args, p, m.psiphonEdges)
+	edgeHints := m.psiphonEdges
+	if m.o.mode == ModePsiphon && p.Psiphon() && p.Value("--psiphon-mode") == "cdn" &&
+		p.Value("--psiphon-cdn-sets") == "" && !p.Has("--psiphon-cdn-ips") &&
+		!p.Has("--upstream") && m.o.carrierSource == nil && len(edgeHints) == 0 {
+		m.t.Note("Checking CDN candidates on this network")
+		edges.PrepareVerified(ctx, cdnEdgeDir(), m.network, []string{"cloudflare", "fastly"}, func() string {
+			return networkSignature(ctx)
+		})
+		if ctx.Err() == nil && networkSignature(ctx) == m.network {
+			edgeHints = supportedPsiphonEdges(ctx, aetherBinary(m.o.base))
+		}
+	}
+	args = withPsiphonEdges(args, p, edgeHints)
 	if region, _ := aether.NormalizeRegion(m.o.psiphonCountry); region != "" && (p.Psiphon() || p.ChainFlag() == "--psiphon") && !p.Has("--psiphon-region") {
 		args = append(args, "--psiphon-region", region)
 	}

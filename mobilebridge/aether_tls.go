@@ -161,8 +161,8 @@ func mobileTLSShape(ctx context.Context, privateDir string, measure bool) (tlssh
 	return o, nil
 }
 
-func nativeSNIRecoveryEligible(method string, options tlsshape.Options) bool {
-	if options.Transport.Routes.CustomTLS() || options.SNI != tlsshape.Auto && !strings.Contains(options.SNI, ",") {
+func nativeTLSCalibrationEligible(method string, options tlsshape.Options) bool {
+	if options.Transport.Routes.CustomTLS() || (options.Fingerprint != tlsshape.Auto && options.Fragment != tlsshape.Auto && options.SNI != tlsshape.Auto && !strings.Contains(options.SNI, ",")) {
 		return false
 	}
 	switch method {
@@ -171,6 +171,10 @@ func nativeSNIRecoveryEligible(method string, options tlsshape.Options) bool {
 	default:
 		return false
 	}
+}
+
+func nativeSNIRecoveryEligible(method string, options tlsshape.Options) bool {
+	return nativeTLSCalibrationEligible(method, options) && (options.SNI == tlsshape.Auto || strings.Contains(options.SNI, ","))
 }
 
 func refreshMobileTLSShape(ctx context.Context, privateDir string, force bool) bool {

@@ -563,6 +563,13 @@ func TestNativeSNIRecoveryPreservesManualSingleAndTransport(t *testing.T) {
 		if nativeSNIRecoveryEligible(method, opts) {
 			t.Fatal("fixed SNI must remain fixed")
 		}
+		if !nativeTLSCalibrationEligible(method, opts) {
+			t.Fatal("automatic fingerprint and fragment must still be measured for fixed SNI")
+		}
+		fixed, _ := tlsshape.ParseOptions("chrome", "fixed.example.com", "off")
+		if nativeTLSCalibrationEligible(method, fixed) {
+			t.Fatal("fully fixed settings must not trigger calibration")
+		}
 	}
 	opts, _ := tlsshape.ParseOptions("auto", "auto", "auto")
 	if nativeSNIRecoveryEligible("wireguard", opts) || nativeSNIRecoveryEligible("masque-h3", opts) {

@@ -17,7 +17,7 @@ func TestSessionTLSCalibrationFollowsSelectedTransport(t *testing.T) {
 		{ModeBalanced, "", true},
 		{ModeBalanced, "auto", true},
 		{ModeFast, "masque-h2", true},
-		{ModeBalanced, "gool-h3", true},
+		{ModeBalanced, "gool-h3", false},
 		{ModeAether, "mim-h2", true},
 		{ModeBalanced, "wireguard", false},
 		{ModeAether, "wiw", false},

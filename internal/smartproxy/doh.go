@@ -150,6 +150,34 @@ func cachedResolver(lookup lookupFunc, budget time.Duration) Resolver {
 	}
 }
 
+func dohEndpointOrder(endpoints []DoHEndpoint, preferred int) []int {
+	order := make([]int, 0, len(endpoints))
+	seen := make(map[string]bool)
+	if preferred >= 0 && preferred < len(endpoints) {
+		order = append(order, preferred)
+		seen[endpoints[preferred].URL] = true
+	}
+	for i, ep := range endpoints {
+		if i != preferred && !seen[ep.URL] {
+			seen[ep.URL] = true
+			order = append(order, i)
+		}
+	}
+	for i := range endpoints {
+		found := false
+		for _, index := range order {
+			if index == i {
+				found = true
+				break
+			}
+		}
+		if !found {
+			order = append(order, i)
+		}
+	}
+	return order
+}
+
 func NewDoH(endpoints []DoHEndpoint, dial DialFunc, roots *x509.CertPool) Resolver {
 	return NewDoHType(endpoints, dial, roots, "A")
 }
@@ -225,7 +253,7 @@ func NewDoHType(endpoints []DoHEndpoint, dial DialFunc, roots *x509.CertPool, qt
 		return out, time.Duration(ttl) * time.Second, nil
 	}
 	var endpointMu sync.Mutex
-	preferred := 0
+	preferred := -1
 	lookup := func(ctx context.Context, host string) ([]string, time.Duration, error) {
 		if len(endpoints) == 0 {
 			return nil, 0, errors.New("no DoH endpoint configured")
@@ -242,12 +270,7 @@ func NewDoHType(endpoints []DoHEndpoint, dial DialFunc, roots *x509.CertPool, qt
 		endpointMu.Lock()
 		first := preferred
 		endpointMu.Unlock()
-		order := []int{first}
-		for i := range endpoints {
-			if i != first {
-				order = append(order, i)
-			}
-		}
+		order := dohEndpointOrder(endpoints, first)
 		next, pending := 0, 0
 		launch := func(n int) {
 			for ; n != 0 && next < len(order); n-- {
@@ -261,7 +284,11 @@ func NewDoHType(endpoints []DoHEndpoint, dial DialFunc, roots *x509.CertPool, qt
 			}
 		}
 		launch(1)
-		hedge := time.NewTimer(150 * time.Millisecond)
+		delay := 150 * time.Millisecond
+		if first < 0 {
+			delay = 75 * time.Millisecond
+		}
+		hedge := time.NewTimer(delay)
 		defer hedge.Stop()
 		expand := time.NewTimer(400 * time.Millisecond)
 		defer expand.Stop()

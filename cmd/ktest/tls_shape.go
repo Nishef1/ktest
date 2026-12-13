@@ -59,7 +59,7 @@ func sessionNeedsTLSCalibration(o connectOptions) bool {
 		return false
 	}
 	method := strings.ToLower(strings.TrimSpace(o.aetherMethod))
-	return method == "" || method == "auto" || aether.UsesMASQUE(method)
+	return method == "" || method == "auto" || (aether.UsesMASQUE(method) && strings.HasSuffix(method, "-h2"))
 }
 
 // sessionTLSShape returns the shape for a connection, calibrating this network

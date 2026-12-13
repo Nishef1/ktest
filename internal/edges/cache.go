@@ -1,6 +1,7 @@
 package edges
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Nishef1/ktest/internal/cdnranges"
@@ -268,4 +270,64 @@ func loadVerifiedFile(dir, provider, network, family string) []string {
 		seen[ip.String()] = true
 	}
 	return ips
+}
+
+var startupEdgeScans struct {
+	sync.Mutex
+	last map[string]time.Time
+}
+
+func PrepareVerified(ctx context.Context, dir, network string, providers []string, currentNetwork func() string) {
+	if dir == "" || network == "" || ctx.Err() != nil || currentNetwork() != network {
+		return
+	}
+	work, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, provider := range providers {
+		if len(LoadVerified(dir, provider, network, "ipv4")) > 0 {
+			continue
+		}
+		if !reserveStartupEdgeScan(network, provider) {
+			continue
+		}
+		wg.Add(1)
+		go func(provider string) {
+			defer wg.Done()
+			preset, next, err := ScanCandidateSourceFamily(work, provider, 8, "ipv4")
+			if err != nil {
+				return
+			}
+			var results []ScanResult
+			_, _ = ScanCDNStream(work, next, preset.URL, 0, nil, func(ip string, result probe.Result, _, _ int) {
+				if r := ResultOf(ip, result); r.HTTPVerified {
+					results = append(results, r)
+				}
+			})
+			if len(results) > 0 && ctx.Err() == nil && currentNetwork() == network {
+				_ = SaveVerified(dir, VerifiedCache{Provider: provider, Network: network, Family: "ipv4", Source: preset.Source, Results: results})
+			}
+		}(provider)
+	}
+	wg.Wait()
+}
+
+func reserveStartupEdgeScan(network, provider string) bool {
+	startupEdgeScans.Lock()
+	defer startupEdgeScans.Unlock()
+	now := time.Now()
+	if startupEdgeScans.last == nil {
+		startupEdgeScans.last = make(map[string]time.Time)
+	}
+	for key, at := range startupEdgeScans.last {
+		if at.After(now) || now.Sub(at) >= 15*time.Minute {
+			delete(startupEdgeScans.last, key)
+		}
+	}
+	key := network + ":" + provider
+	if _, ok := startupEdgeScans.last[key]; ok || len(startupEdgeScans.last) >= 128 {
+		return false
+	}
+	startupEdgeScans.last[key] = now
+	return true
 }
