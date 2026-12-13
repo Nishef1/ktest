@@ -59,7 +59,11 @@ func loadAetherProfiles(base, ech, ip string, mode ConnectionMode, shape ...tlsS
 			profiles = append(profiles, aetherProfile{Label: "Tor-only", Args: []string{"--tor-only"}})
 		}
 	}
-	profiles = tlsshape.Apply(profiles, s.opts, s.result)
+	version := ""
+	if aetherVersionReady(base) && !aetherUseLegacy(base) {
+		version = aetherVersion
+	}
+	profiles = tlsshape.ApplyForCore(profiles, s.opts, s.result, version)
 	if mode == ModeFast || mode == ModeBalanced || mode == ModeAether {
 		profiles = aether.WithLocalCarriers(aether.WithExitNodesOptions(profiles, s.opts.Fragment == "off"))
 	}

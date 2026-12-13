@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestAetherReleaseLocksMatchAndArePinned(t *testing.T) {
+func TestAetherReleaseLocksAreIndependentlyPinned(t *testing.T) {
 	desktop, err := DesktopBundleManifest()
 	if err != nil {
 		t.Fatal(err)
@@ -14,8 +14,8 @@ func TestAetherReleaseLocksMatchAndArePinned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if desktop.Version != android.Version || desktop.Repository != android.Repository {
-		t.Fatalf("Android and desktop Aether releases diverged: desktop=%s Android=%s", desktop.Version, android.Version)
+	if desktop.Repository != android.Repository || android.Repository != "https://github.com/patterniha/Aether" {
+		t.Fatalf("Unexpected Aether release source: desktop=%s Android=%s", desktop.Repository, android.Repository)
 	}
 	for _, key := range []string{"windows/amd64", "linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64"} {
 		goos, goarch, ok := strings.Cut(key, "/")

@@ -287,20 +287,6 @@ func TestImplicitEndpointKeepsNativeQuickReconnect(t *testing.T) {
 	}
 }
 
-func TestAetherDesktopAndAndroidUseSameCoreGeneration(t *testing.T) {
-	desktop, err := DesktopBundleManifest()
-	if err != nil {
-		t.Fatal(err)
-	}
-	android, err := AndroidBundleManifest()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if desktop.Version != android.Version {
-		t.Fatalf("desktop %s and Android %s differ", desktop.Version, android.Version)
-	}
-}
-
 func TestChainIdentityAndScanUseOuterTransport(t *testing.T) {
 	for _, tc := range []struct {
 		args     []string

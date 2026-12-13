@@ -116,7 +116,10 @@ def update_manifest(version):
                     if stream is None:
                         raise ValueError("unreadable Aether native member")
                     data = stream.read()
-                    check_binary_headers(data, entry)
+                    try:
+                        check_binary_headers(data, entry)
+                    except ValueError as exc:
+                        raise ValueError(f"{abi_name}: {name}: {exc}") from exc
                     expected[name]["sha256"] = hashlib.sha256(data).hexdigest()
                     seen.add(name)
         if seen != set(expected):

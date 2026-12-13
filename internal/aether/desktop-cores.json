@@ -1,26 +1,26 @@
 {
-  "version": "v2.4.0",
+  "version": "v2.5.1",
   "repository": "https://github.com/patterniha/Aether",
   "archives": {
     "windows/amd64": {
       "file": "aether-windows-x86_64.zip",
-      "sha256": "84abf564b5549d4fec2e6b8ecde17a8309ffd4a829b3f96a412322cfb0e5e3be"
+      "sha256": "e2756085b7303a3bb745eed5dab1654b078d9ff84cab3dacd4228477952acda2"
     },
     "linux/amd64": {
       "file": "aether-linux-x86_64.tar.gz",
-      "sha256": "9c36836ea0abbf6544b6a364a636437eec3f93583f9288f387b2254176bbfed1"
+      "sha256": "7d1a7b4c8e20520625438b921327df17fce36cd70328152cfbc67d40c0764cda"
     },
     "linux/arm64": {
       "file": "aether-linux-arm64.tar.gz",
-      "sha256": "41d7f4a9cff7cd62322d99f7c2963601f9fd17d3446d057cf81f72938ff7f817"
+      "sha256": "8f3371fd00651e224d8318128838f427f8f92e41b8eaac7f81234d06a2131c5e"
     },
     "darwin/amd64": {
       "file": "aether-macos-x86_64.tar.gz",
-      "sha256": "e6879c3d025c8b9816c5b083884eace595944fa37f8747b7e0b57285326a913e"
+      "sha256": "4cd323a2c7beaf70baae32fc3a1337b393c6b656a3848686d105c0974e50d128"
     },
     "darwin/arm64": {
       "file": "aether-macos-arm64.tar.gz",
-      "sha256": "f303b9cba2bb53ffd23fe243b3d060a719061dac764f667556f6605d3d23d543"
+      "sha256": "fe0e31f1a3306572b7075234ad82bd1550752dd140a22d9fddbf42ed0a4fc36d"
     }
   }
 }

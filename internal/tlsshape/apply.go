@@ -50,7 +50,12 @@ func chosenSNI(o Options, r *Result) string {
 // is F&F exactly as Patterniha publishes it for MASQUE H2. ECH profiles keep
 // their name: with ECH the visible name is the ECH key's, not --masque-sni.
 func Apply(profiles []aether.Profile, o Options, r *Result) []aether.Profile {
-	return applyProfiles(profiles, o, r, supportsMultiSNI(aether.DesktopVersion()))
+	manifest, err := aether.AndroidBundleManifest()
+	return applyProfiles(profiles, o, r, err == nil && supportsMultiSNI(manifest.Version))
+}
+
+func ApplyForCore(profiles []aether.Profile, o Options, r *Result, version string) []aether.Profile {
+	return applyProfiles(profiles, o, r, supportsMultiSNI(version))
 }
 
 func supportsMultiSNI(version string) bool {
