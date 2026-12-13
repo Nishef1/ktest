@@ -129,6 +129,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
     var comparing by state::comparing
     var capabilities by state::capabilities
     val routeValues = remember(state.routes) { aetherRouteValues(state.routes) }
+    val antiDPI = routeValues?.optString("anti_dpi").orEmpty().ifBlank { "auto" }
     val echRequired = routeValues?.optString("ech_mode")?.trim()?.equals("on", true) == true
     val customTLS = remember(state.savedRoutes) { runCatching { Mobilebridge.aetherUsesCustomTLS(state.savedRoutes) }.getOrDefault(true) }
 
@@ -179,6 +180,18 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         KeyValue("Packaged core", Mobilebridge.aetherCoreVersion())
         if (!modernCore) Note("Gool country selection, NAT64 and H3 extras require Aether 2.5 or newer. TLS settings remain available.", Tone.Warn)
         if (section == 10) {
+        SectionLabel("Connection shaping")
+        Segmented(listOf("off" to "Off", "auto" to "Auto", "manual" to "Manual"), antiDPI, { choice ->
+            val next = JSONObject(routeValues?.toString() ?: "{}")
+            if (choice == "auto") next.remove("anti_dpi") else next.put("anti_dpi", choice)
+            state.routes = next.toString()
+            message = ""; error = ""
+        }, enabled = canMeasure && !busy && routeValues != null)
+        Note(when (antiDPI) {
+            "off" -> "Optional Aether shaping is disabled. Your country, peer, MTU and DNS settings remain saved."
+            "manual" -> "Only explicitly selected TLS, ECH and H3 options are applied. Automatic shaping and local masks are disabled."
+            else -> "Measure and reuse compatible network settings. Explicit options keep priority."
+        })
         SectionLabel("TLS and MASQUE")
         Text("Fingerprint", color = K.text, fontSize = 14.sp)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -187,7 +200,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                     fingerprint = fp
                     message = ""
                     error = ""
-                }, label = { Text(if (fp == "none") "None" else fp) }, enabled = canMeasure && !busy)
+                }, label = { Text(if (fp == "none") "None" else fp) }, enabled = canMeasure && !busy && antiDPI != "off")
             }
         }
         if (fingerprint == "none") Note("Core default TLS handshake. No custom fingerprint or automatic fingerprint selection.")
@@ -195,12 +208,12 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             value = sni, onValueChange = { sni = it; message = ""; error = "" }, modifier = Modifier.fillMaxWidth(),
             label = { Text("MASQUE SNI") },
             supportingText = { Text(if (echRequired) "Required ECH uses Auto SNI" else "Auto, one name, or up to 12 names separated by commas") },
-            singleLine = true, enabled = canMeasure && !busy && !echRequired, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+            singleLine = true, enabled = canMeasure && !busy && !echRequired && antiDPI != "off", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
         )
         OutlinedTextField(
             value = fragment, onValueChange = { fragment = it; message = ""; error = "" }, modifier = Modifier.fillMaxWidth(),
             label = { Text("TLS fragmentation") }, supportingText = { Text("Auto, off, or size/delay (8-16/2-10)") },
-            singleLine = true, enabled = canMeasure && !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
+            singleLine = true, enabled = canMeasure && !busy && antiDPI != "off", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
         )
         Note("Enter auto or up to 12 comma-separated server names. The current core uses measured preferences and retries other configured names when eligible. A fixed single name is never replaced. MASQUE SNI applies to H2/H3, Gool and MiM, including compatible WARP chains. A manual SNI excludes MASQUE ECH variants because ECH controls the outer name. WireGuard and standalone Psiphon/Tor have no MASQUE SNI.")
         Note("Manual TLS fragmentation (including off) takes priority over optional Fast/exit-node H2 shaping. It applies to TCP MASQUE H2 and Xray TLS routes (Balanced/Fast, Serverless A/B), not QUIC/H3. Serverless OOB and ByeDPI keep their independent strategies. The actual website TLS name is never rewritten.")
@@ -308,6 +321,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         SecondaryButton(if (savedExpanded) "Hide saved values" else "Show saved values",
             { savedExpanded = !savedExpanded }, Modifier.fillMaxWidth())
         if (savedExpanded) {
+        KeyValue("Saved Aether shaping", aetherRouteValues(state.savedRoutes)?.optString("anti_dpi").orEmpty().ifBlank { "auto" })
         KeyValue("Saved fingerprint", state.savedFingerprint)
         KeyValue("Saved SNI", state.savedSni, mono = true)
         KeyValue("Saved fragmentation", state.savedFragment, mono = true)

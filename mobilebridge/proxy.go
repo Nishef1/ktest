@@ -402,7 +402,7 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 		startup.phase = "starting_core"
 		proxyMu.Unlock()
 		var err error
-		if native.viaFast && mode == "aether" && native.profile == nil && (!aetherFastEligible(native.method, currentAetherTLS().Fragment) || currentAetherTLS().Transport.Routes.H2Upstream != "") {
+		if native.viaFast && mode == "aether" && native.profile == nil && (!currentAetherTLS().AutomaticShaping() || !aetherFastEligible(native.method, currentAetherTLS().Fragment) || currentAetherTLS().Transport.Routes.H2Upstream != "") {
 			native.viaFast = false
 		}
 		if native.viaFast && mode == "aether" && native.profile == nil {

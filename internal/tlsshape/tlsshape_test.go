@@ -593,3 +593,19 @@ func TestCoreDefaultFingerprintUsesEquivalentTrial(t *testing.T) {
 		t.Fatal("core default trial not recognized")
 	}
 }
+
+func TestAetherShapingPolicyRespectsManualSettings(t *testing.T) {
+	o, _ := ParseOptions("firefox", "example.org", "8-16/2-10")
+	o.Transport.Routes.AntiDPI = "off"
+	o.Transport.GoolExitLoc = "NL"
+	base := aether.Profile{Label: "Gool", Args: []string{"--gool", "--h2", "--fragment", "--tls-ciphers", "custom"}, MTU: "1360"}
+	got := ApplyForCore([]aether.Profile{base}, o, nil, "v2.5.1")
+	if len(got) != 1 || got[0].Has("--fragment") || got[0].Has("--tls-ciphers") || got[0].Value("--exit-loc") != "NL" || got[0].MTU != "1360" {
+		t.Fatalf("off policy lost route settings or retained shaping: %+v", got)
+	}
+	o.Transport.Routes.AntiDPI = "manual"
+	got = ApplyForCore([]aether.Profile{base}, o, nil, "v2.5.1")
+	if len(got) != 1 || !got[0].Has("--fragment") || got[0].Value("--masque-sni") != "example.org" {
+		t.Fatalf("manual policy did not apply explicit settings: %+v", got)
+	}
+}

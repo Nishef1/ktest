@@ -127,7 +127,7 @@ func nativeProfileWithPrivateDir(mode, method string, viaFast bool, privateDir s
 	}
 	shape, measured := mobileTLSShape(context.Background(), privateDir, false)
 	profiles = shapeProfiles(profiles, shape, measured)
-	if viaFast && mode == "aether" && shape.Fragment == tlsshape.Auto {
+	if viaFast && mode == "aether" && shape.AutomaticShaping() && shape.Fragment == tlsshape.Auto {
 		profiles = tcpCarriedProfiles(profiles)
 		if len(profiles) == 0 {
 			return aether.Profile{}, errors.New("no compatible TCP/HTTP2 profile can use the local anti-DPI carrier")
@@ -162,7 +162,7 @@ func nativeAutoCandidatesWithECHAndPrivateDir(viaCarrier bool, ech, ip, privateD
 	profiles = aether.ProfilesForMode(profiles, "aether")
 	shape, measured := mobileTLSShape(context.Background(), privateDir, false)
 	profiles = shapeProfiles(profiles, shape, measured)
-	if viaCarrier {
+	if viaCarrier && shape.AutomaticShaping() {
 		// Auto must keep direct H3/WireGuard profiles eligible and add
 		// separate local-carrier variants only for compatible TCP/H2 methods.
 		profiles = aether.WithLocalCarriersOptions(profiles, shape.Fragment != tlsshape.Auto)
@@ -250,7 +250,11 @@ func nativeAdaptiveCandidates(viaCarrier bool, ech, ip, privateDir, method strin
 	if err != nil {
 		return nil, err
 	}
-	return aether.WithExitNodesOptions(profiles, currentAetherTLS().Fragment != tlsshape.Auto), nil
+	shape := currentAetherTLS()
+	if !shape.AutomaticShaping() {
+		return profiles, nil
+	}
+	return aether.WithExitNodesOptions(profiles, shape.Fragment != tlsshape.Auto), nil
 }
 
 func nativeAutoAttemptProfiles(profiles []aether.Profile) []aether.Profile {
@@ -291,7 +295,7 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	hintKey := nativeTLSHistoryKey(o)
 	outerHint, outerKnown := freshNativeHint(o.privateDir, memoryKey)
 	exactHint, exactKnown := freshNativeHint(o.privateDir, hintKey)
-	allowECH := nativeSelectionUsesECH(o.method) && currentAetherTLS().Transport.Routes.ECHMode == ""
+	allowECH := currentAetherTLS().AutomaticShaping() && nativeSelectionUsesECH(o.method) && currentAetherTLS().Transport.Routes.ECHMode == ""
 	// A history record is not a warm route unless it matches a currently
 	// eligible profile. In particular an ECH winner needs fresh discovery
 	// data before it can be reconstructed from the current inventory.

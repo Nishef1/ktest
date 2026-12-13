@@ -52,12 +52,66 @@ func chosenSNI(o Options, r *Result) string {
 func Apply(profiles []aether.Profile, o Options, r *Result) []aether.Profile {
 	manifest, err := aether.AndroidBundleManifest()
 	modern := err == nil && SupportsModernCore(manifest.Version)
-	return applyTransportOptions(applyProfiles(profiles, o, r, modern), o.Transport, modern)
+	return applyWithPolicy(profiles, o, r, modern)
 }
 
 func ApplyForCore(profiles []aether.Profile, o Options, r *Result, version string) []aether.Profile {
 	modern := SupportsModernCore(version)
-	return applyTransportOptions(applyProfiles(profiles, o, r, modern), o.Transport, modern)
+	return applyWithPolicy(profiles, o, r, modern)
+}
+
+func applyWithPolicy(profiles []aether.Profile, o Options, r *Result, modern bool) []aether.Profile {
+	if o.AutomaticShaping() {
+		return applyTransportOptions(applyProfiles(profiles, o, r, modern), o.Transport, modern)
+	}
+	off := o.Transport.Routes.AntiDPI == "off"
+	if off || o.Fingerprint == Auto {
+		o.Fingerprint = None
+	}
+	if off || o.SNI == Auto {
+		o.SNI = DefaultSNI
+	}
+	if off || o.Fragment == Auto {
+		o.Fragment = "off"
+	}
+	if off {
+		o.Transport.HandshakeVia = ""
+		o.Transport.Routes.TLSGroups = ""
+		o.Transport.Routes.TLSKeyShares = ""
+		o.Transport.Routes.TLSSigAlgs = ""
+		o.Transport.Routes.TLSCompress = ""
+	}
+	if off || o.Transport.Routes.ECHMode == "" {
+		o.Transport.Routes.ECHMode = "off"
+		o.Transport.Routes.ECHDomain = ""
+		o.Transport.Routes.ECHDNS = ""
+	}
+	if off || o.Transport.Opener == "" {
+		o.Transport.Opener = ""
+		if modern {
+			o.Transport.Opener = "off"
+		}
+	}
+	var selected []aether.Profile
+	for _, p := range profiles {
+		if p.Psiphon() || p.Has("--tor-only") {
+			selected = append(selected, p)
+			continue
+		}
+		if p.OwnedUpstream() || p.Has("--ech") {
+			continue
+		}
+		p.Args = removeTLSFlags(p.Args, true, "--fragment-size", "--fragment-delay", "--noize", "--handshake-via", "--opener", "--masque-sni", "--tls-ciphers")
+		p.Args = removeBooleanTLSFlag(p.Args, "--disable-grease")
+		if modern {
+			p.Args = append(p.Args, "--noize", "off")
+		}
+		selected = append(selected, p)
+	}
+	if o.Transport.Routes.ECHMode == "on" {
+		o.SNI = Auto
+	}
+	return applyTransportOptions(applyProfiles(selected, o, nil, false), o.Transport, modern)
 }
 
 func supportsMultiSNI(version string) bool { return SupportsModernCore(version) }

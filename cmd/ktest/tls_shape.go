@@ -71,7 +71,7 @@ func sessionTLSShape(ctx context.Context, o connectOptions, network string, u *t
 		return tlsShape{opts: tlsshape.Options{Fingerprint: tlsshape.Auto, SNI: tlsshape.Auto, Fragment: tlsshape.Auto}}
 	}
 	s := tlsShape{opts: opts}
-	if !sessionNeedsTLSCalibration(o) || opts.Transport.Routes.CustomTLS() {
+	if !opts.AutomaticShaping() || !sessionNeedsTLSCalibration(o) || opts.Transport.Routes.CustomTLS() {
 		return s
 	}
 	if r, ok := tlsshape.Cached(tlsCalibrationFile(), network, opts); ok {
@@ -151,6 +151,10 @@ func runTLSCalibration(ctx context.Context, u *term, opts tlsshape.Options) int 
 	}
 	if key == "" || networkSignature(ctx) != key {
 		u.Note("Network changed or is unidentified; calibration not saved")
+		return 1
+	}
+	if !r.Reached() {
+		u.Note("No successful measurement; previous results kept")
 		return 1
 	}
 	if err := tlsshape.Save(tlsCalibrationFile(), key, r); err != nil {

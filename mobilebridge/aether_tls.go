@@ -146,6 +146,9 @@ func tlsCalibrationConfig(privateDir string) tlsshape.Config {
 
 func mobileTLSShape(ctx context.Context, privateDir string, measure bool) (tlsshape.Options, *tlsshape.Result) {
 	o := currentAetherTLS()
+	if !o.AutomaticShaping() {
+		return o, nil
+	}
 	path, key := tlsCalibrationPath(privateDir), tlsNetworkKey()
 	if r, ok := tlsshape.Cached(path, key, o); ok {
 		return o, &r
@@ -162,7 +165,7 @@ func mobileTLSShape(ctx context.Context, privateDir string, measure bool) (tlssh
 }
 
 func nativeTLSCalibrationEligible(method string, options tlsshape.Options) bool {
-	if options.Transport.Routes.CustomTLS() || (options.Fingerprint != tlsshape.Auto && options.Fragment != tlsshape.Auto && options.SNI != tlsshape.Auto && !strings.Contains(options.SNI, ",")) {
+	if !options.AutomaticShaping() || options.Transport.Routes.CustomTLS() || (options.Fingerprint != tlsshape.Auto && options.Fragment != tlsshape.Auto && options.SNI != tlsshape.Auto && !strings.Contains(options.SNI, ",")) {
 		return false
 	}
 	switch method {
@@ -180,7 +183,7 @@ func nativeSNIRecoveryEligible(method string, options tlsshape.Options) bool {
 func refreshMobileTLSShape(ctx context.Context, privateDir string, force bool) bool {
 	o := currentAetherTLS()
 	path, key := tlsCalibrationPath(privateDir), tlsNetworkKey()
-	if path == "" || key == "" || ctx.Err() != nil {
+	if !o.AutomaticShaping() || path == "" || key == "" || ctx.Err() != nil {
 		return false
 	}
 	if !force {
@@ -194,7 +197,7 @@ func refreshMobileTLSShape(ctx context.Context, privateDir string, force bool) b
 	if ctx.Err() != nil || tlsNetworkKey() != key || currentAetherTLS().Key() != o.Key() {
 		return false
 	}
-	if !r.Reached() && (force || cctx.Err() != nil) {
+	if !r.Reached() {
 		return false
 	}
 	return tlsshape.Save(path, key, r) == nil && r.Reached()
@@ -253,6 +256,9 @@ func CalibrateAetherTLS(privateDir string) (string, error) {
 	}
 	defer release()
 	o := currentAetherTLS()
+	if !o.AutomaticShaping() {
+		return "", errors.New("TLS calibration requires automatic Aether shaping")
+	}
 	if o.Transport.Routes.CustomTLS() {
 		return "", errors.New("normal TLS measurement is incompatible with custom TLS or upstream settings")
 	}

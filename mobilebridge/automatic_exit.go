@@ -205,9 +205,10 @@ func (a *automaticExit) profiles() []aether.Profile {
 	}
 	shape, measured := mobileTLSShape(a.ctx, a.options.privateDir, a.mode != "psiphon" && a.mode != "tor")
 	manualFragment := shape.Fragment != tlsshape.Auto
-	profiles = aether.WithLocalCarriersOptions(aether.WithExitNodesOptions(
-		shapeProfiles(profiles, shape, measured), manualFragment,
-	), manualFragment)
+	profiles = shapeProfiles(profiles, shape, measured)
+	if shape.AutomaticShaping() {
+		profiles = aether.WithLocalCarriersOptions(aether.WithExitNodesOptions(profiles, manualFragment), manualFragment)
+	}
 	profiles = tlsshape.Order(profiles, measured)
 	key := nativeTLSHistoryKey(a.options)
 	if a.mode == "balanced" || a.mode == "fast" {

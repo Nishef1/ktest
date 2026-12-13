@@ -188,6 +188,7 @@ func NormalizeExitLocation(spec string) (string, error) {
 }
 
 type RouteOptions struct {
+	AntiDPI       string `json:"anti_dpi,omitempty"`
 	MasqueCountry string `json:"masque_country,omitempty"`
 	WGCountry     string `json:"wg_country,omitempty"`
 	MimCountry    string `json:"mim_country,omitempty"`
@@ -235,6 +236,8 @@ func ParseRouteOptions(raw string) (RouteOptions, error) {
 	for key, value := range fields {
 		var dest *string
 		switch key {
+		case "anti_dpi":
+			dest = &r.AntiDPI
 		case "masque_country":
 			dest = &r.MasqueCountry
 		case "wg_country":
@@ -305,6 +308,11 @@ func ParseRouteOptions(raw string) (RouteOptions, error) {
 					return r, errors.New("MASQUE outer MTU must be 1280–1500 or auto")
 				}
 				value = strconv.Itoa(mtu)
+			}
+		case key == "anti_dpi":
+			value = strings.ToLower(value)
+			if value != "" && value != "off" && value != "manual" {
+				err = errors.New("Aether anti-DPI must be auto, off or manual")
 			}
 		case key == "ech_mode":
 			value = strings.ToLower(value)

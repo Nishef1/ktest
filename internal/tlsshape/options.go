@@ -158,7 +158,15 @@ func ParseFragment(text string) (size, delay Range, err error) {
 }
 
 // Key identifies the choices a calibration was made for.
-func (o Options) Key() string { return o.Fingerprint + "|" + o.SNI + "|" + o.Fragment }
+func (o Options) AutomaticShaping() bool { return o.Transport.Routes.AntiDPI == "" }
+
+func (o Options) Key() string {
+	key := o.Fingerprint + "|" + o.SNI + "|" + o.Fragment
+	if !o.AutomaticShaping() {
+		key += "|" + o.Transport.Routes.AntiDPI
+	}
+	return key
+}
 
 // Summary is a short human description.
 func (o Options) Summary() string {

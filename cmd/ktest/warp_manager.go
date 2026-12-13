@@ -65,7 +65,7 @@ func loadAetherProfiles(base, ech, ip string, mode ConnectionMode, shape ...tlsS
 		version = aetherVersion
 	}
 	profiles = tlsshape.ApplyForCore(profiles, s.opts, s.result, version)
-	if mode == ModeFast || mode == ModeBalanced || mode == ModeAether {
+	if s.opts.AutomaticShaping() && (mode == ModeFast || mode == ModeBalanced || mode == ModeAether) {
 		manualFragment := s.opts.Fragment != tlsshape.Auto
 		profiles = aether.WithLocalCarriersOptions(aether.WithExitNodesOptions(profiles, manualFragment), manualFragment)
 	}
