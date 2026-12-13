@@ -21,6 +21,18 @@ type fastCarrier struct {
 	cores   *localCoreSet
 }
 
+func aetherFastEligible(method, fragment string) bool {
+	if fragment != "auto" {
+		return false
+	}
+	switch method {
+	case "", "auto", "masque-h2", "gool-h2", "mim-h2":
+		return true
+	default:
+		return false
+	}
+}
+
 func startFastCarrier(ctx context.Context, nativeDir, privateDir string) (_ *fastCarrier, err error) {
 	if nativeDir == "" {
 		return nil, errors.New("Fast carrier needs the packaged core directory")

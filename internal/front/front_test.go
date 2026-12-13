@@ -673,3 +673,31 @@ func TestFrontRejectsMismatchedRoutedHostnameBeforeDial(t *testing.T) {
 		t.Fatalf("mismatched SNI not rejected before dial: %v, %v", sess, err)
 	}
 }
+
+func TestStatusPrefixSkipsInterimResponses(t *testing.T) {
+	var reported []int
+	p := httpStatusPrefix{onStatus: func(code int) { reported = append(reported, code) }}
+	response := "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: " + strings.Repeat("x", 512) + "\r\n\r\nHTTP/1.1 201 Created\r\n\r\n"
+	for i := range len(response) {
+		if _, err := p.Write([]byte{response[i]}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p.status() != 201 || len(reported) != 1 || reported[0] != 201 {
+		t.Fatalf("status=%d, reported=%v", p.status(), reported)
+	}
+}
+
+func TestStatusPrefixDoesNotGuessAfterInvalidOrOversizedResponse(t *testing.T) {
+	for _, input := range []string{
+		"not HTTP/1.1 data\r\nHTTP/1.1 200 OK\r\n\r\n",
+		"HTTP/1.1 101 Switching Protocols\r\n\r\nHTTP/1.1 200 OK\r\n\r\n",
+		"HTTP/1.1 100 Continue\r\nX: " + strings.Repeat("x", 64<<10) + "\r\n\r\nHTTP/1.1 200 OK\r\n\r\n",
+	} {
+		p := httpStatusPrefix{onStatus: func(code int) { t.Fatalf("unexpected status %d", code) }}
+		_, _ = p.Write([]byte(input))
+		if p.status() >= 200 {
+			t.Fatalf("unexpected final status %d", p.status())
+		}
+	}
+}

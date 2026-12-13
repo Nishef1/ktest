@@ -537,3 +537,16 @@ func TestNativeSessionCapabilityCacheStillValidatesEachProfile(t *testing.T) {
 		t.Fatal("cached capabilities ignored cancellation")
 	}
 }
+
+func TestAetherFastEligibility(t *testing.T) {
+	for _, method := range []string{"", "auto", "masque-h2", "gool-h2", "mim-h2"} {
+		if !aetherFastEligible(method, "auto") || aetherFastEligible(method, "off") || aetherFastEligible(method, "8-16/2-10") {
+			t.Fatalf("incorrect carrier policy for %q", method)
+		}
+	}
+	for _, method := range []string{"masque-h3", "gool-h3", "mim-h3", "wireguard", "wiw"} {
+		if aetherFastEligible(method, "auto") {
+			t.Fatalf("TCP carrier enabled for %q", method)
+		}
+	}
+}

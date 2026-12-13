@@ -402,6 +402,9 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 		startup.phase = "starting_core"
 		proxyMu.Unlock()
 		var err error
+		if native.viaFast && mode == "aether" && native.profile == nil && !aetherFastEligible(native.method, currentAetherTLS().Fragment) {
+			native.viaFast = false
+		}
 		if native.viaFast {
 			if mode != "aether" && mode != "tor" && mode != "psiphon" {
 				return "", errors.New("only Aether, Psiphon and Tor can run through Fast")

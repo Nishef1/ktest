@@ -927,34 +927,70 @@ type closeWriter interface{ CloseWrite() error }
 // Only a bounded HTTP/1 response prefix is observed. The contents of
 // requests, response headers and user data are never retained or logged.
 type httpStatusPrefix struct {
-	first    []byte
+	first    [13]byte
+	used     int
 	onStatus func(int)
-	reported bool
+	finished bool
+	interim  bool
+	matched  int
+	budget   int
+	final    int
 }
 
 func (p *httpStatusPrefix) Write(b []byte) (int, error) {
-	if remaining := 32 - len(p.first); remaining > 0 {
-		p.first = append(p.first, b[:min(len(b), remaining)]...)
-	}
-	if !p.reported {
-		if status := p.status(); status >= 200 {
-			// An interim 100 Continue is not the final site response.
-			p.reported = true
-			if p.onStatus != nil {
-				p.onStatus(status)
+	for _, ch := range b {
+		if p.finished {
+			break
+		}
+		if p.interim {
+			p.budget++
+			if p.budget > 64<<10 {
+				p.finished = true
+				break
 			}
+			const delimiter = "\r\n\r\n"
+			if ch == delimiter[p.matched] {
+				p.matched++
+			} else if ch == '\r' {
+				p.matched = 1
+			} else {
+				p.matched = 0
+			}
+			if p.matched == len(delimiter) {
+				p.interim = false
+				p.matched = 0
+				p.used = 0
+			}
+			continue
+		}
+		p.first[p.used] = ch
+		p.used++
+		if p.used != len(p.first) {
+			continue
+		}
+		code := p.parseStatus()
+		if code >= 100 && code < 200 && code != 101 {
+			p.interim = true
+			p.budget += p.used
+			if ch == '\r' {
+				p.matched = 1
+			}
+			continue
+		}
+		p.final, p.finished = code, true
+		if code >= 200 && p.onStatus != nil {
+			p.onStatus(code)
 		}
 	}
 	return len(b), nil
 }
 
-func (p *httpStatusPrefix) status() int {
-	if len(p.first) < 13 {
-		return 0
-	}
+func (p *httpStatusPrefix) status() int { return p.final }
+
+func (p *httpStatusPrefix) parseStatus() int {
 	name := string(p.first[:9])
 	if name != "HTTP/1.1 " && name != "HTTP/1.0 " {
-		return 0 // HTTP/2 status is binary and is never guessed.
+		return 0
 	}
 	if p.first[12] != ' ' && p.first[12] != '\r' {
 		return 0
@@ -993,18 +1029,24 @@ func (o responseObserver) CloseWrite() error {
 }
 
 func relayObserved(a, b io.ReadWriteCloser, onStatus func(int)) (up, down int64, status int) {
-	done := make(chan struct{}, 2)
+	done := make(chan error, 2)
 	cp := func(dst io.WriteCloser, src io.Reader, n *int64) {
-		*n, _ = io.Copy(dst, src)
-		if cw, ok := dst.(closeWriter); ok {
-			_ = cw.CloseWrite()
+		var err error
+		*n, err = io.Copy(dst, src)
+		if err == nil {
+			if cw, ok := dst.(closeWriter); ok {
+				err = cw.CloseWrite()
+			}
 		}
-		done <- struct{}{}
+		done <- err
 	}
 	prefix := &httpStatusPrefix{onStatus: onStatus}
 	go cp(responseObserver{WriteCloser: a, prefix: prefix}, b, &down)
 	go cp(b, a, &up)
-	<-done
+	if err := <-done; err != nil {
+		_ = a.Close()
+		_ = b.Close()
+	}
 	<-done
 	_ = a.Close()
 	_ = b.Close()

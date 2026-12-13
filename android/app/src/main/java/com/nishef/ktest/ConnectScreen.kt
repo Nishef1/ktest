@@ -824,7 +824,18 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
             Note("Aether is a WARP connection, not a switch that enables Psiphon or Tor. H2, H3 and WireGuard require a saved WARP key; missing keys are registered before the first scan.")
             val prefs = androidx.compose.ui.platform.LocalContext.current
                 .getSharedPreferences("ktest_android", android.content.Context.MODE_PRIVATE)
-            var viaFast by remember { mutableStateOf(prefs.getBoolean("aether_via_fast", false)) }
+            var viaFast by remember(prefs) { mutableStateOf(prefs.getBoolean("aether_via_fast", false)) }
+            var savedFragment by remember(prefs) { mutableStateOf(ConnectionOptions.from(prefs.all).fragmentation) }
+            DisposableEffect(prefs) {
+                val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                    if (key == null || key == "aether_fragment") savedFragment = ConnectionOptions.from(prefs.all).fragmentation
+                    if (key == null || key == "aether_via_fast") viaFast = prefs.getBoolean("aether_via_fast", false)
+                }
+                prefs.registerOnSharedPreferenceChangeListener(listener)
+                savedFragment = ConnectionOptions.from(prefs.all).fragmentation
+                viaFast = prefs.getBoolean("aether_via_fast", false)
+                onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Optional: Fast anti-DPI before HTTP/2", color = K.text, fontSize = 14.sp)
@@ -835,8 +846,11 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
                     colors = SwitchDefaults.colors(checkedThumbColor = K.bg, checkedTrackColor = K.mint,
                         uncheckedThumbColor = K.muted, uncheckedTrackColor = K.surfaceHigh, uncheckedBorderColor = K.strokeStrong))
             }
-            if (viaFast && method != "auto" && method !in setOf("masque-h2", "gool-h2", "mim-h2"))
-                Note("The Fast carrier applies to HTTP/2 only. This selected transport remains direct even while the option is on.")
+            if (viaFast && method != "auto" && method !in setOf("masque-h2", "gool-h2", "mim-h2")) {
+                Note("Fast is inactive for this transport. Only HTTP/2 can use the TCP carrier.", Tone.Warn)
+            } else if (viaFast && savedFragment.trim().ifEmpty { "auto" }.lowercase() != "auto") {
+                Note("Fast is inactive because saved TLS fragmentation is $savedFragment. Set fragmentation to auto in Settings to enable the carrier.", Tone.Warn)
+            }
         }
         if (mode == "psiphon") {
             val prefs = androidx.compose.ui.platform.LocalContext.current
