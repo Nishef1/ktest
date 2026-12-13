@@ -139,6 +139,9 @@ func (t *terminal) tlsChoiceSummary() string {
 	if country, _ := aether.NormalizeExitLocation(o.aetherGoolExitLoc); country != "" {
 		return "Gool exit " + country
 	}
+	if r, err := aether.ParseRouteOptions(o.aetherRouteOptions); err == nil && r != (aether.RouteOptions{}) {
+		return "custom transport policies"
+	}
 	if autoIfEmpty(o.aetherFingerprint) == "auto" && autoIfEmpty(o.masqueSNI) == "auto" && autoIfEmpty(o.aetherFragment) == "auto" {
 		return "auto"
 	}
@@ -165,7 +168,7 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 		t.ui.menuOption("7", "Gool NAT64", autoIfEmpty(t.options.aetherNAT64))
 		t.ui.menuOption("8", "H3 opener", autoIfEmpty(t.options.aetherOpener))
 		t.ui.menuOption("9", "Gool exit country", autoIfEmpty(t.options.aetherGoolExitLoc))
-		t.ui.menuOption("10", "Country and endpoint policies", "per transport")
+		t.ui.menuOption("10", "Advanced transport policies", "Country · endpoint · MTU · TLS · upstream")
 		t.ui.menuOption("0", "Back", backHint)
 		t.ui.Printf("\n")
 		t.ui.Note("Gool: select H2 or H3 to require a country; NAT64 Auto is recommended.")
@@ -280,10 +283,20 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 }
 
 func (t *terminal) aetherRouteMenu(in *input) bool {
-	keys := []string{"masque_country", "wg_country", "mim_country", "wiw_country", "exit_seconds", "masque_peer", "wg_peer", "gool_peer", "mim_peers", "wiw_peers", "masque_mtu", "gool_mtu", "mim_mtu", "ech_mode", "ech_domain", "ech_dns", "tls_verify", "tls_groups", "tls_key_shares", "tls_sigalgs", "tls_compress", "h2_upstream"}
+	type field struct{ key, label, hint string }
+	groups := []struct {
+		title  string
+		fields []field
+	}{
+		{"Exit country", []field{{"masque_country", "MASQUE", "NL,GB or !IR"}, {"wg_country", "WireGuard", "NL,GB or !IR"}, {"mim_country", "MiM", "NL,GB or !IR"}, {"wiw_country", "WARP-in-WARP", "NL,GB or !IR"}, {"exit_seconds", "Recheck seconds", "60–86400"}}},
+		{"Endpoint", []field{{"masque_peer", "MASQUE peer", "IP:port"}, {"wg_peer", "WireGuard peer", "IP:port"}, {"gool_peer", "Gool inner peer", "IP:port"}, {"mim_peers", "MiM peers", "outer[,inner] IP:port"}, {"wiw_peers", "WARP-in-WARP peers", "outer[,inner] IP:port"}}},
+		{"Outer MTU (Aether 2.5+)", []field{{"masque_mtu", "MASQUE", "1280–1500"}, {"gool_mtu", "Gool", "1280–1500"}, {"mim_mtu", "MiM", "1280–1500"}}},
+		{"TLS / ECH", []field{{"ech_mode", "ECH", "on/off/auto"}, {"ech_domain", "ECH domain", "DNS hostname"}, {"ech_dns", "ECH DNS", "https:// URL"}, {"tls_verify", "TLS verification", "on/auto"}, {"tls_groups", "TLS groups", "X25519:P-256"}, {"tls_key_shares", "TLS key shares", "colon-separated names"}, {"tls_sigalgs", "TLS signature algorithms", "colon-separated names"}, {"tls_compress", "Certificate compression", "zlib:brotli:zstd"}}},
+		{"H2 upstream", []field{{"h2_upstream", "Proxy URL", "socks5://host:port or http://host:port"}}},
+	}
+	group := -1
+	message := ""
 	for {
-		t.ui.menuViewHeight(46)
-		t.ui.Heading("Aether country and endpoint policies", "Auto leaves selection to the official core.")
 		values := map[string]string{}
 		if t.options.aetherRouteOptions != "" {
 			if err := json.Unmarshal([]byte(t.options.aetherRouteOptions), &values); err != nil {
@@ -291,24 +304,55 @@ func (t *terminal) aetherRouteMenu(in *input) bool {
 				return true
 			}
 		}
-		for i, key := range keys {
-			t.ui.menuOption(strconv.Itoa(i+1), strings.ReplaceAll(key, "_", " "), autoIfEmpty(values[key]))
+		t.ui.menuViewHeight(29)
+		if group < 0 {
+			t.ui.Heading("Advanced transport policies", "Saved values apply to the next compatible connection.")
+			for i, item := range groups {
+				count := 0
+				for _, f := range item.fields {
+					if values[f.key] != "" {
+						count++
+					}
+				}
+				t.ui.menuOption(strconv.Itoa(i+1), item.title, strconv.Itoa(count)+" custom")
+			}
+		} else {
+			t.ui.Heading(groups[group].title, "Auto uses upstream defaults.")
+			for i, f := range groups[group].fields {
+				t.ui.menuOption(strconv.Itoa(i+1), f.label, autoIfEmpty(values[f.key]))
+			}
 		}
 		t.ui.menuOption("0", "Back", backHint)
+		if message != "" {
+			t.ui.Note("%s", message)
+		}
 		t.ui.Printf("  Select > ")
 		choice, ok := in.read()
 		if !ok {
 			return false
 		}
 		if choice == "" || isBackChoice(choice) {
-			return true
-		}
-		i, err := strconv.Atoi(choice)
-		if err != nil || i < 1 || i > len(keys) {
+			if group < 0 {
+				return true
+			}
+			group, message = -1, ""
 			continue
 		}
-		key := keys[i-1]
-		t.ui.Printf("  %s (auto clears; countries NL,GB or !IR; peer IP:port; MTU 1280–1500) > ", key)
+		i, err := strconv.Atoi(choice)
+		if err != nil || i < 1 {
+			continue
+		}
+		if group < 0 {
+			if i <= len(groups) {
+				group, message = i-1, ""
+			}
+			continue
+		}
+		if i > len(groups[group].fields) {
+			continue
+		}
+		f := groups[group].fields[i-1]
+		t.ui.Printf("  %s (%s; auto clears; Enter keeps current) > ", f.label, f.hint)
 		value, ok := in.read()
 		if !ok {
 			return false
@@ -316,7 +360,11 @@ func (t *terminal) aetherRouteMenu(in *input) bool {
 		if value == "" || isBackChoice(value) {
 			continue
 		}
-		values[key] = value
+		values[f.key] = value
+		if f.key == "ech_mode" && !strings.EqualFold(value, "on") {
+			delete(values, "ech_domain")
+			delete(values, "ech_dns")
+		}
 		raw, _ := json.Marshal(values)
 		normalized, err := aether.ParseRouteOptions(string(raw))
 		if err == nil {
@@ -326,11 +374,12 @@ func (t *terminal) aetherRouteMenu(in *input) bool {
 			err = normalized.ValidateListeners(t.options.listen, t.options.httpListen)
 		}
 		if err != nil {
-			t.notice, t.noticeTone = err.Error(), toneWarn
-			return true
+			message = err.Error()
+			continue
 		}
 		raw, _ = json.Marshal(normalized)
 		t.options.aetherRouteOptions = string(raw)
 		t.rememberConnect("aether-route-options", string(raw))
+		message = "Saved for the next compatible connection."
 	}
 }

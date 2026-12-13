@@ -13,6 +13,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import org.json.JSONObject
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -44,16 +45,18 @@ internal fun vpnAppPolicy(mode: String, selected: Set<String>, self: String): Vp
 internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStart: () -> Boolean,
                             preferences: SharedPreferences) {
     val context = LocalContext.current.applicationContext
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     var mode by remember(saved.splitMode) { mutableStateOf(saved.splitMode) }
     var selected by remember(saved.splitPackages) { mutableStateOf(saved.splitPackages) }
     var apps by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-    var search by remember { mutableStateOf("") }
+    var search by rememberSaveable { mutableStateOf("") }
     var domains by remember(saved.splitDomains) { mutableStateOf(saved.splitDomains) }
     var cidrs by remember(saved.splitCIDRs) { mutableStateOf(saved.splitCIDRs) }
     var lan by remember(saved.splitLAN) { mutableStateOf(saved.splitLAN) }
     var blockedDomains by remember(saved.splitBlockedDomains) { mutableStateOf(saved.splitBlockedDomains) }
     var blockedCIDRs by remember(saved.splitBlockedCIDRs) { mutableStateOf(saved.splitBlockedCIDRs) }
+    val dirty = mode != saved.splitMode || selected != saved.splitPackages || domains != saved.splitDomains ||
+        cidrs != saved.splitCIDRs || lan != saved.splitLAN || blockedDomains != saved.splitBlockedDomains || blockedCIDRs != saved.splitBlockedCIDRs
     val scope = rememberCoroutineScope()
     var iranSummary by remember { mutableStateOf("") }
     var iranUpdating by remember { mutableStateOf(false) }
@@ -123,10 +126,18 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
             }, Modifier.fillMaxWidth(), enabled = editable && !iranUpdating)
             iranMessage?.let { Note(it) }
         }
-        Text("Saved: ${saved.splitMode} · ${saved.splitPackages.size} apps", color = K.muted, fontSize = 12.sp)
+        val appSummary = when (saved.splitMode) {
+            "include" -> "Only ${saved.splitPackages.size} selected apps"
+            "exclude" -> "${saved.splitPackages.size} apps bypass VPN"
+            else -> "All apps"
+        }
+        KeyValue("Saved app coverage", appSummary)
+        KeyValue("Direct destinations", (saved.splitDomains.split(Regex("[,\\s]+")) + saved.splitCIDRs.split(Regex("[,\\s]+"))).count { it.isNotBlank() }.toString())
+        KeyValue("Blocked destinations", (saved.splitBlockedDomains.split(Regex("[,\\s]+")) + saved.splitBlockedCIDRs.split(Regex("[,\\s]+"))).count { it.isNotBlank() }.toString())
+        if (dirty) Note("Unsaved routing changes", Tone.Warn)
         SecondaryButton(if (open) "Hide split routing" else "Configure apps, domains and IPs", { open = !open }, Modifier.fillMaxWidth())
         if (open) {
-            SplitRoutingProfiles(saved, editable, canStart, preferences, context.packageName)
+            SectionLabel("App coverage")
             listError?.let { Note(it, Tone.Warn) }
             listOf("all" to "All apps", "exclude" to "Bypass selected apps", "include" to "Only selected apps use VPN").forEach { (id, title) ->
                 SecondaryButton(title, { mode = id }, Modifier.fillMaxWidth(), enabled = editable,
@@ -163,6 +174,7 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                 }
                 }
             }
+            SectionLabel("Direct destinations")
             KField(domains, { domains = it }, "Direct domains (one per line; *.example.org)", enabled = editable, singleLine = false)
             KField(cidrs, { cidrs = it }, "Direct IP prefixes (CIDR)", enabled = editable, singleLine = false)
             SectionLabel("Block destinations")
@@ -175,7 +187,12 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                 Checkbox(lan, onCheckedChange = null, enabled = editable)
                 Text("Bypass private LAN addresses", color = K.text, fontSize = 14.sp)
             }
-            Note("Domain rules require ordinary VPN DNS or a named SOCKS destination. Serverless retains its own DNS: clear domain/IP rules before using that mode.")
+            Note("Domain rules require ordinary VPN DNS or a named SOCKS destination. Serverless retains its own DNS: clear domain/IP rules before using that mode. App-level Block is not supported on Android.")
+            if (dirty) SecondaryButton("Discard routing changes", {
+                mode = saved.splitMode; selected = saved.splitPackages
+                domains = saved.splitDomains; cidrs = saved.splitCIDRs; lan = saved.splitLAN
+                blockedDomains = saved.splitBlockedDomains; blockedCIDRs = saved.splitBlockedCIDRs
+            }, Modifier.fillMaxWidth(), enabled = editable)
             SecondaryButton("Save split routing", {
                 if (canStart()) {
                     saveError = runCatching {
@@ -190,11 +207,12 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                     savedNotice = saveError == null
                 }
             }, Modifier.fillMaxWidth(), enabled = editable && (mode != "include" || selected.isNotEmpty()) &&
-                (mode != saved.splitMode || selected != saved.splitPackages || domains != saved.splitDomains ||
-                    cidrs != saved.splitCIDRs || lan != saved.splitLAN || blockedDomains != saved.splitBlockedDomains || blockedCIDRs != saved.splitBlockedCIDRs))
+                dirty)
             saveError?.let { Note(it, Tone.Warn) }
             if (savedNotice) Note("Saved for the next connection.", Tone.Good)
             Note("VPN mode only. Changes apply on the next manual connection. Bypassed apps use your ordinary Internet and DNS; apps sharing an Android UID cannot be isolated from one another.")
+            if (dirty) Note("Save or discard changes before switching profiles.", Tone.Warn)
+            SplitRoutingProfiles(saved, editable && !dirty, { !dirty && canStart() }, preferences, context.packageName)
         }
     }
 }
@@ -204,8 +222,8 @@ private fun SplitRoutingProfiles(saved: ConnectionOptions, editable: Boolean, ca
                                  preferences: SharedPreferences, self: String) {
     val key = "split_profiles_v1"
     var raw by remember(preferences) { mutableStateOf(preferences.getString(key, "{}") ?: "{}") }
-    var name by remember { mutableStateOf("") }
-    var chosen by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var chosen by rememberSaveable { mutableStateOf("") }
     var expanded by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val profiles = remember(raw) { runCatching { JSONObject(raw) }.getOrNull() }

@@ -32,7 +32,7 @@ func (t *terminal) chooseSplitRouting(in *input) bool {
 		t.ui.menuOption("7", "Iran direct", strconv.FormatBool(t.options.iranDirect)+" · "+splitpreset.CheckSummary(t.options.base))
 		t.ui.menuOption("8", "Update Iran domains", "Auto daily while connected · check now")
 		t.ui.menuOption("9", "Routing profiles", strconv.Itoa(len(t.settings.SplitProfiles))+" saved")
-		t.ui.menuOption("10", "Tunnel / Block rules and default", "")
+		t.ui.menuOption("10", "Tunnel / Block rules and default", "Advanced routing")
 		t.ui.menuOption("0", "Back", backHint)
 		t.ui.Note("Use exact names or *.example.org for descendants. Strict DNS may affect native bootstrap; no persistent kill switch.")
 		t.ui.Printf("\n  Select > ")
@@ -291,7 +291,13 @@ func (t *terminal) splitRulesMenu(in *input) bool {
 		for i, field := range fields {
 			t.ui.menuOption(strconv.Itoa(i+1), titles[i], strings.Join(*field, ","))
 		}
-		t.ui.menuOption("7", "Default outbound", r.Default)
+		defaultRoute := r.Default
+		if defaultRoute == "" {
+			defaultRoute = "tunnel"
+		}
+		t.ui.menuOption("7", "Default outbound", defaultRoute)
+		t.ui.menuOption("8", "Choose Tunnel applications", "Windows file picker")
+		t.ui.menuOption("9", "Choose Block applications", "Windows file picker")
 		t.ui.menuOption("0", "Back", backHint)
 		t.ui.Printf("  Select > ")
 		answer, ok := in.read()
@@ -302,23 +308,52 @@ func (t *terminal) splitRulesMenu(in *input) bool {
 			return true
 		}
 		n, err := strconv.Atoi(answer)
-		if err != nil || n < 1 || n > 7 {
+		if err != nil || n < 1 || n > 9 {
 			continue
 		}
-		t.ui.Printf("  Comma-separated targets, or tunnel/direct/block for default; '-' clears > ")
-		value, ok := in.read()
-		if !ok {
-			return false
-		}
-		if value == "" {
-			continue
-		}
-		if value == "-" {
-			value = ""
-		}
-		if n == 7 {
-			r.Default = strings.ToLower(value)
+		if n == 8 || n == 9 {
+			selected, err := pickSplitExecutables()
+			if err != nil {
+				t.notice, t.noticeTone = err.Error(), toneWarn
+				return true
+			}
+			if selected == nil {
+				continue
+			}
+			if n == 8 {
+				r.Tunnel.Apps = selected
+			} else {
+				r.Block.Apps = selected
+			}
+		} else if n == 7 {
+			t.ui.Note("1 Tunnel (default) · 2 Direct (ordinary IP) · 3 Block (while TUN runs)")
+			t.ui.Printf("  Default > ")
+			value, ok := in.read()
+			if !ok {
+				return false
+			}
+			switch value {
+			case "1":
+				r.Default = ""
+			case "2":
+				r.Default = "direct"
+			case "3":
+				r.Default = "block"
+			default:
+				continue
+			}
 		} else {
+			t.ui.Printf("  Comma-separated targets; '-' clears; Enter keeps current > ")
+			value, ok := in.read()
+			if !ok {
+				return false
+			}
+			if value == "" {
+				continue
+			}
+			if value == "-" {
+				value = ""
+			}
 			*fields[n-1] = splitBypass(value)
 		}
 		if err := r.Validate(splitBypass(t.options.bypassApps), splitBypass(t.options.bypassDomains), splitBypass(t.options.bypassCIDRs)); err != nil {

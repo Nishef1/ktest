@@ -118,6 +118,9 @@ func nativeTransfer(ctx context.Context, socks string) float64 {
 // three temporary checksum-verified Aether processes, sequentially, and
 // never installs a TUN or creates identities just for the benchmark.
 func CompareAetherNative(nativeDir, privateDir string) (string, error) {
+	if currentAetherTLS().Transport.Routes.CustomTLS() {
+		return "", errors.New("standard comparison is incompatible with custom TLS or upstream settings")
+	}
 	if !calibrateMu.TryLock() {
 		return "", errors.New("another Aether measurement is running")
 	}
