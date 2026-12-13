@@ -149,6 +149,15 @@ func measuredNativeIndexAfter(profiles []aether.Profile, dir, key, method string
 		keys = append(keys, nativeMeasuredKey(key, "auto"))
 	}
 	live, liveKnown := freshNativeHint(dir, key)
+	if liveKnown {
+		liveKnown = false
+		for _, profile := range profiles {
+			if tlsshape.HistoryKey(profile) == live.ID {
+				liveKnown = true
+				break
+			}
+		}
+	}
 	for _, measuredKey := range keys {
 		hint, ok := freshNativeHint(dir, measuredKey)
 		if !ok || lastVerified.After(hint.Checked) || (liveKnown && live.Checked.After(hint.Checked)) {

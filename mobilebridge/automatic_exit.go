@@ -204,14 +204,21 @@ func (a *automaticExit) profiles() []aether.Profile {
 	var hint nativeHint
 	var lastVerified time.Time
 	if raw, err := os.ReadFile(a.hintFile()); err == nil && len(raw) < 4096 && json.Unmarshal(raw, &hint) == nil && hint.Key == a.historyKey && hint.Key != "" && time.Since(hint.Checked) < 24*time.Hour && time.Until(hint.Checked) < time.Minute {
-		lastVerified = hint.Checked
+		for _, p := range profiles {
+			if tlsshape.HistoryKey(p) == hint.ID {
+				lastVerified = hint.Checked
+				break
+			}
+		}
 		sort.SliceStable(profiles, func(i, j int) bool {
 			return tlsshape.HistoryKey(profiles[i]) == hint.ID && tlsshape.HistoryKey(profiles[j]) != hint.ID
 		})
 	}
 	if a.mode == "balanced" || a.mode == "fast" {
 		key := nativeTLSHistoryKey(a.options)
-		profiles = restoreMeasuredSNICandidate(profiles, a.options.privateDir, key, shape.SNI)
+		if saved, ok := freshNativeHint(a.options.privateDir, nativeMeasuredKey(key, "masque-h2")); ok && !lastVerified.After(saved.Checked) {
+			profiles = restoreMeasuredSNICandidate(profiles, a.options.privateDir, key, shape.SNI)
+		}
 		if index := measuredNativeIndexAfter(profiles, a.options.privateDir, key, "auto", lastVerified); index > 0 {
 			winner := profiles[index]
 			copy(profiles[1:index+1], profiles[:index])

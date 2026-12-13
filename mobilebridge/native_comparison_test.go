@@ -101,4 +101,10 @@ func TestTransportComparisonIncludesDirectAndUDPMask(t *testing.T) {
 	if ranked := preferMeasuredNativeForMethod(attempts, dir, "network", "auto"); ranked[0].ExitNode() != "" {
 		t.Fatal("transport-only test was treated as a cross-transport winner")
 	}
+	if err := saveNativeTLSHistory(dir, "network", wg); err != nil {
+		t.Fatal(err)
+	}
+	if ranked := preferMeasuredNativeForMethod(got, dir, "network", "masque-h3"); ranked[0].ExitNode() != "udp-noise" {
+		t.Fatal("unrelated WireGuard success suppressed selected H3 benchmark")
+	}
 }
