@@ -31,14 +31,16 @@ internal class AetherTlsState(preferences: SharedPreferences) {
     var handshakeVia by mutableStateOf(initial.handshakeVia)
     var nat64 by mutableStateOf(initial.nat64)
     var opener by mutableStateOf(initial.h3Opener)
+    var goolExitLoc by mutableStateOf(initial.goolExitLoc)
     var savedFingerprint by mutableStateOf(fingerprint)
     var savedSni by mutableStateOf(sni)
     var savedFragment by mutableStateOf(fragment)
     var savedHandshakeVia by mutableStateOf(handshakeVia)
     var savedNat64 by mutableStateOf(nat64)
     var savedOpener by mutableStateOf(opener)
+    var savedGoolExitLoc by mutableStateOf(goolExitLoc)
     val dirty: Boolean get() = fingerprint != savedFingerprint || sni != savedSni || fragment != savedFragment ||
-        handshakeVia != savedHandshakeVia || nat64 != savedNat64 || opener != savedOpener
+        handshakeVia != savedHandshakeVia || nat64 != savedNat64 || opener != savedOpener || goolExitLoc != savedGoolExitLoc
     var busy by mutableStateOf(false)
     var message by mutableStateOf("")
     var error by mutableStateOf("")
@@ -61,6 +63,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
     var handshakeVia by state::handshakeVia
     var nat64 by state::nat64
     var opener by state::opener
+    var goolExitLoc by state::goolExitLoc
     val modernCore = remember { Mobilebridge.aetherModernOptionsAvailable() }
     var busy by state::busy
     var message by state::message
@@ -78,11 +81,14 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             val helper = handshakeVia.trim().ifBlank { "off" }
             val nat = nat64.trim().ifBlank { "auto" }
             val opening = opener.trim().ifBlank { "auto" }
-            Mobilebridge.validateAetherTransport(helper, nat, opening)
+            val country = goolExitLoc.trim().ifBlank { "auto" }
+            Mobilebridge.validateAetherTransportLocation(helper, nat, opening, country)
             preferences.edit().putString("aether_fingerprint", fp).putString("masque_sni", name)
                 .putString("aether_fragment", frag)
                 .putString("aether_handshake_via", helper).putString("aether_nat64", nat)
-                .putString("aether_h3_opener", opening).apply()
+                .putString("aether_h3_opener", opening).putString("aether_gool_exit_loc", country).apply()
+            state.savedGoolExitLoc = country
+            goolExitLoc = country
             state.savedHandshakeVia = helper
             state.savedNat64 = nat
             state.savedOpener = opening
@@ -135,7 +141,21 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
         )
         Note("Optional Psiphon helper for the IPv4 H3 handshake; the core then moves traffic back to the local line. Not for H2, IPv6, or existing chains.")
-        Text("Gool NAT64 exit", color = K.text, fontSize = 14.sp)
+        Text("Gool exit country", color = K.text, fontSize = 14.sp)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("auto", "NL", "GB", "FI", "US").forEach { value ->
+                FilterChip(selected = goolExitLoc == value, onClick = { goolExitLoc = value; message = ""; error = "" },
+                    label = { Text(value) }, enabled = modernCore && canMeasure && !busy)
+            }
+        }
+        OutlinedTextField(
+            value = goolExitLoc, onValueChange = { goolExitLoc = it; message = ""; error = "" },
+            modifier = Modifier.fillMaxWidth(), label = { Text("Auto, country codes or !IR") },
+            singleLine = true, enabled = modernCore && canMeasure && !busy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
+        )
+        Note("Gool H2/H3 only. With NAT64 on Auto, Aether selects a compatible translator and verifies the actual exit country before serving traffic. Other methods in Auto discovery are not restricted. A country is not guaranteed to be reachable.")
+        Text("Gool NAT64 route", color = K.text, fontSize = 14.sp)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("auto", "off", "NL", "GB", "FI", "US").forEach { value ->
                 FilterChip(selected = nat64 == value, onClick = { nat64 = value; message = ""; error = "" },
@@ -156,6 +176,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         KeyValue("Saved SNI", state.savedSni, mono = true)
         KeyValue("Saved fragmentation", state.savedFragment, mono = true)
         KeyValue("Saved H3 helper", state.savedHandshakeVia, mono = true)
+        KeyValue("Requested Gool exit country", state.savedGoolExitLoc, mono = true)
         KeyValue("Saved Gool NAT64", state.savedNat64, mono = true)
         KeyValue("Saved H3 opener", state.savedOpener, mono = true)
         if (state.dirty) Note("Unsaved changes. Save before measuring or connecting with these values.", Tone.Warn)
@@ -169,8 +190,8 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 scope.launch {
                     try {
                         message = withContext(Dispatchers.IO) {
-                            Mobilebridge.setAetherTLSAdvanced(state.savedFingerprint, state.savedSni, state.savedFragment,
-                                state.savedHandshakeVia, state.savedNat64, state.savedOpener)
+                            Mobilebridge.setAetherTLSLocation(state.savedFingerprint, state.savedSni, state.savedFragment,
+                                state.savedHandshakeVia, state.savedNat64, state.savedOpener, state.savedGoolExitLoc)
                             ProxyService.prepareUnderlyingNetwork(context)
                             Mobilebridge.calibrateAetherTLS(privateDir)
                         }
@@ -192,8 +213,8 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 scope.launch {
                     try {
                         message = withContext(Dispatchers.IO) {
-                            Mobilebridge.setAetherTLSAdvanced(state.savedFingerprint, state.savedSni, state.savedFragment,
-                                state.savedHandshakeVia, state.savedNat64, state.savedOpener)
+                            Mobilebridge.setAetherTLSLocation(state.savedFingerprint, state.savedSni, state.savedFragment,
+                                state.savedHandshakeVia, state.savedNat64, state.savedOpener, state.savedGoolExitLoc)
                             ProxyService.prepareUnderlyingNetwork(context)
                             Mobilebridge.compareAetherNative(context.applicationInfo.nativeLibraryDir, privateDir)
                         }

@@ -58,9 +58,10 @@ func GoolOuterProfile(p Profile) Profile {
 			args = append(args, "--protocol=masque")
 		case arg == "--gool" || arg == "--wiw":
 			args = append(args, "--masque")
-		case arg == "--gool-peer" || arg == "--nat64":
+		case arg == "--gool-peer" || arg == "--nat64" || arg == "--exit-loc" || arg == "--exit-loc-secs":
 			i++
-		case strings.HasPrefix(arg, "--gool-peer=") || strings.HasPrefix(arg, "--nat64="):
+		case strings.HasPrefix(arg, "--gool-peer=") || strings.HasPrefix(arg, "--nat64=") ||
+			strings.HasPrefix(arg, "--exit-loc=") || strings.HasPrefix(arg, "--exit-loc-secs="):
 		default:
 			args = append(args, arg)
 		}

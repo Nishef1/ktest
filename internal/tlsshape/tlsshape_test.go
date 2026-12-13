@@ -460,3 +460,48 @@ func TestModernTransportOptionsValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestGoolExitLocationPolicy(t *testing.T) {
+	o, _ := ParseOptions("chrome", "auto", "auto")
+	var err error
+	o.Transport, err = aether.ParseTransportOptionsWithExit("", "", "", " nl, GB,nl ")
+	if err != nil || o.Transport.GoolExitLoc != "NL,GB" {
+		t.Fatal(o.Transport, err)
+	}
+	profiles := []aether.Profile{
+		{Label: "Gool H2", Args: []string{"--gool", "--h2", "--exit-loc=DE"}},
+		{Label: "Gool H3", Args: []string{"--gool", "--h3"}},
+		{Label: "Classic", Args: []string{"--gool-classic"}},
+		{Label: "MASQUE", Args: []string{"--masque", "--h2"}},
+		{Label: "Chain", Args: []string{"--gool", "--h2", "--psiphon"}},
+	}
+	got := ApplyForCore(profiles, o, nil, "v2.5.1")
+	if len(got) != len(profiles) {
+		t.Fatalf("unexpected profiles: %+v", got)
+	}
+	for _, p := range got {
+		switch p.Label {
+		case "Gool H2", "Gool H3":
+			if p.Value("--exit-loc") != "NL,GB" || p.Has("--nat64") {
+				t.Fatalf("incorrect country policy: %+v", p)
+			}
+			if aether.GoolOuterProfile(p).Has("--exit-loc") {
+				t.Fatal("final country policy leaked into enrollment carrier")
+			}
+		default:
+			if p.Has("--exit-loc") {
+				t.Fatalf("unrelated exit received policy: %+v", p)
+			}
+		}
+	}
+	for _, p := range ApplyForCore(profiles, o, nil, "v2.4.0") {
+		if p.Label == "Gool H2" || p.Label == "Gool H3" {
+			t.Fatalf("legacy core silently ignored requested country: %+v", p)
+		}
+	}
+	for _, bad := range []string{"!", "NL,invalid", "NL,", "NL,!IR", "Germany"} {
+		if _, err := aether.NormalizeExitLocation(bad); err == nil {
+			t.Fatal("accepted invalid policy", bad)
+		}
+	}
+}

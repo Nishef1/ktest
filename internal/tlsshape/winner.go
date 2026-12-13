@@ -147,6 +147,7 @@ func ActiveSummary(p aether.Profile) string {
 	for _, option := range []struct{ flag, label string }{
 		{"--handshake-via", "handshake via"},
 		{"--nat64", "NAT64"},
+		{"--exit-loc", "requested exit country"},
 		{"--opener", "H3 opener"},
 	} {
 		if value := p.Value(option.flag); value != "" {

@@ -25,7 +25,8 @@ internal data class ConnectionOptions(
     val iranDirect: Boolean = true,
     val handshakeVia: String = "off",
     val nat64: String = "auto",
-    val h3Opener: String = "auto"
+    val h3Opener: String = "auto",
+    val goolExitLoc: String = "auto"
 ) {
     companion object {
         fun read(context: Context): ConnectionOptions = from(
@@ -57,7 +58,8 @@ internal data class ConnectionOptions(
                 iranDirect = flag("iran_direct", true),
                 handshakeVia = string("aether_handshake_via", "off"),
                 nat64 = string("aether_nat64", "auto"),
-                h3Opener = string("aether_h3_opener", "auto")
+                h3Opener = string("aether_h3_opener", "auto"),
+                goolExitLoc = string("aether_gool_exit_loc", "auto")
             )
         }
     }
@@ -71,10 +73,10 @@ internal data class ConnectionOptions(
     /** Used only before starting an offline measurement or connection. Do not
      * silently overwrite saved values or inherit stale native globals on error. */
     fun applyToBridge(family: String, vpn: Boolean = false, mode: String = "") {
-        Mobilebridge.configureConnectionSplitAdvanced(family, dns, fingerprint, sni, fragmentation,
+        Mobilebridge.configureConnectionSplitLocation(family, dns, fingerprint, sni, fragmentation,
             psiphonRegion, nativeViaAether, socksPort.toLong(), httpPort.toLong(),
             if (vpn) Mobilebridge.iranDirectDomains(splitDomains, iranDirect && mode != "serverless") else "",
-            if (vpn) splitCIDRs else "", vpn && splitLAN, handshakeVia, nat64, h3Opener)
+            if (vpn) splitCIDRs else "", vpn && splitLAN, handshakeVia, nat64, h3Opener, goolExitLoc)
     }
 
     fun checkedFronting(privateDir: String): Boolean {

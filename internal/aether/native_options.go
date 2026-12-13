@@ -85,6 +85,7 @@ type TransportOptions struct {
 	HandshakeVia string
 	NAT64        string
 	Opener       string
+	GoolExitLoc  string
 }
 
 func ParseTransportOptions(handshakeVia, nat64, opener string) (TransportOptions, error) {
@@ -134,11 +135,49 @@ func (o TransportOptions) Key() string {
 	if o == (TransportOptions{}) {
 		return ""
 	}
-	return "|" + o.HandshakeVia + "|" + o.NAT64 + "|" + o.Opener
+	return "|" + o.HandshakeVia + "|" + o.NAT64 + "|" + o.Opener + "|" + o.GoolExitLoc
 }
 
 func (p Profile) HandshakeUsesPsiphon() bool {
 	v := p.Value("--handshake-via")
 	code, err := NormalizeRegion(v)
 	return err == nil && code != ""
+}
+
+func ParseTransportOptionsWithExit(handshakeVia, nat64, opener, goolExitLoc string) (TransportOptions, error) {
+	o, err := ParseTransportOptions(handshakeVia, nat64, opener)
+	if err != nil {
+		return o, err
+	}
+	o.GoolExitLoc, err = NormalizeExitLocation(goolExitLoc)
+	return o, err
+}
+
+func NormalizeExitLocation(spec string) (string, error) {
+	spec = strings.ToUpper(strings.TrimSpace(spec))
+	switch spec {
+	case "", "AUTO", "ANY", "OFF":
+		return "", nil
+	}
+	prefix := ""
+	if strings.HasPrefix(spec, "!") {
+		prefix, spec = "!", strings.TrimPrefix(spec, "!")
+	}
+	codes := strings.Split(spec, ",")
+	if len(codes) > 32 {
+		return "", errors.New("at most 32 exit countries")
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(codes))
+	for _, code := range codes {
+		code = strings.TrimSpace(code)
+		if len(code) != 2 || code[0] < 'A' || code[0] > 'Z' || code[1] < 'A' || code[1] > 'Z' {
+			return "", errors.New("exit location must be auto, country codes such as NL,GB, or an exclusion such as !IR")
+		}
+		if !seen[code] {
+			out = append(out, code)
+			seen[code] = true
+		}
+	}
+	return prefix + strings.Join(out, ","), nil
 }
