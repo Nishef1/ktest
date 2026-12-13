@@ -111,7 +111,7 @@ internal fun ConnectScreen(
         // on compact phones so the user need not scroll before connecting.
         val verifiedExit = remember(exitReport) { runCatching { JSONObject(exitReport) }.getOrNull() }
         val exitConfirmed = state == LinkState.Active && !verifiedExit?.optString("ip").isNullOrBlank()
-        Hero(activeMode, state, status, upstream, coverage, vpnActive, exitConfirmed, connectBlocked, routePlan.manualBusy, servicePhase, connectedAt, onPower)
+        Hero(activeMode, state, status, upstream, coverage, vpnActive, exitConfirmed, exitBusy, exitError, error != null, connectBlocked, routePlan.manualBusy, servicePhase, connectedAt, onPower)
         AnimatedVisibility(error != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             Banner(error.orEmpty(), Tone.Danger, onDismissError)
         }
@@ -216,19 +216,24 @@ internal fun ActivePacketDetails(report: JSONObject, ipv6RouteInstalled: Boolean
 @Composable
 private fun Hero(
     mode: ConnectionMode, state: LinkState, status: JSONObject, upstream: String,
-    coverage: String, vpnActive: Boolean, exitConfirmed: Boolean, connectBlocked: Boolean, manualTesting: Boolean,
+    coverage: String, vpnActive: Boolean, exitConfirmed: Boolean, exitBusy: Boolean, exitError: String, failed: Boolean, connectBlocked: Boolean, manualTesting: Boolean,
     servicePhase: String, connectedAt: Long, onPower: () -> Unit
 ) {
     val phase = status.optString("phase")
     Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         val coverageHealthy = coverage == "proxy" || vpnActive
-        PowerOrb(state, exitConfirmed && coverageHealthy, connectBlocked, onPower)
+        val verifying = state == LinkState.Active && mode.id != "serverless" && !exitConfirmed && exitBusy
+        val verificationFailed = state == LinkState.Active && mode.id != "serverless" && !exitConfirmed && !exitBusy && exitError.isNotBlank()
+        val orbFailed = verificationFailed || (failed && state in setOf(LinkState.Idle, LinkState.Unavailable)) || (state == LinkState.Active && !coverageHealthy)
+        PowerOrb(state, exitConfirmed && coverageHealthy, verifying, orbFailed, connectBlocked, onPower)
         Spacer(Modifier.height(14.dp))
         Text(
             when (state) {
                 LinkState.Active -> when {
                     !coverageHealthy -> "VPN inactive"
                     mode.id == "serverless" -> "Serverless ready"
+                    verifying -> "Verifying connection…"
+                    verificationFailed -> "Exit verification failed"
                     !exitConfirmed -> "Route ready · IP unverified"
                     coverage != "proxy" -> "VPN active"
                     else -> "Connected"
@@ -236,7 +241,7 @@ private fun Hero(
                 LinkState.Connecting -> if (servicePhase == "recovering") "Recovering…" else "Connecting…"
                 LinkState.Disconnecting -> "Disconnecting…"
                 LinkState.Unavailable -> "Not available yet"
-                LinkState.Idle -> if (manualTesting) "Testing routes…" else if (connectBlocked) "Connection paused" else "Tap to connect"
+                LinkState.Idle -> if (manualTesting) "Testing routes…" else if (connectBlocked) "Connection paused" else if (orbFailed) "Connection failed" else "Tap to connect"
             },
             color = K.text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp,
             textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp)
@@ -245,17 +250,19 @@ private fun Hero(
         Spacer(Modifier.height(6.dp))
         when (state) {
             LinkState.Active -> {
-                Uptime(connectedAt)
+                if (!verifying && !verificationFailed) Uptime(connectedAt)
                 // Only explain when something is wrong; a healthy connection
                 // needs no sentence under the timer.
                 val vpnMissing = coverage != "proxy" && !vpnActive
                 if (!exitConfirmed || vpnMissing) {
                     Text(when {
+                        verifying -> "Tunnel started; checking HTTPS and the public exit. You can cancel now."
+                        verificationFailed -> "Public exit check failed. Retry the IP check below or disconnect and try another method."
                         vpnMissing -> "Apps configured for the local proxy can use it, but device-wide VPN is not active. Check Settings for the packet-adapter error."
                         mode.id == "serverless" -> "Native profile running. Check HTTPS endpoints to measure site access; public IP is a separate optional check."
                         else -> "The local packet/proxy path is ready, but public HTTPS exit verification has not succeeded. Internet access is not confirmed."
                     },
-                        color = K.amber, fontSize = 12.sp, textAlign = TextAlign.Center,
+                        color = if (orbFailed) K.red else K.amber, fontSize = 12.sp, textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 22.dp))
                 }
             }
@@ -367,14 +374,14 @@ private fun PhaseSteps(steps: List<Pair<String, String>>, phase: String) {
 }
 
 @Composable
-private fun PowerOrb(state: LinkState, exitConfirmed: Boolean, connectBlocked: Boolean, onClick: () -> Unit) {
+private fun PowerOrb(state: LinkState, exitConfirmed: Boolean, verifying: Boolean, failed: Boolean, connectBlocked: Boolean, onClick: () -> Unit) {
     val active = state == LinkState.Active
     val connecting = state == LinkState.Connecting
-    val busy = connecting || state == LinkState.Disconnecting
+    val busy = connecting || verifying || state == LinkState.Disconnecting
     val enabled = active || connecting ||
         (state != LinkState.Disconnecting && state != LinkState.Unavailable && !connectBlocked)
     val iconColor by animateColorAsState(
-        when (state) {
+        if (failed) K.red else if (verifying) K.amber else when (state) {
             LinkState.Active -> if (exitConfirmed) K.mint else K.amber
             LinkState.Connecting -> K.cyan
             LinkState.Disconnecting -> K.amber
@@ -399,7 +406,7 @@ private fun PowerOrb(state: LinkState, exitConfirmed: Boolean, connectBlocked: B
     Box(
         Modifier.size(orbSize)
             .semantics { contentDescription = when (state) {
-                LinkState.Active -> "Disconnect"; LinkState.Connecting -> "Cancel connection"
+                LinkState.Active -> if (verifying) "Cancel verification and disconnect" else "Disconnect"; LinkState.Connecting -> "Cancel connection"
                 LinkState.Disconnecting -> "Disconnecting"
                 LinkState.Unavailable -> "Mode unavailable"
                 LinkState.Idle -> if (connectBlocked) "Connect unavailable while route work is pending" else "Connect"
@@ -410,7 +417,7 @@ private fun PowerOrb(state: LinkState, exitConfirmed: Boolean, connectBlocked: B
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val r = size.minDimension / 2
-            val glow = when (state) {
+            val glow = if (failed) K.red else when (state) {
                 LinkState.Active -> if (exitConfirmed) K.mint else K.amber
                 LinkState.Connecting -> K.cyan
                 LinkState.Disconnecting -> K.amber
@@ -424,24 +431,25 @@ private fun PowerOrb(state: LinkState, exitConfirmed: Boolean, connectBlocked: B
             val ringSize = Size(ringR * 2, ringR * 2)
             drawCircle(K.stroke, ringR, style = Stroke(6.dp.toPx()))
             when {
-                active -> drawCircle(Brush.sweepGradient(
+                failed -> drawCircle(K.red, ringR, style = Stroke(6.dp.toPx()))
+                active && !verifying -> drawCircle(Brush.sweepGradient(
                     if (exitConfirmed) listOf(K.mint, K.cyan, K.mint) else listOf(K.amber, K.faint, K.amber),
                     center), ringR, style = Stroke(6.dp.toPx()))
                 busy -> rotate((motion?.value ?: 0f) * 360f) {
-                    val progressColor = if (state == LinkState.Disconnecting) K.amber else K.cyan
-                    drawArc(Brush.sweepGradient(listOf(Color.Transparent, progressColor, K.mint), center),
+                    val progressColor = if (verifying || state == LinkState.Disconnecting) K.amber else K.cyan
+                    drawArc(Brush.sweepGradient(listOf(Color.Transparent, progressColor, progressColor), center),
                         0f, 300f, false, ringTopLeft, ringSize, style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))
                 }
             }
             drawCircle(Brush.radialGradient(listOf(K.surfaceHigh, K.surface), center.copy(y = center.y - r * .2f), r * .7f), r * .6f)
-            drawCircle(if (active) (if (exitConfirmed) K.mint else K.amber).copy(alpha = .35f) else K.strokeStrong,
+            drawCircle(if (active || failed) glow.copy(alpha = .35f) else K.strokeStrong,
                 r * .6f, style = Stroke(1.dp.toPx()))
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Icon(KIcons.Power, null, tint = iconColor, modifier = Modifier.size(if (screenHeight < 600) 38.dp else 46.dp))
             Text(when (state) {
-                LinkState.Active -> "Disconnect"
+                LinkState.Active -> if (verifying) "Cancel" else "Disconnect"
                 LinkState.Connecting -> "Cancel"
                 LinkState.Disconnecting -> "Stopping"
                 LinkState.Unavailable -> "Unavailable"

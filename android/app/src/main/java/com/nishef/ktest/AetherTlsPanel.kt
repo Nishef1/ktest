@@ -96,6 +96,7 @@ internal class AetherTlsState(preferences: SharedPreferences) {
     }
     var busy by mutableStateOf(false)
     var message by mutableStateOf("")
+    var diagnosticMessage by mutableStateOf(false)
     var error by mutableStateOf("")
     var details by mutableStateOf("")
     var showDetails by mutableStateOf(false)
@@ -319,13 +320,18 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         if (state.dirty) Note("Unsaved changes. Save before measuring or connecting with these values.", Tone.Warn)
         if (state.dirty) SecondaryButton("Discard changes", { state.discard() }, Modifier.fillMaxWidth(), enabled = !busy)
         SecondaryButton("Save for next connection", {
-            if (save(fingerprint, sni.trim().ifBlank { "auto" }, fragment.trim().ifBlank { "auto" })) message = "Saved · applies on the next connection"
+            if (save(fingerprint, sni.trim().ifBlank { "auto" }, fragment.trim().ifBlank { "auto" })) {
+                state.diagnosticMessage = false
+                message = "Saved · applies on the next connection"
+            }
         }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && state.dirty)
         SectionLabel("Diagnostics")
         if (customTLS) Note("Normal TLS diagnostics are unavailable with saved custom TLS or H2 upstream settings.", Tone.Warn)
-        SecondaryButton("Measure this network now", {
+        Note("TLS reachability is preliminary. Only a real MASQUE H2 tunnel with verified HTTPS can confirm a usable SNI.")
+        SecondaryButton("1 · Check TLS reachability", {
             if (canStart() && !busy && !state.dirty && !customTLS) {
                 busy = true
+                state.diagnosticMessage = true
                 message = ""
                 scope.launch {
                     try {
@@ -345,10 +351,11 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 }
             }
         }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty && !customTLS, busy = busy && !comparing)
-        SecondaryButton("Compare real MASQUE H2 tunnels", {
+        SecondaryButton("2 · Verify real H2 tunnels", {
             if (canStart() && !busy && !state.dirty && !customTLS) {
                 busy = true
                 comparing = true
+                state.diagnosticMessage = true
                 message = ""
                 scope.launch {
                     try {
@@ -390,7 +397,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         }, Modifier.fillMaxWidth(), enabled = !busy)
         if (capabilities.isNotBlank()) Text(capabilities, color = K.muted, fontSize = 12.sp, lineHeight = 18.sp)
         if (!canMeasure) Note("Disconnect to measure: it must see this network, not the tunnel.", Tone.Warn)
-        if (message.isNotBlank()) Note(message, Tone.Good)
+        if (message.isNotBlank()) Note(message, if (state.diagnosticMessage) Tone.Info else Tone.Good)
         SecondaryButton(if (showDetails) "Hide measurements" else "Show saved measurements", {
             if (showDetails) showDetails = false else {
                 scope.launch {

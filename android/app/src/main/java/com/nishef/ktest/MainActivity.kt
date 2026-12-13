@@ -648,12 +648,12 @@ private fun Header(state: LinkState, proxy: ProxyServiceSnapshot, vpn: VpnServic
         when (state) {
             LinkState.Active -> {
                 val label = activeConnectionLabel(proxy, vpn)
-                StatusPill(label, if (label in setOf("Connected", "VPN active")) K.mint else K.amber)
+                StatusPill(label, when (label) { "Connected", "VPN active" -> K.mint; "Exit check failed", "VPN inactive" -> K.red; else -> K.amber })
             }
             LinkState.Connecting -> StatusPill(if (proxy.connectionState == "recovering") "Recovering" else "Connecting", K.cyan)
             LinkState.Disconnecting -> StatusPill("Disconnecting", K.amber)
             LinkState.Unavailable -> StatusPill("Unavailable", K.amber)
-            LinkState.Idle -> StatusPill("Offline", K.muted)
+            LinkState.Idle -> if (proxy.lastError != null || vpn.lastError != null) StatusPill("Failed", K.red) else StatusPill("Offline", K.muted)
         }
     }
 }

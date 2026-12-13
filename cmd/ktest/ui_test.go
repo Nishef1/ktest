@@ -217,7 +217,7 @@ func TestMenuFitsNarrowAndColoredTerminals(t *testing.T) {
 func TestMenuRedrawRestoresHistoryAndNeverClearsThePrimaryScreen(t *testing.T) {
 	for _, live := range []bool{false, true} {
 		var out bytes.Buffer
-		u := &term{w: &out, columns: 80, live: live}
+		u := &term{w: &out, columns: 120, live: live}
 		u.Println("previous connection log")
 		menu := &terminal{ui: u, options: connectOptions{mode: ModeFast}}
 		menu.mainMenu(t.TempDir())

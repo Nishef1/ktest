@@ -41,6 +41,8 @@ internal data class VpnServiceSnapshot(
 internal fun activeConnectionLabel(proxy: ProxyServiceSnapshot, vpn: VpnServiceSnapshot): String = when {
     proxy.activeSettings?.vpn == true && vpn.state != "tun_running_unverified" -> "VPN inactive"
     proxy.activeSettings?.mode == "serverless" && proxy.connectionState in setOf("connected", "limited") -> "Serverless ready"
+    proxy.verifiedExitIP.isBlank() && proxy.exitCheckInProgress -> "Verifying"
+    proxy.verifiedExitIP.isBlank() && proxy.exitCheckError.isNotBlank() -> "Exit check failed"
     proxy.connectionState != "connected" || proxy.verifiedExitIP.isBlank() -> "Unverified"
     proxy.activeSettings?.vpn == true -> "VPN active"
     else -> "Connected"

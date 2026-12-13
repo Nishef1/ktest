@@ -497,7 +497,11 @@ class ProxyService : Service() {
                             if (mode != "serverless") launch {
                                 val probeBegan = SystemClock.elapsedRealtime()
                                 try {
-                                    val verified = verifyPublicExit(generation, manual = true)
+                                    var verified = verifyPublicExit(generation, manual = true)
+                                    if (!verified && wanted && generation == sessionGeneration && !networkInvalidated) {
+                                        delay(600L)
+                                        verified = verifyPublicExit(generation, manual = true)
+                                    }
                                     withContext(Dispatchers.Main) {
                                         if (!wanted || generation != sessionGeneration || networkInvalidated ||
                                             connectionState !in setOf("connected", "limited") ||
