@@ -28,10 +28,17 @@ internal class AetherTlsState(preferences: SharedPreferences) {
     var fingerprint by mutableStateOf(initial.fingerprint)
     var sni by mutableStateOf(initial.sni)
     var fragment by mutableStateOf(initial.fragmentation)
+    var handshakeVia by mutableStateOf(initial.handshakeVia)
+    var nat64 by mutableStateOf(initial.nat64)
+    var opener by mutableStateOf(initial.h3Opener)
     var savedFingerprint by mutableStateOf(fingerprint)
     var savedSni by mutableStateOf(sni)
     var savedFragment by mutableStateOf(fragment)
-    val dirty: Boolean get() = fingerprint != savedFingerprint || sni != savedSni || fragment != savedFragment
+    var savedHandshakeVia by mutableStateOf(handshakeVia)
+    var savedNat64 by mutableStateOf(nat64)
+    var savedOpener by mutableStateOf(opener)
+    val dirty: Boolean get() = fingerprint != savedFingerprint || sni != savedSni || fragment != savedFragment ||
+        handshakeVia != savedHandshakeVia || nat64 != savedNat64 || opener != savedOpener
     var busy by mutableStateOf(false)
     var message by mutableStateOf("")
     var error by mutableStateOf("")
@@ -51,6 +58,10 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
     var fingerprint by state::fingerprint
     var sni by state::sni
     var fragment by state::fragment
+    var handshakeVia by state::handshakeVia
+    var nat64 by state::nat64
+    var opener by state::opener
+    val modernCore = remember { Mobilebridge.aetherModernOptionsAvailable() }
     var busy by state::busy
     var message by state::message
     var error by state::error
@@ -64,8 +75,20 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         if (!canStart() || busy) return false
         return try {
             Mobilebridge.validateAetherTLS(fp, name, frag)
+            val helper = handshakeVia.trim().ifBlank { "off" }
+            val nat = nat64.trim().ifBlank { "auto" }
+            val opening = opener.trim().ifBlank { "auto" }
+            Mobilebridge.validateAetherTransport(helper, nat, opening)
             preferences.edit().putString("aether_fingerprint", fp).putString("masque_sni", name)
-                .putString("aether_fragment", frag).apply()
+                .putString("aether_fragment", frag)
+                .putString("aether_handshake_via", helper).putString("aether_nat64", nat)
+                .putString("aether_h3_opener", opening).apply()
+            state.savedHandshakeVia = helper
+            state.savedNat64 = nat
+            state.savedOpener = opening
+            handshakeVia = helper
+            nat64 = nat
+            opener = opening
             state.savedFingerprint = fp
             state.savedSni = name
             state.savedFragment = frag
@@ -102,11 +125,39 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             label = { Text("TLS fragmentation: auto, off, or size/delay (e.g. 8-16/2-10)") },
             singleLine = true, enabled = canMeasure && !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
         )
+        SectionLabel("H3 and Gool")
+        Text("H3 handshake helper", color = K.text, fontSize = 14.sp)
+        OutlinedTextField(
+            value = handshakeVia, onValueChange = { handshakeVia = it; message = ""; error = "" },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Off or country code (e.g. DE)") },
+            singleLine = true, enabled = modernCore && canMeasure && !busy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
+        )
+        Note("Optional Psiphon helper for the IPv4 H3 handshake; the core then moves traffic back to the local line. Not for H2, IPv6, or existing chains.")
+        Text("Gool NAT64 exit", color = K.text, fontSize = 14.sp)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("auto", "off", "NL", "GB", "FI", "US").forEach { value ->
+                FilterChip(selected = nat64 == value, onClick = { nat64 = value; message = ""; error = "" },
+                    label = { Text(value) }, enabled = modernCore && canMeasure && !busy)
+            }
+        }
+        Text("H3 opener", color = K.text, fontSize = 14.sp)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("auto", "stun", "quic-v2", "off").forEach { value ->
+                FilterChip(selected = opener == value, onClick = { opener = value; message = ""; error = "" },
+                    label = { Text(value) }, enabled = modernCore && canMeasure && !busy)
+            }
+        }
+        if (!modernCore) Note("These transport settings require Aether 2.5 or newer. Current APK: ${Mobilebridge.aetherCoreVersion()}.", Tone.Warn)
         Note("Enter auto or up to 12 comma-separated server names. The current core uses measured preferences and retries other configured names when eligible. A fixed single name is never replaced. MASQUE SNI applies to H2/H3, Gool and MiM, including compatible WARP chains. A manual SNI excludes MASQUE ECH variants because ECH controls the outer name. WireGuard and standalone Psiphon/Tor have no MASQUE SNI.")
         Note("Manual TLS fragmentation (including off) takes priority over optional Fast/exit-node H2 shaping. It applies to TCP MASQUE H2 and Xray TLS routes (Balanced/Fast, Serverless A/B), not QUIC/H3. Serverless OOB and ByeDPI keep their independent strategies. The actual website TLS name is never rewritten.")
         KeyValue("Saved fingerprint", state.savedFingerprint)
         KeyValue("Saved SNI", state.savedSni, mono = true)
         KeyValue("Saved fragmentation", state.savedFragment, mono = true)
+        KeyValue("Saved H3 helper", state.savedHandshakeVia, mono = true)
+        KeyValue("Saved Gool NAT64", state.savedNat64, mono = true)
+        KeyValue("Saved H3 opener", state.savedOpener, mono = true)
         if (state.dirty) Note("Unsaved changes. Save before measuring or connecting with these values.", Tone.Warn)
         SecondaryButton("Save", {
             if (save(fingerprint, sni.trim().ifBlank { "auto" }, fragment.trim().ifBlank { "auto" })) message = "Saved · applies on the next connection"
@@ -118,7 +169,8 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 scope.launch {
                     try {
                         message = withContext(Dispatchers.IO) {
-                            Mobilebridge.setAetherTLS(state.savedFingerprint, state.savedSni, state.savedFragment)
+                            Mobilebridge.setAetherTLSAdvanced(state.savedFingerprint, state.savedSni, state.savedFragment,
+                                state.savedHandshakeVia, state.savedNat64, state.savedOpener)
                             ProxyService.prepareUnderlyingNetwork(context)
                             Mobilebridge.calibrateAetherTLS(privateDir)
                         }
@@ -140,7 +192,8 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 scope.launch {
                     try {
                         message = withContext(Dispatchers.IO) {
-                            Mobilebridge.setAetherTLS(state.savedFingerprint, state.savedSni, state.savedFragment)
+                            Mobilebridge.setAetherTLSAdvanced(state.savedFingerprint, state.savedSni, state.savedFragment,
+                                state.savedHandshakeVia, state.savedNat64, state.savedOpener)
                             ProxyService.prepareUnderlyingNetwork(context)
                             Mobilebridge.compareAetherNative(context.applicationInfo.nativeLibraryDir, privateDir)
                         }

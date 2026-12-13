@@ -93,3 +93,12 @@ func TestAndroidConcurrentBackendProfilesKeepSeparateStableState(t *testing.T) {
 		}
 	}
 }
+
+func TestAndroidH3HandshakeHelperUsesPackagedPsiphon(t *testing.T) {
+	p := Profile{Label: "H3 helper", Args: []string{"--masque", "--h3", "--handshake-via", "DE"}}
+	paths := AndroidPaths{Psiphon: "/native/libpsiphon-tunnel-core.so"}
+	args := Profile{Args: paths.ProfileArgs(p, 18001, t.TempDir())}
+	if args.Value("--psiphon-bin") != paths.Psiphon || args.Value("--psiphon-dir") == "" {
+		t.Fatal(args.Args)
+	}
+}

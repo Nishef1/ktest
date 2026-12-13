@@ -403,3 +403,60 @@ func TestNativeAutoSNIWithoutCalibration(t *testing.T) {
 		t.Fatalf("auto fallback inventory missing: %+v", got)
 	}
 }
+
+func TestModernTransportOptionsRespectProtocolAndCoreVersion(t *testing.T) {
+	o, _ := ParseOptions("chrome", "fixed.example.com", "off")
+	var err error
+	o.Transport, err = aether.ParseTransportOptions("de", "gb,nl,gb", "stun")
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles := []aether.Profile{
+		{Label: "H2", Args: []string{"--masque", "--h2"}},
+		{Label: "H3", Args: []string{"--masque", "--h3"}},
+		{Label: "H3 v6", Args: []string{"--masque", "--h3", "-6"}},
+		{Label: "Gool", Args: []string{"--gool", "--h2"}},
+		{Label: "WG", Args: []string{"--wg"}},
+	}
+	modern := ApplyForCore(profiles, o, nil, "v2.5.1")
+	if len(modern) != 4 {
+		t.Fatalf("unexpected eligible profiles: %+v", modern)
+	}
+	for _, p := range modern {
+		switch p.Label {
+		case "H3":
+			if p.Value("--handshake-via") != "DE" || p.Value("--opener") != "stun" || p.Has("--nat64") {
+				t.Fatalf("incorrect H3 options: %+v", p)
+			}
+		case "Gool":
+			if p.Value("--nat64") != "GB,NL" || p.Has("--handshake-via") || p.Has("--opener") {
+				t.Fatalf("incorrect Gool options: %+v", p)
+			}
+		default:
+			if p.Has("--handshake-via") || p.Has("--nat64") || p.Has("--opener") {
+				t.Fatalf("unrelated transport received options: %+v", p)
+			}
+		}
+	}
+	for _, p := range aether.WithExitNodes(modern) {
+		if p.Has("--handshake-via") && p.Has("--upstream") {
+			t.Fatal("handshake helper must not be chained through exit-node")
+		}
+	}
+	legacy := ApplyForCore(profiles, o, nil, "v2.4.0")
+	if len(legacy) != 2 || legacy[0].Label != "H2" || legacy[1].Label != "WG" {
+		t.Fatalf("legacy core received unavailable options: %+v", legacy)
+	}
+}
+
+func TestModernTransportOptionsValidation(t *testing.T) {
+	for _, values := range [][3]string{
+		{"https://host", "auto", "auto"},
+		{"off", "DE", "auto"},
+		{"off", "auto", "invalid"},
+	} {
+		if _, err := aether.ParseTransportOptions(values[0], values[1], values[2]); err == nil {
+			t.Fatalf("accepted invalid transport options %v", values)
+		}
+	}
+}

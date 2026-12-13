@@ -22,7 +22,10 @@ internal data class ConnectionOptions(
     val splitDomains: String = "",
     val splitCIDRs: String = "",
     val splitLAN: Boolean = false,
-    val iranDirect: Boolean = true
+    val iranDirect: Boolean = true,
+    val handshakeVia: String = "off",
+    val nat64: String = "auto",
+    val h3Opener: String = "auto"
 ) {
     companion object {
         fun read(context: Context): ConnectionOptions = from(
@@ -51,7 +54,10 @@ internal data class ConnectionOptions(
                 splitDomains = string("split_domains", ""),
                 splitCIDRs = string("split_cidrs", ""),
                 splitLAN = flag("split_lan", false),
-                iranDirect = flag("iran_direct", true)
+                iranDirect = flag("iran_direct", true),
+                handshakeVia = string("aether_handshake_via", "off"),
+                nat64 = string("aether_nat64", "auto"),
+                h3Opener = string("aether_h3_opener", "auto")
             )
         }
     }
@@ -65,10 +71,10 @@ internal data class ConnectionOptions(
     /** Used only before starting an offline measurement or connection. Do not
      * silently overwrite saved values or inherit stale native globals on error. */
     fun applyToBridge(family: String, vpn: Boolean = false, mode: String = "") {
-        Mobilebridge.configureConnectionSplit(family, dns, fingerprint, sni, fragmentation,
+        Mobilebridge.configureConnectionSplitAdvanced(family, dns, fingerprint, sni, fragmentation,
             psiphonRegion, nativeViaAether, socksPort.toLong(), httpPort.toLong(),
             if (vpn) Mobilebridge.iranDirectDomains(splitDomains, iranDirect && mode != "serverless") else "",
-            if (vpn) splitCIDRs else "", vpn && splitLAN)
+            if (vpn) splitCIDRs else "", vpn && splitLAN, handshakeVia, nat64, h3Opener)
     }
 
     fun checkedFronting(privateDir: String): Boolean {

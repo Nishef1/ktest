@@ -58,4 +58,15 @@ class ConnectionOptionsTest {
         assertEquals("US", next.psiphonRegion)
         assertFalse(next.viaFast("aether"))
     }
+    @Test fun modernTransportSettingsArePartOfSnapshot() {
+        val opts = ConnectionOptions.from(mapOf(
+            "aether_handshake_via" to "DE",
+            "aether_nat64" to "GB",
+            "aether_h3_opener" to "stun"
+        ))
+        assertEquals("DE", opts.handshakeVia)
+        assertEquals("GB", opts.nat64)
+        assertEquals("stun", opts.h3Opener)
+        assertEquals("off", ConnectionOptions.from(emptyMap<String, Any>()).handshakeVia)
+    }
 }
