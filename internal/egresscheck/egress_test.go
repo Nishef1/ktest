@@ -43,7 +43,7 @@ func TestProviderResponsesRespectFamilyAndPublicIP(t *testing.T) {
 func TestRequestedLocationPolicy(t *testing.T) {
 	for _, tc := range []struct {
 		policy, country string
-		want bool
+		want            bool
 	}{
 		{"NL,GB", "NL", true},
 		{"NL,GB", "US", false},
