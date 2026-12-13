@@ -135,6 +135,8 @@ internal fun SettingsScreen(
     }
 
     var category by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(-1) }
+    var search by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var fromSearch by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val categoryState = rememberSaveableStateHolder()
     var savedValues by remember(preferences) { mutableStateOf(preferences.all) }
     val saved = ConnectionOptions.from(savedValues)
@@ -177,15 +179,19 @@ internal fun SettingsScreen(
             SettingsDestination(17, "H2 upstream", "Optional SOCKS5 or HTTP proxy", KIcons.Route),
             SettingsDestination(18, "Connection tests", "TLS reachability and real H2 verification", KIcons.Wrench)
         )
-        fun navigate(next: Int) {
+        fun navigate(next: Int, searchResult: Boolean = false) {
+            fromSearch = searchResult
             category = next
             onNavigate()
         }
-        fun back() = navigate(if (category >= 10) 1 else -1)
-        BackHandler(enabled = category != -1) { back() }
+        fun back() {
+            if (category == -1) search = ""
+            else navigate(if (category >= 10 && !fromSearch) 1 else -1)
+        }
+        BackHandler(enabled = category != -1 || search.isNotBlank()) { back() }
         if (category == -1 || category == 1) {
             if (category == 1) {
-                SettingsBack("Settings") { back() }
+                SettingsBack(if (fromSearch) "Search results" else "Settings") { back() }
                 ScreenTitle("Aether", "Choose the setting you want to change")
                 if (s.tls.dirty) Note("Unsaved Aether changes are retained. Open a setting to save or discard them.", Tone.Warn)
                 Panel { aetherDestinations.forEachIndexed { index, item ->
@@ -194,6 +200,22 @@ internal fun SettingsScreen(
                 } }
             } else {
                 ScreenTitle("Settings", "Connection preferences and app information")
+                KField(search, { search = it }, "Find a setting")
+                if (search.isNotBlank()) {
+                    val terms = search.trim().split(Regex("\\s+"))
+                    val matches = (destinations + aetherDestinations).filter { item ->
+                        val searchable = item.title + " " + item.detail + if (item.id >= 10) " Aether" else ""
+                        terms.all { searchable.contains(it, ignoreCase = true) }
+                    }
+                    if (matches.isEmpty()) Note("No matching settings. Try DNS, SNI, MTU, or split tunneling.")
+                    else Panel { matches.forEachIndexed { index, item ->
+                        SettingsDestinationRow(item.copy(detail = (if (item.id >= 10) "Aether · " else "") + item.detail)) {
+                            navigate(item.id, searchResult = true)
+                        }
+                        if (index < matches.lastIndex) Hairline()
+                    } }
+                    SecondaryButton("Clear search", { search = "" }, Modifier.fillMaxWidth())
+                } else {
                 SectionLabel("Network")
                 Panel { destinations.take(4).forEachIndexed { index, item ->
                     SettingsDestinationRow(item) { navigate(item.id) }
@@ -209,10 +231,11 @@ internal fun SettingsScreen(
                     SettingsDestinationRow(item) { navigate(item.id) }
                     if (index < 2) Hairline()
                 } }
+                }
             }
         } else {
             val destination = (destinations + aetherDestinations).firstOrNull { it.id == category }
-            SettingsBack(if (category >= 10) "Aether" else "Settings") { back() }
+            SettingsBack(if (fromSearch) "Search results" else if (category >= 10) "Aether" else "Settings") { back() }
             ScreenTitle(destination?.title ?: "Settings", destination?.detail.orEmpty())
             if (!targetsEditable && category != 3 && category != 6 && category != 9) {
                 Note("Disconnect before changing connection settings.")
