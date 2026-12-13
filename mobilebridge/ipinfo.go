@@ -48,11 +48,16 @@ func PublicIPForFamily(viaConnection bool, family string) (string, error) {
 		return "", errors.New("IP check family must be ipv4, ipv6 or both")
 	}
 	socks := ""
+	requestedCountry := ""
 	parent := context.Background()
 	if viaConnection {
 		proxyMu.Lock()
 		if activeProxy != nil {
 			socks = activeProxy.socks.Addr().String()
+			if activeProxy.native != nil && activeProxy.native.requestedCountry != "" {
+				socks = activeProxy.native.address
+				requestedCountry = activeProxy.native.requestedCountry
+			}
 			if activeProxy.ctx != nil {
 				parent = activeProxy.ctx
 			}
@@ -68,6 +73,11 @@ func PublicIPForFamily(viaConnection bool, family string) (string, error) {
 	if viaConnection {
 		via = "connection"
 	}
+	if requestedCountry != "" {
+		if _, _, err := egresscheck.ProbeRequestedLocation(ctx, socks, requestedCountry); err != nil {
+			return "", err
+		}
+	}
 	report := publicIPReport{Via: via, Family: family}
 	type result struct {
 		family, ip, country string
@@ -81,6 +91,9 @@ func PublicIPForFamily(viaConnection bool, family string) (string, error) {
 	for _, name := range families {
 		go func(f string) {
 			ip, country, err := checkTraceFamily(ctx, f, socks)
+			if err == nil && requestedCountry != "" && !egresscheck.AcceptsRequestedLocation(requestedCountry, country) {
+				err = fmt.Errorf("public IP provider reports %s, requested %s; country not confirmed", country, requestedCountry)
+			}
 			results <- result{family: f, ip: ip, country: country, err: err}
 		}(name)
 	}

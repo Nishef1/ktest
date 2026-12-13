@@ -186,7 +186,7 @@ internal fun SettingsScreen(
         }
         fun back() {
             if (category == -1) search = ""
-            else navigate(if (category >= 10 && !fromSearch) 1 else -1)
+            else navigate(-1)
         }
         BackHandler(enabled = category != -1 || search.isNotBlank()) { back() }
         if (category == -1 || category == 1) {
@@ -241,10 +241,26 @@ internal fun SettingsScreen(
                     if (index < 3) Hairline()
                 } }
                 SectionLabel("Connection engines")
-                Panel { destinations.subList(4, 7).forEachIndexed { index, item ->
+                Panel { destinations.subList(5, 7).forEachIndexed { index, item ->
                     SettingsDestinationRow(item) { navigate(item.id) }
-                    if (index < 2) Hairline()
+                    if (index < 1) Hairline()
                 } }
+                SectionLabel("Aether · connection")
+                Panel {
+                    val essential = aetherDestinations.filter { it.id in 10..12 || it.id == 18 }
+                    essential.forEachIndexed { index, item ->
+                        SettingsDestinationRow(item) { navigate(item.id) }
+                        if (index < essential.lastIndex) Hairline()
+                    }
+                }
+                SectionLabel("Aether · advanced")
+                Panel {
+                    val advanced = aetherDestinations.filter { it.id in 13..17 }
+                    advanced.forEachIndexed { index, item ->
+                        SettingsDestinationRow(item) { navigate(item.id) }
+                        if (index < advanced.lastIndex) Hairline()
+                    }
+                }
                 SectionLabel("Maintenance")
                 Panel { destinations.drop(7).forEachIndexed { index, item ->
                     SettingsDestinationRow(item) { navigate(item.id) }
@@ -254,7 +270,7 @@ internal fun SettingsScreen(
             }
         } else {
             val destination = (destinations + aetherDestinations).firstOrNull { it.id == category }
-            SettingsBack(if (fromSearch) "Search results" else if (category >= 10) "Aether" else "Settings") { back() }
+            SettingsBack(if (fromSearch) "Search results" else "Settings") { back() }
             ScreenTitle(destination?.title ?: "Settings", destination?.detail.orEmpty())
             if (!targetsEditable && category != 3 && category != 6 && category != 9) {
                 Note("Disconnect before changing connection settings.")

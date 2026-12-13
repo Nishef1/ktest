@@ -4,6 +4,11 @@ import android.content.SharedPreferences
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.TextButton
+import java.util.Locale
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -21,6 +26,55 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mobilebridge.Mobilebridge
 import org.json.JSONObject
+
+internal fun countryLabel(code: String): String {
+    val normalized = code.uppercase(Locale.ROOT)
+    if (normalized.length != 2 || normalized.any { it !in 'A'..'Z' }) return code
+    val flag = String(Character.toChars(0x1F1E6 + normalized[0] - 'A')) +
+        String(Character.toChars(0x1F1E6 + normalized[1] - 'A'))
+    return "$flag ${Locale("", normalized).getDisplayCountry(Locale.getDefault())} ($normalized)"
+}
+
+@Composable
+internal fun CountryPicker(value: String, onChange: (String) -> Unit, label: String,
+                           enabled: Boolean, defaultValue: String = "auto", allowPolicy: Boolean = false,
+                           allowed: List<String>? = null) {
+    var open by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var custom by remember { mutableStateOf(false) }
+    val codes = remember(allowed) {
+        (allowed ?: Locale.getISOCountries().toList()).sortedBy { Locale("", it).getDisplayCountry(Locale.getDefault()) }
+    }
+    val display = if (value.isBlank() || value.equals(defaultValue, true)) defaultValue.replaceFirstChar { it.uppercase() }
+        else value.split(",").joinToString(", ") { countryLabel(it.trim()) }
+    SecondaryButton("$label · $display", { query = ""; custom = false; open = true },
+        Modifier.fillMaxWidth(), enabled = enabled)
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(label) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
+                    label = { Text(if (custom) "Country policy, e.g. NL,GB or !IR" else "Search countries") }, singleLine = true)
+                if (!custom) LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+                    item {
+                        TextButton({ onChange(defaultValue); open = false }, Modifier.fillMaxWidth()) {
+                            Text(defaultValue.replaceFirstChar { it.uppercase() })
+                        }
+                    }
+                    items(codes.filter { countryLabel(it).contains(query, true) }) { code ->
+                        TextButton({ onChange(code); open = false }, Modifier.fillMaxWidth()) { Text(countryLabel(code)) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (custom) TextButton({ onChange(query.trim()); open = false }, enabled = query.isNotBlank()) { Text("Use policy") }
+            else if (allowPolicy) TextButton({ custom = true; query = value }) { Text("Multiple / exclude") }
+        },
+        dismissButton = { TextButton({ open = false }) { Text("Cancel") } }
+    )
+}
 
 internal val aetherFingerprints = listOf("auto", "none", "chrome", "firefox", "semi-python", "go")
 
@@ -217,7 +271,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         OutlinedTextField(
             value = sni, onValueChange = { sni = it; message = ""; error = "" }, modifier = Modifier.fillMaxWidth(),
             label = { Text("MASQUE SNI") },
-            supportingText = { Text(if (echRequired) "Required ECH uses Auto SNI" else "Auto, one name, or up to 12 names separated by commas") },
+            supportingText = { Text(if (echRequired) "Required ECH uses Auto SNI" else "Example: www.cloudflare.com,chatgpt.com,chess.com (no URL or port)") },
             singleLine = true, enabled = canMeasure && !busy && !echRequired && antiDPI != "off", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
         )
         OutlinedTextField(
@@ -230,19 +284,8 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         }
         if (section == 11) {
         SectionLabel("Gool exit location")
-        Text("Gool exit country", color = K.text, fontSize = 14.sp)
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("auto" to "Auto", "NL" to "Netherlands", "GB" to "UK", "FI" to "Finland", "US" to "USA").forEach { (value, label) ->
-                FilterChip(selected = goolExitLoc.equals(value, ignoreCase = true), onClick = { goolExitLoc = value; message = ""; error = "" },
-                    label = { Text(label) }, enabled = modernCore && canMeasure && !busy)
-            }
-        }
-        OutlinedTextField(
-            value = goolExitLoc, onValueChange = { goolExitLoc = it; message = ""; error = "" },
-            modifier = Modifier.fillMaxWidth(), label = { Text("Auto, country codes or !IR") },
-            singleLine = true, enabled = modernCore && canMeasure && !busy,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
-        )
+        CountryPicker(goolExitLoc, { goolExitLoc = it; message = ""; error = "" }, "Gool exit country",
+            enabled = modernCore && canMeasure && !busy, allowPolicy = true)
         Note("Select Gool H2 or H3 to require this country. Auto method may use another transport. Country availability and fixed IP are not guaranteed.")
         SectionLabel("NAT64 routing")
         Note("Keep Auto unless you need a particular translator. This is a route setting, not a country guarantee.")
@@ -257,30 +300,19 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         if (section == 12) {
         SectionLabel("HTTP/3")
         Text("Required handshake helper", color = K.text, fontSize = 14.sp)
-        OutlinedTextField(
-            value = handshakeVia, onValueChange = { handshakeVia = it; message = ""; error = "" },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Off or country code (e.g. DE)") },
-            singleLine = true, enabled = modernCore && canMeasure && !busy && antiDPI != "off",
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
-        )
+        CountryPicker(handshakeVia, { handshakeVia = it; message = ""; error = "" }, "Helper country",
+            enabled = modernCore && canMeasure && !busy && antiDPI != "off", defaultValue = "off")
         if (antiDPI == "off") Note("These optional settings are saved but inactive while connection shaping is Off.", Tone.Warn)
         Note("Optional Psiphon helper for the IPv4 H3 handshake; the core then moves traffic back to the local line. Not for H2, IPv6, or existing chains.")
-        OutlinedTextField(
-            value = routeValues?.optString("h3_helper_region").orEmpty(),
-            onValueChange = { value ->
-                val next = JSONObject(routeValues?.toString() ?: "{}")
-                if (configuredRouteValue(value)) next.put("h3_helper_region", value) else next.remove("h3_helper_region")
-                state.routes = next.toString()
-                error = ""; message = ""
-            },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text("Optional helper country") },
-            supportingText = { Text("Auto policy only. Blank disables it; a country code allows comparison with direct H3.") },
+        CountryPicker(routeValues?.optString("h3_helper_region").orEmpty(), { value ->
+            val next = JSONObject(routeValues?.toString() ?: "{}")
+            if (value == "off") next.remove("h3_helper_region") else next.put("h3_helper_region", value)
+            state.routes = next.toString()
+            error = ""; message = ""
+        }, "Optional helper country", defaultValue = "off",
             enabled = modernCore && canMeasure && !busy && antiDPI == "auto" && routeValues != null &&
-                handshakeVia.trim().lowercase() in setOf("", "off", "auto"),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
-        )
+                handshakeVia.trim().lowercase() in setOf("", "off", "auto"))
+        Note("Optional helper is compared with direct IPv4 H3. Availability is not guaranteed.")
         Text("H3 opener", color = K.text, fontSize = 14.sp)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("auto", "stun", "quic-v2", "off").forEach { value ->
@@ -322,7 +354,9 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                         val supported = !key.endsWith("_mtu") || modernCore
                         val editable = canMeasure && !busy && supported &&
                             (key !in setOf("ech_domain", "ech_dns") || echRequired)
-                        if (key == "ech_mode" || key == "tls_verify") {
+                        if (key.endsWith("_country")) {
+                            CountryPicker(value, { update(key, it) }, field.label, editable, allowPolicy = true)
+                        } else if (key == "ech_mode" || key == "tls_verify") {
                             Text(field.label, color = K.text, fontSize = 14.sp)
                             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 (if (key == "ech_mode") listOf("auto", "on", "off") else listOf("auto", "on")).forEach { choice ->
@@ -333,7 +367,13 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                         } else {
                             OutlinedTextField(value = value, onValueChange = { update(key, it) },
                                 modifier = Modifier.fillMaxWidth(), label = { Text(field.label) },
-                                placeholder = { Text(field.hint) }, singleLine = true, enabled = editable,
+                                placeholder = { Text(field.hint) }, supportingText = { Text(when {
+                                    key.endsWith("_mtu") -> "Example: 1360; blank = auto"
+                                    key == "exit_seconds" -> "Example: 120 seconds; valid 60–86400"
+                                    key.endsWith("_peer") || key.endsWith("_peers") -> "Public gateway IP:port; IPv6 in brackets"
+                                    key == "h2_upstream" -> "Example: socks5://127.0.0.1:1080 (separate proxy)"
+                                    else -> "Example / format: ${field.hint}; blank = auto"
+                                }) }, singleLine = true, enabled = editable,
                                 keyboardOptions = KeyboardOptions(keyboardType = if (key.endsWith("_mtu") || key == "exit_seconds") KeyboardType.Number else KeyboardType.Ascii))
                             if (!supported) Note("Unavailable with the packaged core.", Tone.Warn)
                         }

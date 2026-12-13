@@ -37,6 +37,10 @@ func ProbeRequestedLocation(parent context.Context, socks, policy string) (ip, c
 	return ip, country, nil
 }
 
+func AcceptsRequestedLocation(policy, country string) bool {
+	return acceptsRequestedLocation(policy, country)
+}
+
 func acceptsRequestedLocation(policy, country string) bool {
 	policy = strings.ToUpper(strings.TrimSpace(policy))
 	country = strings.ToUpper(strings.TrimSpace(country))

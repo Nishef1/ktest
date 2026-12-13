@@ -43,6 +43,7 @@ func superviseNativeLiveness(ctx context.Context, n *nativeCore, mode string,
 	defer ticker.Stop()
 	failures, stalledTicks := 0, 0
 	var lastHealthyProbeTraffic time.Time
+	var lastCountryCheck time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -53,6 +54,31 @@ func superviseNativeLiveness(ctx context.Context, n *nativeCore, mode string,
 		}
 		now := time.Now()
 		lastUp := smartproxy.LastCoreUpstream(n.address)
+		checkCountry := n.requestedCountry != "" && !lastUp.IsZero() && now.Sub(lastUp) <= nativeWatchRecent &&
+			(lastCountryCheck.IsZero() || now.Sub(lastCountryCheck) >= time.Minute)
+		if checkCountry {
+			lastCountryCheck = now
+			probeCtx, stop := context.WithTimeout(ctx, nativeWatchProbeFor)
+			_, err := probe(probeCtx, mode, n.address)
+			stop()
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				failures++
+				if failures >= nativeWatchFailures {
+					onDead()
+					return
+				}
+			} else {
+				failures = 0
+				lastHealthyProbeTraffic = lastUp
+			}
+			continue
+		}
+		if n.requestedCountry != "" && failures > 0 {
+			continue
+		}
 		if !lastUp.After(lastHealthyProbeTraffic) {
 			failures, stalledTicks = 0, 0
 			continue // do not repeatedly probe the same unanswered application request

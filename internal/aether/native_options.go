@@ -188,30 +188,30 @@ func NormalizeExitLocation(spec string) (string, error) {
 }
 
 type RouteOptions struct {
-	AntiDPI       string `json:"anti_dpi,omitempty"`
+	AntiDPI        string `json:"anti_dpi,omitempty"`
 	H3HelperRegion string `json:"h3_helper_region,omitempty"`
-	MasqueCountry string `json:"masque_country,omitempty"`
-	WGCountry     string `json:"wg_country,omitempty"`
-	MimCountry    string `json:"mim_country,omitempty"`
-	WiWCountry    string `json:"wiw_country,omitempty"`
-	ExitSeconds   string `json:"exit_seconds,omitempty"`
-	MasquePeer    string `json:"masque_peer,omitempty"`
-	WGPeer        string `json:"wg_peer,omitempty"`
-	GoolPeer      string `json:"gool_peer,omitempty"`
-	MimPeers      string `json:"mim_peers,omitempty"`
-	WiWPeers      string `json:"wiw_peers,omitempty"`
-	MasqueMTU     string `json:"masque_mtu,omitempty"`
-	GoolMTU       string `json:"gool_mtu,omitempty"`
-	MimMTU        string `json:"mim_mtu,omitempty"`
-	ECHMode       string `json:"ech_mode,omitempty"`
-	ECHDomain     string `json:"ech_domain,omitempty"`
-	ECHDNS        string `json:"ech_dns,omitempty"`
-	TLSVerify     string `json:"tls_verify,omitempty"`
-	TLSGroups     string `json:"tls_groups,omitempty"`
-	TLSKeyShares  string `json:"tls_key_shares,omitempty"`
-	TLSSigAlgs    string `json:"tls_sigalgs,omitempty"`
-	TLSCompress   string `json:"tls_compress,omitempty"`
-	H2Upstream    string `json:"h2_upstream,omitempty"`
+	MasqueCountry  string `json:"masque_country,omitempty"`
+	WGCountry      string `json:"wg_country,omitempty"`
+	MimCountry     string `json:"mim_country,omitempty"`
+	WiWCountry     string `json:"wiw_country,omitempty"`
+	ExitSeconds    string `json:"exit_seconds,omitempty"`
+	MasquePeer     string `json:"masque_peer,omitempty"`
+	WGPeer         string `json:"wg_peer,omitempty"`
+	GoolPeer       string `json:"gool_peer,omitempty"`
+	MimPeers       string `json:"mim_peers,omitempty"`
+	WiWPeers       string `json:"wiw_peers,omitempty"`
+	MasqueMTU      string `json:"masque_mtu,omitempty"`
+	GoolMTU        string `json:"gool_mtu,omitempty"`
+	MimMTU         string `json:"mim_mtu,omitempty"`
+	ECHMode        string `json:"ech_mode,omitempty"`
+	ECHDomain      string `json:"ech_domain,omitempty"`
+	ECHDNS         string `json:"ech_dns,omitempty"`
+	TLSVerify      string `json:"tls_verify,omitempty"`
+	TLSGroups      string `json:"tls_groups,omitempty"`
+	TLSKeyShares   string `json:"tls_key_shares,omitempty"`
+	TLSSigAlgs     string `json:"tls_sigalgs,omitempty"`
+	TLSCompress    string `json:"tls_compress,omitempty"`
+	H2Upstream     string `json:"h2_upstream,omitempty"`
 }
 
 func (r RouteOptions) Key() string {

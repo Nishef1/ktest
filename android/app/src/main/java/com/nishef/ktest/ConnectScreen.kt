@@ -875,7 +875,10 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
                 onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
             if (method == "auto" || method in setOf("gool-h2", "gool-h3")) {
-                KeyValue("Gool exit country", savedGoolCountry.ifBlank { "Auto" })
+                CountryPicker(savedGoolCountry, { value ->
+                    savedGoolCountry = value
+                    prefs.edit().putString("aether_gool_exit_loc", value).apply()
+                }, "Gool exit country", enabled = enabled && Mobilebridge.aetherModernOptionsAvailable(), allowPolicy = true)
                 if (savedGoolCountry.lowercase() !in setOf("", "auto", "off", "any")) {
                     Note(when {
                         !Mobilebridge.aetherModernOptionsAvailable() -> "Requested Gool country needs Aether 2.5 or newer."
