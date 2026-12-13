@@ -39,3 +39,21 @@ func TestProviderResponsesRespectFamilyAndPublicIP(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestedLocationPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		policy, country string
+		want bool
+	}{
+		{"NL,GB", "NL", true},
+		{"NL,GB", "US", false},
+		{"!IR", "IR", false},
+		{"!IR", "FI", true},
+		{"!IR", "XX", false},
+		{"!IR", "", false},
+	} {
+		if got := acceptsRequestedLocation(tc.policy, tc.country); got != tc.want {
+			t.Errorf("policy %s, country %s: got %v, want %v", tc.policy, tc.country, got, tc.want)
+		}
+	}
+}

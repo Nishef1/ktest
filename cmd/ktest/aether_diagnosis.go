@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Nishef1/ktest/internal/egresscheck"
 	"github.com/Nishef1/ktest/internal/front"
 	"github.com/Nishef1/ktest/internal/quickcheck"
 	"github.com/Nishef1/ktest/internal/smartproxy"
@@ -111,10 +112,16 @@ func newWarpManager(ctx context.Context, o connectOptions, proxy *smartproxy.Pro
 
 // All destinations are neutral/public. Never probe an AI service through an
 // unverified exit, even when the user explicitly requests a full diagnosis.
-func benchmarkAetherRoute(ctx context.Context, socks string, speed bool) aetherMeasurement {
+func benchmarkAetherRoute(ctx context.Context, socks string, speed bool, countryPolicy ...string) aetherMeasurement {
 	r := aetherMeasurement{Checked: time.Now(), State: "failed", Attempts: 1}
 	began := time.Now()
-	ip, country, err := probeExitLocation(ctx, socks)
+	var ip, country string
+	var err error
+	if len(countryPolicy) > 0 && countryPolicy[0] != "" {
+		ip, country, err = egresscheck.ProbeRequestedLocation(ctx, socks, countryPolicy[0])
+	} else {
+		ip, country, err = probeExitLocation(ctx, socks)
+	}
 	r.ExitIP, r.Country = ip, country
 	if err != nil {
 		// The neutral location probe may be unreachable even when the
@@ -248,7 +255,7 @@ func (m *warpManager) compare(ctx context.Context, limit int, speed bool, indice
 				// uses m's session context for the process, attempt for readiness.
 				r := measurementFor(p)
 				if up {
-					r = benchmarkAetherRoute(attempt, fmt.Sprintf("127.0.0.1:%d", aetherPort(i)), speed && speedSlots.Add(-1) >= 0)
+					r = benchmarkAetherRoute(attempt, fmt.Sprintf("127.0.0.1:%d", aetherPort(i)), speed && speedSlots.Add(-1) >= 0, p.Value("--exit-loc"))
 					if p.Has("--tor-only") && r.State == "verified" {
 						if err := probeTorExit(attempt, fmt.Sprintf("127.0.0.1:%d", aetherPort(i))); err != nil {
 							r.State = "failed"

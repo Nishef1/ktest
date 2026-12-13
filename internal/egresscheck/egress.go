@@ -26,6 +26,35 @@ func ProbeForeignExit(parent context.Context, socks string) (ip, country string,
 	return ParseForeignTrace("ip=" + ip + "\nloc=" + country)
 }
 
+func ProbeRequestedLocation(parent context.Context, socks, policy string) (ip, country string, err error) {
+	ip, country, err = probeProvider(parent, socks, "www.cloudflare.com", "/cdn-cgi/trace", "trace", "both")
+	if err != nil {
+		return ip, country, fmt.Errorf("requested exit country could not be verified: %w", err)
+	}
+	if !acceptsRequestedLocation(policy, country) {
+		return ip, country, fmt.Errorf("observed exit country %s does not match requested %s", country, policy)
+	}
+	return ip, country, nil
+}
+
+func acceptsRequestedLocation(policy, country string) bool {
+	policy = strings.ToUpper(strings.TrimSpace(policy))
+	country = strings.ToUpper(strings.TrimSpace(country))
+	if policy == "" || policy == "AUTO" || policy == "ANY" || policy == "OFF" {
+		return true
+	}
+	if len(country) != 2 || country == "XX" || country == "ZZ" || country[0] < 'A' || country[0] > 'Z' || country[1] < 'A' || country[1] > 'Z' {
+		return false
+	}
+	deny := strings.HasPrefix(policy, "!")
+	for _, code := range strings.Split(strings.TrimPrefix(policy, "!"), ",") {
+		if strings.TrimSpace(code) == country {
+			return !deny
+		}
+	}
+	return deny
+}
+
 func ProbeExitLocation(parent context.Context, socks string) (ip, country string, err error) {
 	return ProbeExitLocationFamily(parent, socks, "both")
 }

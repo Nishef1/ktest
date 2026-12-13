@@ -66,6 +66,7 @@ func nativeSelectionUsesECH(method string) bool {
 type nativeCore struct {
 	address              string
 	method               string
+	requestedCountry     string
 	tlsSummary           string
 	cancel               context.CancelFunc
 	done                 chan struct{}
@@ -593,7 +594,7 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 		cleanupDNS = cleanup
 		args = append(args, "--psiphon-config", path)
 	}
-	n := &nativeCore{address: address, method: p.Method(), tlsSummary: tlsshape.ActiveSummary(p), cancel: cancel, done: make(chan struct{}), log: newStageLog()}
+	n := &nativeCore{address: address, method: p.Method(), requestedCountry: p.Value("--exit-loc"), tlsSummary: tlsshape.ActiveSummary(p), cancel: cancel, done: make(chan struct{}), log: newStageLog()}
 	launched = true
 	n.usesExternalCarrier = usesExternalCarrier
 	n.gatewayMemory = gatewayMemory
@@ -651,7 +652,15 @@ func verifyModeUpstream(ctx context.Context, mode, address string) (observedExit
 }
 
 func waitNative(ctx context.Context, mode string, n *nativeCore) (observedExit, error) {
-	checked, err := waitNativeWithProbe(ctx, mode, n, verifyModeUpstream)
+	probe := verifyModeUpstream
+	if n.requestedCountry != "" && mode == "aether" {
+		probe = func(ctx context.Context, _, address string) (observedExit, error) {
+			return checkLocalUpstream(ctx, address, func(ctx context.Context, socks string) (string, string, error) {
+				return egresscheck.ProbeRequestedLocation(ctx, socks, n.requestedCountry)
+			})
+		}
+	}
+	checked, err := waitNativeWithProbe(ctx, mode, n, probe)
 	if err == nil && n.gatewayMemory != nil {
 		n.gatewayMemory.saveVerified()
 	}

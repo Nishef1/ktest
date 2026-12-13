@@ -271,6 +271,13 @@ func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep boo
 	if deep {
 		budget, limit, attemptBudget = 8*time.Minute, 8, 50*time.Second
 	}
+	nested := strings.HasPrefix(method, "gool-")
+	if nested {
+		budget, limit, attemptBudget = 4*time.Minute, 2, 105*time.Second
+		if deep {
+			budget, limit, attemptBudget = 8*time.Minute, 4, 105*time.Second
+		}
+	}
 	parent, cancel := context.WithCancel(context.Background())
 	ctx, stopBudget := context.WithTimeout(parent, budget)
 	defer stopBudget()
@@ -345,7 +352,11 @@ func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep boo
 		stop()
 		if err != nil {
 			core.stop()
-			lines = append(lines, "FAILED · "+comparisonLabel(p)+": HTTPS exit not verified: "+err.Error())
+			verdict := "FAILED"
+			if errors.Is(err, context.DeadlineExceeded) {
+				verdict = "NOT TESTED (deadline)"
+			}
+			lines = append(lines, verdict+" · "+comparisonLabel(p)+": HTTPS exit not verified: "+err.Error())
 			continue
 		}
 		setNativeCompareStatus(fmt.Sprintf("Candidate %d/%d · checking HTTPS and transfer", i+1, len(profiles)))
