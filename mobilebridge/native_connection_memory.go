@@ -2,6 +2,7 @@ package mobilebridge
 
 import (
 	"strings"
+	"time"
 
 	"github.com/Nishef1/ktest/internal/aether"
 	"github.com/Nishef1/ktest/internal/tlsshape"
@@ -131,6 +132,10 @@ func nativeMeasuredKey(key, method string) string {
 }
 
 func measuredNativeIndex(profiles []aether.Profile, dir, key, method string) int {
+	return measuredNativeIndexAfter(profiles, dir, key, method, time.Time{})
+}
+
+func measuredNativeIndexAfter(profiles []aether.Profile, dir, key, method string, lastVerified time.Time) int {
 	if key == "" {
 		return -1
 	}
@@ -146,7 +151,7 @@ func measuredNativeIndex(profiles []aether.Profile, dir, key, method string) int
 	live, liveKnown := freshNativeHint(dir, key)
 	for _, measuredKey := range keys {
 		hint, ok := freshNativeHint(dir, measuredKey)
-		if !ok || (liveKnown && live.Checked.After(hint.Checked)) {
+		if !ok || lastVerified.After(hint.Checked) || (liveKnown && live.Checked.After(hint.Checked)) {
 			continue
 		}
 		for i, p := range profiles {

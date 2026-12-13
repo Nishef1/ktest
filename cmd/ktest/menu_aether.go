@@ -20,13 +20,23 @@ var aetherMethodChoices = func() []struct{ name, value string } {
 	return choices
 }()
 
-func printSavedAether(ctx context.Context, u *term, base string) {
-	profiles, err := loadAetherProfiles(base, "cached", "cached", ModeAether)
+func printSavedAether(ctx context.Context, u *term, o connectOptions) {
+	opts, err := aetherTLSOptions(o)
 	if err != nil {
 		u.Line(toneWarn, "%v", err)
 		return
 	}
-	printNetworkRecommendations(u, networkSignature(ctx), coreFingerprint(base), profiles)
+	shape := tlsShape{opts: opts}
+	if r, ok := tlsshape.Cached(tlsCalibrationFile(), networkSignature(ctx), opts); ok {
+		shape.result = &r
+	}
+	profiles, err := loadAetherProfiles(o.base, "cached", "cached", ModeAether, shape)
+	if err != nil {
+		u.Line(toneWarn, "%v", err)
+		return
+	}
+	profiles = filterAetherMethodForMode(profiles, o.aetherMethod, ModeAether)
+	printNetworkRecommendations(u, networkSignature(ctx), coreFingerprint(o.base), profiles)
 }
 
 func (t *terminal) chooseAetherMethod(in *input) bool {

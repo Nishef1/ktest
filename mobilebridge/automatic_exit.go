@@ -17,7 +17,6 @@ import (
 
 	"github.com/Nishef1/ktest/internal/aether"
 	"github.com/Nishef1/ktest/internal/connectionsession"
-	"github.com/Nishef1/ktest/internal/exitnode"
 	"github.com/Nishef1/ktest/internal/front"
 	"github.com/Nishef1/ktest/internal/smartproxy"
 	"github.com/Nishef1/ktest/internal/tlsshape"
@@ -41,7 +40,6 @@ type automaticExit struct {
 	attempt    func(context.Context, aether.Profile) (*nativeCore, observedExit, error)
 	carrierMu  sync.Mutex
 	carrier    *connectionsession.Session
-	exitNodes  map[string]*exitnode.Server
 	enrollMu   sync.Mutex // serialize only cold first-use WARP identity provisioning
 }
 
@@ -114,13 +112,7 @@ func (a *automaticExit) optionsForProfile(p aether.Profile) (nativeOptions, erro
 		return o, fmt.Errorf("reconcile previous Android identities: %w", err)
 	}
 	o.profile = &p
-	if preset := p.ExitNode(); preset != "" {
-		address, err := a.exitNode(preset)
-		if err != nil {
-			return o, err
-		}
-		o.carrier = address
-	} else if p.LocalCarrier() {
+	if p.LocalCarrier() {
 		address, err := a.localCarrier()
 		if err != nil {
 			return o, err
@@ -128,27 +120,6 @@ func (a *automaticExit) optionsForProfile(p aether.Profile) (nativeOptions, erro
 		o.carrier = address
 	}
 	return o, nil
-}
-
-func (a *automaticExit) exitNode(preset string) (string, error) {
-	a.carrierMu.Lock()
-	defer a.carrierMu.Unlock()
-	if s := a.exitNodes[preset]; s != nil {
-		return s.Addr(), nil
-	}
-	mask, err := exitnode.Preset(preset)
-	if err != nil {
-		return "", err
-	}
-	s, err := exitnode.Start(a.ctx, "127.0.0.1:0", mask)
-	if err != nil {
-		return "", err
-	}
-	if a.exitNodes == nil {
-		a.exitNodes = map[string]*exitnode.Server{}
-	}
-	a.exitNodes[preset] = s
-	return s.Addr(), nil
 }
 
 func (a *automaticExit) localCarrier() (string, error) {
@@ -231,10 +202,21 @@ func (a *automaticExit) profiles() []aether.Profile {
 	), manualFragment)
 	profiles = tlsshape.Order(profiles, measured)
 	var hint nativeHint
+	var lastVerified time.Time
 	if raw, err := os.ReadFile(a.hintFile()); err == nil && len(raw) < 4096 && json.Unmarshal(raw, &hint) == nil && hint.Key == a.historyKey && hint.Key != "" && time.Since(hint.Checked) < 24*time.Hour && time.Until(hint.Checked) < time.Minute {
+		lastVerified = hint.Checked
 		sort.SliceStable(profiles, func(i, j int) bool {
 			return tlsshape.HistoryKey(profiles[i]) == hint.ID && tlsshape.HistoryKey(profiles[j]) != hint.ID
 		})
+	}
+	if a.mode == "balanced" || a.mode == "fast" {
+		key := nativeTLSHistoryKey(a.options)
+		profiles = restoreMeasuredSNICandidate(profiles, a.options.privateDir, key, shape.SNI)
+		if index := measuredNativeIndexAfter(profiles, a.options.privateDir, key, "auto", lastVerified); index > 0 {
+			winner := profiles[index]
+			copy(profiles[1:index+1], profiles[:index])
+			profiles[0] = winner
+		}
 	}
 	return profiles
 }
@@ -330,12 +312,6 @@ func (a *automaticExit) run() {
 		if a.carrier != nil {
 			a.carrier.Stop()
 		}
-		a.carrierMu.Lock()
-		for _, s := range a.exitNodes {
-			s.Stop()
-		}
-		a.exitNodes = nil
-		a.carrierMu.Unlock()
 	}()
 	profiles := a.profiles()
 	lastWorking := ""

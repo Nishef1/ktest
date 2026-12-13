@@ -169,7 +169,10 @@ func transportComparisonCandidates(profiles []aether.Profile, method string, lim
 
 func comparisonLabel(p aether.Profile) string {
 	if !aether.UsesMASQUE(p.Transport()) {
-		return strings.TrimSpace(p.Label + " · " + tlsshape.ActiveSummary(p))
+		if summary := tlsshape.ActiveSummary(p); summary != "" {
+			return p.Label + " · " + summary
+		}
+		return p.Label
 	}
 	name := p.Value("--masque-sni")
 	if name == "" {
@@ -309,7 +312,7 @@ func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep boo
 	if len(profiles) == 0 {
 		return "", errors.New("no compatible profile with an existing identity; connect the selected transport once first")
 	}
-	lines := []string{"Real tunnel comparison · " + method + " (only existing identities; HTTPS verification required)."} 
+	lines := []string{"Real tunnel comparison · " + method + " (only existing identities; HTTPS verification required)."}
 	if len(untested) > 0 {
 		lines = append(lines, "Not tested in this bounded run: "+strings.Join(untested, ", "))
 	}

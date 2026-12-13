@@ -32,6 +32,7 @@ type aetherMeasurement struct {
 	Successes      int       `json:"successes"`
 	LatencyMS      float64   `json:"latency_ms,omitempty"`
 	BytesPerSecond float64   `json:"bytes_per_second,omitempty"`
+	SpeedChecked   *time.Time `json:"speed_checked,omitempty"`
 	ExitIP         string    `json:"exit_ip,omitempty"`
 	Country        string    `json:"country,omitempty"`
 	Failure        string    `json:"failure,omitempty"`
@@ -131,8 +132,23 @@ func saveMeasurement(key, core string, result aetherMeasurement) error {
 		p = networkProfile{Core: core, Results: map[string]aetherMeasurement{}}
 	}
 	now := time.Now()
-	if previous, ok := p.Results[result.ID]; ok && previous.Checked.After(result.Checked) {
-		return nil
+	if result.BytesPerSecond > 0 {
+		at := result.Checked
+		result.SpeedChecked = &at
+	}
+	if previous, ok := p.Results[result.ID]; ok {
+		if previous.Checked.After(result.Checked) {
+			return nil
+		}
+		at := previous.Checked
+		if previous.SpeedChecked != nil {
+			at = *previous.SpeedChecked
+		}
+		if result.BytesPerSecond == 0 && previous.BytesPerSecond > 0 &&
+			(result.State == "verified" || result.State == "carrier") && previous.State == result.State &&
+			now.Sub(at) <= networkCacheTTL && time.Until(at) <= time.Minute {
+			result.BytesPerSecond, result.SpeedChecked = previous.BytesPerSecond, &at
+		}
 	}
 	p.Updated = now
 	for id, measurement := range p.Results {
@@ -177,11 +193,15 @@ func measurementScore(r aetherMeasurement, mode ConnectionMode) float64 {
 	if mode == ModeFast {
 		weight = 500
 	}
-	score := r.LatencyMS + penalty*weight
-	if (mode == ModeFast || mode == ModeWindscribeAether) && r.BytesPerSecond > 0 {
-		score /= 1 + min(2.0, r.BytesPerSecond/(1<<20))
+	latency := r.LatencyMS
+	speedAt := r.Checked
+	if r.SpeedChecked != nil {
+		speedAt = *r.SpeedChecked
 	}
-	return score
+	if carrierAllowed && r.BytesPerSecond > 0 && time.Since(speedAt) <= networkCacheTTL && time.Until(speedAt) <= time.Minute {
+		latency /= 1 + min(2.0, r.BytesPerSecond/(1<<20))
+	}
+	return latency + penalty*weight
 }
 
 func measuredProfilesFirst(profiles []aetherProfile, history networkProfile, mode ConnectionMode) []aetherProfile {

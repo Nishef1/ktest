@@ -131,11 +131,11 @@ func (t *terminal) diagnoseMenu(base string, in *input) bool {
 		if !t.tool(in, func(ctx context.Context) {
 			switch choice {
 			case "3", "4":
-				runAetherDiagnosis(ctx, t.ui, base, choice == "4", 3*time.Minute)
+				runAetherDiagnosisWithOptions(ctx, t.ui, t.options, choice == "4", 3*time.Minute)
 			case "6":
-				runAetherDiagnosis(ctx, t.ui, base, true, 8*time.Minute)
+				runAetherDiagnosisWithOptions(ctx, t.ui, t.options, true, 8*time.Minute)
 			case "5":
-				printSavedAether(ctx, t.ui, base)
+				printSavedAether(ctx, t.ui, t.options)
 			default:
 				runDoctorMode(ctx, t.ui, base, false, mode)
 			}

@@ -340,16 +340,14 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 			ech, ip := discoverNativeECH(ctx)
 			if ech != "" {
 				if extra, err := nativeAdaptiveCandidates(viaCarrier, ech, ip, o.privateDir, o.method); err == nil {
-					{
-						seen := make(map[string]bool)
-						for _, p := range attempts {
+					seen := make(map[string]bool)
+					for _, p := range attempts {
+						seen[tlsshape.HistoryKey(p)] = true
+					}
+					for _, p := range extra {
+						if !seen[tlsshape.HistoryKey(p)] {
+							attempts = append(attempts, p)
 							seen[tlsshape.HistoryKey(p)] = true
-						}
-						for _, p := range extra {
-							if !seen[tlsshape.HistoryKey(p)] {
-								attempts = append(attempts, p)
-								seen[tlsshape.HistoryKey(p)] = true
-							}
 						}
 					}
 				}

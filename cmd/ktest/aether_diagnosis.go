@@ -330,6 +330,10 @@ func (m *warpManager) compare(ctx context.Context, limit int, speed bool, indice
 }
 
 func runAetherDiagnosis(ctx context.Context, u *term, base string, speed bool, budget time.Duration) int {
+	return runAetherDiagnosisWithOptions(ctx, u, defaultConnectOptions(base), speed, budget)
+}
+
+func runAetherDiagnosisWithOptions(ctx context.Context, u *term, o connectOptions, speed bool, budget time.Duration) int {
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
@@ -340,8 +344,11 @@ func runAetherDiagnosis(ctx context.Context, u *term, base string, speed bool, b
 		u.Line(toneWarn, "A VPN adapter is up (%s); it would be measured instead of the ISP. Disconnect it and run the comparison again.", strings.Join(vpns, ", "))
 		return 1
 	}
-	o := defaultConnectOptions(base)
-	o.mode, o.tun, o.aetherMethod = ModeAether, false, "auto"
+	o.mode, o.tun = ModeAether, false
+	if o.aetherMethod == "" {
+		o.aetherMethod = "auto"
+	}
+	u.Note("Requested method: %s", o.aetherMethod)
 	m, err := newWarpManager(ctx, o, nil, u, true)
 	if err != nil {
 		u.Line(toneWarn, "%v", err)
