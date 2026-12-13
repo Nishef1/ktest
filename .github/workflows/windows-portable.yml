@@ -140,15 +140,24 @@ jobs:
               ) }
             )
             foreach ($preset in $presets) {
-              $argsForTrial = @($common) + @($preset.args) + @("--wf-save=preview-filter.txt")
+              $preview = "preview-$($preset.name).txt"
+              $argsForTrial = @($common) + @($preset.args) + @("--wf-save=$preview")
               Write-Host "Verifying pinned Zapret2 strategy: $($preset.name)"
-              $diagnostic = & ./winws2.exe @argsForTrial 2>&1
-              $code = $LASTEXITCODE
-              $diagnostic | ForEach-Object { Write-Host $_ }
-              if ($code -ne 0 -or -not (Test-Path preview-filter.txt)) {
-                throw "Zapret2 $($preset.name) rejected a pinned single-IP preset: exit=$code output=$($diagnostic -join ' ')"
+              for ($attempt = 1; $attempt -le 3; $attempt++) {
+                if (Test-Path $preview) { Remove-Item $preview -Force }
+                $diagnostic = & ./winws2.exe @argsForTrial 2>&1
+                $code = $LASTEXITCODE
+                $diagnostic | ForEach-Object { Write-Host $_ }
+                if ($code -eq 0 -and (Test-Path $preview) -and (Get-Item $preview).Length -gt 0) {
+                  Remove-Item $preview
+                  break
+                }
+                if ($code -notin @(-1073741502, 3221225794) -or $attempt -eq 3) {
+                  throw "Zapret2 $($preset.name) failed: exit=$code output=$($diagnostic -join ' ')"
+                }
+                Write-Host "::warning::Zapret2 DLL initialization failed on attempt $attempt; retrying the same verified binary"
+                Start-Sleep -Milliseconds 500
               }
-              Remove-Item preview-filter.txt
             }
           } finally {
             Pop-Location

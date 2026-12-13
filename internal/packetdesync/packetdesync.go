@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -136,13 +137,37 @@ func start(ctx context.Context, base, ip string, localPort int, strategy Strateg
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(base, "cores", "zapret2")
+	dir, err := filepath.Abs(filepath.Join(base, "cores", "zapret2"))
+	if err != nil {
+		return nil, err
+	}
 	if err := VerifyBundle(dir); err != nil {
 		return nil, err
 	}
 	if log == nil {
 		log = io.Discard
 	}
+	for attempt := 0; ; attempt++ {
+		trial, err := launchTrial(ctx, dir, args, log)
+		if err == nil || attempt != 0 || !dllInitFailure(err) || ctx.Err() != nil {
+			return trial, err
+		}
+		timer := time.NewTimer(250 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+func dllInitFailure(err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ProcessState != nil && uint32(exit.ExitCode()) == 0xc0000142
+}
+
+func launchTrial(ctx context.Context, dir string, args []string, log io.Writer) (*Trial, error) {
 	runCtx, cancel := context.WithCancel(ctx)
 	cmd := coreprocess.Command(runCtx, filepath.Join(dir, "winws2.exe"), args...)
 	cmd.Dir = dir
@@ -181,7 +206,10 @@ func (t *Trial) awaitStartup(ctx context.Context) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return fmt.Errorf("Zapret2 exited during startup: %v", err)
+			if err == nil {
+				err = errors.New("winws2 exited before readiness")
+			}
+			return fmt.Errorf("Zapret2 exited during startup: %w", err)
 		default:
 			return nil
 		}

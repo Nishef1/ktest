@@ -1,9 +1,7 @@
 package com.nishef.ktest
 
 import android.content.SharedPreferences
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
@@ -53,7 +51,7 @@ internal class AetherTlsState(preferences: SharedPreferences) {
 // F&F (Fragment + Fingerprint) and the MASQUE server name of Aether's
 // handshakes. Auto, the default, is measured per network and saved; a fixed
 // value is used as given. Read by ProxyService at each start.
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, preferences: SharedPreferences, privateDir: String, canMeasure: Boolean, canStart: () -> Boolean) {
     val context = LocalContext.current.applicationContext
@@ -110,9 +108,12 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
     }
 
     Panel {
-        SectionLabel("F&F and MASQUE SNI")
+        SectionLabel("Aether connection settings")
+        KeyValue("Packaged core", Mobilebridge.aetherCoreVersion())
+        if (!modernCore) Note("Gool country selection, NAT64 and H3 extras require Aether 2.5 or newer. TLS settings remain available.", Tone.Warn)
+        SectionLabel("TLS and MASQUE")
         Text("Fingerprint", color = K.text, fontSize = 14.sp)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             aetherFingerprints.forEach { fp ->
                 FilterChip(selected = fingerprint == fp, onClick = {
                     fingerprint = fp
@@ -131,7 +132,35 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             label = { Text("TLS fragmentation: auto, off, or size/delay (e.g. 8-16/2-10)") },
             singleLine = true, enabled = canMeasure && !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
         )
-        SectionLabel("H3 and Gool")
+        SectionLabel("Gool exit location")
+        Text("Gool exit country", color = K.text, fontSize = 14.sp)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("auto" to "Auto", "NL" to "Netherlands", "GB" to "UK", "FI" to "Finland", "US" to "USA").forEach { (value, label) ->
+                FilterChip(selected = goolExitLoc.equals(value, ignoreCase = true), onClick = { goolExitLoc = value; message = ""; error = "" },
+                    label = { Text(label) }, enabled = modernCore && canMeasure && !busy)
+            }
+        }
+        OutlinedTextField(
+            value = goolExitLoc, onValueChange = { goolExitLoc = it; message = ""; error = "" },
+            modifier = Modifier.fillMaxWidth(), label = { Text("Auto, country codes or !IR") },
+            singleLine = true, enabled = modernCore && canMeasure && !busy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
+        )
+        Note("Select Gool H2 or H3 to require this country. Auto method may use another transport. Country availability and fixed IP are not guaranteed.")
+        var advancedNat64 by remember { mutableStateOf(false) }
+        SecondaryButton(if (advancedNat64) "Hide NAT64 routing" else "Advanced NAT64 routing · $nat64",
+            { advancedNat64 = !advancedNat64 }, Modifier.fillMaxWidth())
+        if (advancedNat64) {
+        Note("Keep Auto unless you need a particular translator. This is a route setting, not a country guarantee.")
+        Text("Gool NAT64 route", color = K.text, fontSize = 14.sp)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("auto", "off", "NL", "GB", "FI", "US").forEach { value ->
+                FilterChip(selected = nat64 == value, onClick = { nat64 = value; message = ""; error = "" },
+                    label = { Text(value) }, enabled = modernCore && canMeasure && !busy)
+            }
+        }
+        }
+        SectionLabel("HTTP/3")
         Text("H3 handshake helper", color = K.text, fontSize = 14.sp)
         OutlinedTextField(
             value = handshakeVia, onValueChange = { handshakeVia = it; message = ""; error = "" },
@@ -141,37 +170,19 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
         )
         Note("Optional Psiphon helper for the IPv4 H3 handshake; the core then moves traffic back to the local line. Not for H2, IPv6, or existing chains.")
-        Text("Gool exit country", color = K.text, fontSize = 14.sp)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("auto", "NL", "GB", "FI", "US").forEach { value ->
-                FilterChip(selected = goolExitLoc == value, onClick = { goolExitLoc = value; message = ""; error = "" },
-                    label = { Text(value) }, enabled = modernCore && canMeasure && !busy)
-            }
-        }
-        OutlinedTextField(
-            value = goolExitLoc, onValueChange = { goolExitLoc = it; message = ""; error = "" },
-            modifier = Modifier.fillMaxWidth(), label = { Text("Auto, country codes or !IR") },
-            singleLine = true, enabled = modernCore && canMeasure && !busy,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
-        )
-        Note("Gool H2/H3 only. With NAT64 on Auto, Aether selects a compatible translator and verifies the actual exit country before serving traffic. Other methods in Auto discovery are not restricted. A country is not guaranteed to be reachable.")
-        Text("Gool NAT64 route", color = K.text, fontSize = 14.sp)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("auto", "off", "NL", "GB", "FI", "US").forEach { value ->
-                FilterChip(selected = nat64 == value, onClick = { nat64 = value; message = ""; error = "" },
-                    label = { Text(value) }, enabled = modernCore && canMeasure && !busy)
-            }
-        }
         Text("H3 opener", color = K.text, fontSize = 14.sp)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("auto", "stun", "quic-v2", "off").forEach { value ->
                 FilterChip(selected = opener == value, onClick = { opener = value; message = ""; error = "" },
                     label = { Text(value) }, enabled = modernCore && canMeasure && !busy)
             }
         }
-        if (!modernCore) Note("These transport settings require Aether 2.5 or newer. Current APK: ${Mobilebridge.aetherCoreVersion()}.", Tone.Warn)
         Note("Enter auto or up to 12 comma-separated server names. The current core uses measured preferences and retries other configured names when eligible. A fixed single name is never replaced. MASQUE SNI applies to H2/H3, Gool and MiM, including compatible WARP chains. A manual SNI excludes MASQUE ECH variants because ECH controls the outer name. WireGuard and standalone Psiphon/Tor have no MASQUE SNI.")
         Note("Manual TLS fragmentation (including off) takes priority over optional Fast/exit-node H2 shaping. It applies to TCP MASQUE H2 and Xray TLS routes (Balanced/Fast, Serverless A/B), not QUIC/H3. Serverless OOB and ByeDPI keep their independent strategies. The actual website TLS name is never rewritten.")
+        var savedExpanded by remember { mutableStateOf(false) }
+        SecondaryButton(if (savedExpanded) "Hide saved values" else "Show saved values",
+            { savedExpanded = !savedExpanded }, Modifier.fillMaxWidth())
+        if (savedExpanded) {
         KeyValue("Saved fingerprint", state.savedFingerprint)
         KeyValue("Saved SNI", state.savedSni, mono = true)
         KeyValue("Saved fragmentation", state.savedFragment, mono = true)
@@ -179,6 +190,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         KeyValue("Requested Gool exit country", state.savedGoolExitLoc, mono = true)
         KeyValue("Saved Gool NAT64", state.savedNat64, mono = true)
         KeyValue("Saved H3 opener", state.savedOpener, mono = true)
+        }
         if (state.dirty) Note("Unsaved changes. Save before measuring or connecting with these values.", Tone.Warn)
         SecondaryButton("Save", {
             if (save(fingerprint, sni.trim().ifBlank { "auto" }, fragment.trim().ifBlank { "auto" })) message = "Saved · applies on the next connection"
@@ -204,7 +216,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                     }
                 }
             }
-        }, Modifier.fillMaxWidth(), enabled = canMeasure && !state.dirty, busy = busy)
+        }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty, busy = busy && !comparing)
         SecondaryButton("Compare real MASQUE H2 tunnels", {
             if (canStart() && !busy && !state.dirty) {
                 busy = true

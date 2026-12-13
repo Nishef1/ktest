@@ -81,7 +81,12 @@ func (t *terminal) aetherMenu(base string, in *input) bool {
 		t.ui.menuOption("2", "Choose method", "")
 		t.ui.menuOption("3", "Compare this network", "3 min · low data")
 		t.ui.menuOption("4", "Saved recommendations", "")
-		t.ui.menuOption("5", "F&F and MASQUE SNI", t.tlsChoiceSummary())
+		t.ui.menuOption("5", "Aether connection settings", t.tlsChoiceSummary())
+		if strings.HasPrefix(method, "gool-") {
+			t.ui.Note("Requested Gool country: %s (change in connection settings)", autoIfEmpty(t.options.aetherGoolExitLoc))
+		} else if method == "auto" && autoIfEmpty(t.options.aetherGoolExitLoc) != "auto" {
+			t.ui.Note("Gool country policy does not restrict other Auto transports.")
+		}
 		t.ui.menuOption("0", "Back", backHint)
 		t.ui.Printf("\n  Aether > ")
 		answer, ok := in.read()
@@ -145,7 +150,7 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 	message := ""
 	for {
 		t.ui.menuViewHeight(32)
-		t.ui.Heading("F&F and MASQUE SNI", "Auto measures this network and saves the result for 6 hours.")
+		t.ui.Heading("Aether connection settings", "TLS, Gool country and H3 options · next connection")
 		if message != "" {
 			t.ui.Line(toneWarn, "%s", message)
 			message = ""
@@ -161,7 +166,7 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 		t.ui.menuOption("9", "Gool exit country", autoIfEmpty(t.options.aetherGoolExitLoc))
 		t.ui.menuOption("0", "Back", backHint)
 		t.ui.Printf("\n")
-		t.ui.Note("Fingerprint: auto keeps Chrome and adds an F&F twin (Patterniha: semi-python, with tlshello-0-len through the exit-node).")
+		t.ui.Note("Gool: select H2 or H3 to require a country; NAT64 Auto is recommended.")
 		t.ui.Note("SNI: one name, or names separated by commas to measure among. Fragment: off, or size/delay in bytes/ms such as 8-16/2-10.")
 		t.ui.Printf("\n  F&F > ")
 		answer, ok := in.read()

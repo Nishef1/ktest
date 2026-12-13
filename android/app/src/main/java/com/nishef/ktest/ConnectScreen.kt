@@ -826,15 +826,28 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
                 .getSharedPreferences("ktest_android", android.content.Context.MODE_PRIVATE)
             var viaFast by remember(prefs) { mutableStateOf(prefs.getBoolean("aether_via_fast", false)) }
             var savedFragment by remember(prefs) { mutableStateOf(ConnectionOptions.from(prefs.all).fragmentation) }
+            var savedGoolCountry by remember(prefs) { mutableStateOf(ConnectionOptions.from(prefs.all).goolExitLoc) }
             DisposableEffect(prefs) {
                 val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
                     if (key == null || key == "aether_fragment") savedFragment = ConnectionOptions.from(prefs.all).fragmentation
+                    if (key == null || key == "aether_gool_exit_loc") savedGoolCountry = ConnectionOptions.from(prefs.all).goolExitLoc
                     if (key == null || key == "aether_via_fast") viaFast = prefs.getBoolean("aether_via_fast", false)
                 }
                 prefs.registerOnSharedPreferenceChangeListener(listener)
                 savedFragment = ConnectionOptions.from(prefs.all).fragmentation
+                savedGoolCountry = ConnectionOptions.from(prefs.all).goolExitLoc
                 viaFast = prefs.getBoolean("aether_via_fast", false)
                 onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+            }
+            if (method == "auto" || method in setOf("gool-h2", "gool-h3")) {
+                KeyValue("Gool exit country", savedGoolCountry.ifBlank { "Auto" })
+                if (savedGoolCountry.lowercase() !in setOf("", "auto", "off", "any")) {
+                    Note(when {
+                        !Mobilebridge.aetherModernOptionsAvailable() -> "Requested Gool country needs Aether 2.5 or newer."
+                        method == "auto" -> "Country policy applies to Gool only; Auto may select another method."
+                        else -> "The requested country is checked by Aether before accepting the tunnel."
+                    }, if (method == "auto" || !Mobilebridge.aetherModernOptionsAvailable()) Tone.Warn else Tone.Info)
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
