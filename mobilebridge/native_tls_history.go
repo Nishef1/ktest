@@ -29,7 +29,7 @@ func nativeTLSHistoryKey(o nativeOptions) string {
 	}
 	settings := currentAetherTLS()
 	key := network + "|" + core.SHA256 + "|" + settings.Key() + settings.Transport.Key()
-	if o.carrier != "" {
+	if o.carrier != "" || o.ensureCarrier != nil {
 		key += "|carrier"
 	}
 	sum := sha256.Sum256([]byte(key))

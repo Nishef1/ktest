@@ -25,6 +25,7 @@ type nativeOptions struct {
 	viaFast    bool
 	privateDir string
 	carrier    string
+	ensureCarrier func(context.Context) (string, error)
 	profile    *aether.Profile // automatic discovery preserves exact variants
 	// Only sequential session launchers set this map. Parallel discovery
 	// deliberately keeps its existing identity serialization.
@@ -220,7 +221,15 @@ func nativeProfilesForSelection(profiles []aether.Profile, method string, viaFas
 					direct = append(direct, p)
 				}
 			}
-			profiles = append(carried, direct...)
+			profiles = nil
+			for i := 0; i < max(len(carried), len(direct)); i++ {
+				if i < len(carried) {
+					profiles = append(profiles, carried[i])
+				}
+				if i < len(direct) {
+					profiles = append(profiles, direct[i])
+				}
+			}
 		}
 	}
 	if len(profiles) == 0 {
@@ -269,13 +278,14 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	// A history record is not a warm route unless it matches a currently
 	// eligible profile. In particular an ECH winner needs fresh discovery
 	// data before it can be reconstructed from the current inventory.
+	viaCarrier := o.carrier != "" || o.ensureCarrier != nil
 	build := func(ech, ip string) ([]aether.Profile, error) {
-		profiles, err := nativeAutoCandidatesWithECHAndPrivateDir(o.carrier != "", ech, ip, o.privateDir)
+		profiles, err := nativeAutoCandidatesWithECHAndPrivateDir(viaCarrier, ech, ip, o.privateDir)
 		if err != nil {
 			return nil, err
 		}
 		profiles = eligibleOuterProfiles(profiles, currentOuterIPv6())
-		profiles, err = nativeProfilesForSelection(profiles, o.method, o.carrier != "")
+		profiles, err = nativeProfilesForSelection(profiles, o.method, viaCarrier)
 		if err != nil {
 			return nil, err
 		}
@@ -314,9 +324,9 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 			// once, as a fallback, without repeating existing candidates.
 			ech, ip := discoverNativeECH(ctx)
 			if ech != "" {
-				if extra, err := nativeAutoCandidatesWithECHAndPrivateDir(o.carrier != "", ech, ip, o.privateDir); err == nil {
+				if extra, err := nativeAutoCandidatesWithECHAndPrivateDir(viaCarrier, ech, ip, o.privateDir); err == nil {
 					extra = eligibleOuterProfiles(extra, currentOuterIPv6())
-					if extra, err = nativeProfilesForSelection(extra, o.method, o.carrier != ""); err == nil {
+					if extra, err = nativeProfilesForSelection(extra, o.method, viaCarrier); err == nil {
 						seen := make(map[string]bool)
 						for _, p := range attempts {
 							seen[tlsshape.HistoryKey(p)] = true
@@ -341,6 +351,14 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		candidate := o
 		candidate.profile = &profile
 		candidate.preferCachedIdentity = i == 0
+		if profile.LocalCarrier() && candidate.carrier == "" && o.ensureCarrier != nil {
+			address, err := o.ensureCarrier(ctx)
+			if err != nil {
+				lastErr = fmt.Errorf("optional Fast carrier: %w", err)
+				continue
+			}
+			candidate.carrier = address
+		}
 		if profile.ExitNode() != "" {
 			// This measured mask must not be replaced by Fast's carrier.
 			candidate.carrier = ""

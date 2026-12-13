@@ -579,3 +579,13 @@ func TestMergeNativeAttemptsKeepsNewSNIEvenWithSameProfileID(t *testing.T) {
 		t.Fatalf("unexpected recovery order: %+v", got)
 	}
 }
+
+func TestOptionalCarrierInterleavesDirectFallback(t *testing.T) {
+	direct := aether.Profile{Label: "direct", Args: []string{"--masque", "--h2"}}
+	second := aether.Profile{Label: "direct-v6", Args: []string{"--masque", "--h2", "-6"}}
+	profiles := aether.WithLocalCarriers([]aether.Profile{direct, second})
+	got, err := nativeProfilesForSelection(profiles, "masque-h2", true)
+	if err != nil || len(got) != 4 || !got[0].LocalCarrier() || got[1].LocalCarrier() {
+		t.Fatalf("direct fallback starved by carrier variants: %+v %v", got, err)
+	}
+}

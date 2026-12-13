@@ -11,6 +11,7 @@ import (
 // Keep separate exact chain evidence scoped by region, settings and core.
 func sharedOuterHistoryKey(o nativeOptions) string {
 	o.carrier = ""
+	o.ensureCarrier = nil
 	key := nativeTLSHistoryKey(o)
 	if key == "" {
 		return ""

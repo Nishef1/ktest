@@ -889,7 +889,7 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Optional: Fast anti-DPI before HTTP/2", color = K.text, fontSize = 14.sp)
-                    Text("Adds a local Fast carrier to compatible H2 methods before direct attempts. H3 and WireGuard stay direct, and failure to start Fast no longer blocks Aether.",
+                    Text("Starts a local Fast carrier only when a compatible H2 attempt needs it. Direct alternatives remain available; H3 and WireGuard stay direct.",
                         color = K.muted, fontSize = 12.sp, lineHeight = 16.sp)
                 }
                 Switch(viaFast, { viaFast = it; prefs.edit().putBoolean("aether_via_fast", it).apply() }, enabled = enabled,

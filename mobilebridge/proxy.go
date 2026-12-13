@@ -405,7 +405,25 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 		if native.viaFast && mode == "aether" && native.profile == nil && (!aetherFastEligible(native.method, currentAetherTLS().Fragment) || currentAetherTLS().Transport.Routes.H2Upstream != "") {
 			native.viaFast = false
 		}
-		if native.viaFast {
+		if native.viaFast && mode == "aether" && native.profile == nil {
+			var carrierErr error
+			attempted := false
+			native.ensureCarrier = func(ctx context.Context) (string, error) {
+				if !attempted {
+					attempted = true
+					carrier, carrierErr = startFastCarrier(ctx, native.libraryDir, native.privateDir)
+				}
+				if carrierErr != nil {
+					return "", carrierErr
+				}
+				return carrier.address, nil
+			}
+			defer func() {
+				if !keepCarrier && carrier != nil {
+					carrier.stop()
+				}
+			}()
+		} else if native.viaFast {
 			if mode != "aether" && mode != "tor" && mode != "psiphon" {
 				return "", errors.New("only Aether, Psiphon and Tor can run through Fast")
 			}
