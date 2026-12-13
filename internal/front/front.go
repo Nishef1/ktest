@@ -1184,6 +1184,9 @@ func httpStatus(c net.Conn, host, path string) (int, error) {
 // addresses are started 250 ms apart, so one dead or filtered address costs a
 // quarter of a second instead of a whole timeout.
 func (f *Fronter) dialAny(ctx context.Context, ips []string) (net.Conn, error) {
+	if len(ips) == 0 {
+		return nil, errors.New("no addresses to dial")
+	}
 	if len(ips) > 4 {
 		ips = ips[:4]
 	}
