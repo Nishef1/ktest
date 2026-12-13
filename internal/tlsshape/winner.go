@@ -132,6 +132,12 @@ func ActiveSummary(p aether.Profile) string {
 	if p.Value("--tls-ciphers") == "" {
 		fp = "core default"
 	}
+	if strings.HasSuffix(p.Transport(), "-h3") {
+		fp = "QUIC TLS 1.3"
+		if p.Has("--tls13-ciphers") {
+			fp += " (custom suite order)"
+		}
+	}
 	if p.Has("--disable-grease") {
 		fp += " (GREASE off)"
 	}
@@ -175,6 +181,7 @@ func ActiveSummary(p aether.Profile) string {
 		{"--peer", "peer"},
 		{"--gool-peer", "inner peer"},
 		{"--mim-peers", "MiM peers"},
+		{"--tls13-ciphers", "TLS 1.3 suites"},
 		{"--tls-groups", "TLS groups"},
 		{"--tls-key-shares", "TLS key shares"},
 		{"--tls-sigalgs", "TLS signature algorithms"},

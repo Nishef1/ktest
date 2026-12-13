@@ -33,6 +33,7 @@ type nativeOptions struct {
 	identityChecks       map[string]error
 	preferCachedIdentity bool
 	profileHelp          *nativeProfileHelp
+	diagnostic           bool
 }
 
 // Session-owned cache, used only by the sequential Aether/Psiphon launchers.
@@ -75,6 +76,7 @@ type nativeCore struct {
 	advanceOnScanFailure bool // automatic MASQUE attempts yield after a full native scan fails
 	usesExternalCarrier  bool
 	gatewayMemory        *nativeGatewayMemory
+	diagnostic           bool
 	cdnCandidates        int
 }
 
@@ -431,6 +433,9 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 			return core, checked, nil
 		}
 		core.stop()
+		if ctx.Err() == nil && core.gatewayMemory != nil {
+			core.gatewayMemory.invalidate()
+		}
 		lastErr = fmt.Errorf("%s: %w", profile.Label, err)
 		if recoverSNI && !refreshedAfterFailure && strings.HasSuffix(profile.Transport(), "-h2") && ctx.Err() == nil {
 			refreshedAfterFailure = true
@@ -622,6 +627,7 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 	launched = true
 	n.usesExternalCarrier = usesExternalCarrier
 	n.gatewayMemory = gatewayMemory
+	n.diagnostic = o.diagnostic
 	n.cdnCandidates = cdnCandidates
 	n.advanceOnScanFailure = (mode == "aether" || p.ChainFlag() == "--psiphon") && o.profile != nil && !p.Has("--peer") &&
 		(p.Transport() == "masque-h2" || p.Transport() == "masque-h3")
@@ -693,7 +699,7 @@ func (n *nativeCore) verifyExit(ctx context.Context, mode, address string) (obse
 
 func waitNative(ctx context.Context, mode string, n *nativeCore) (observedExit, error) {
 	checked, err := waitNativeWithProbe(ctx, mode, n, n.verifyExit)
-	if err == nil && n.gatewayMemory != nil {
+	if err == nil && n.gatewayMemory != nil && !n.diagnostic {
 		n.gatewayMemory.saveVerified()
 	}
 	if err != nil && n.log != nil {

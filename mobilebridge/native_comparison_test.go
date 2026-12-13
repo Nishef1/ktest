@@ -194,3 +194,20 @@ func TestNativeComparisonCancellationKeepsStoppingStatus(t *testing.T) {
 		t.Fatal("cancelled comparison resumed progress")
 	}
 }
+
+func TestNativeComparisonRejectsLargeLatencyTradeoff(t *testing.T) {
+	low := nativeComparisonSample{successes: 8, attempts: 8, latency: 80 * time.Millisecond, bytesPerSecond: 100 << 10}
+	high := nativeComparisonSample{successes: 8, attempts: 8, latency: 320 * time.Millisecond, bytesPerSecond: 2 << 20}
+	if !betterNativeSample(low, high) || betterNativeSample(high, low) {
+		t.Fatal("high latency defeated a reliable low-latency route")
+	}
+}
+
+func TestQUICFingerprintComparisonUsesTLS13(t *testing.T) {
+	o, _ := tlsshape.ParseOptions("auto", "auto", "auto")
+	p := aether.Profile{Label: "Gool H3", Args: []string{"--gool", "--h3"}}
+	got := axisVariants(p, o, "fingerprint")
+	if len(got) < 3 || got[2].Value("--tls13-ciphers") == "" || got[2].Has("--tls-ciphers") {
+		t.Fatalf("QUIC candidates do not exercise TLS 1.3: %v", got)
+	}
+}

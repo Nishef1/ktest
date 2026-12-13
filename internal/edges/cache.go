@@ -114,6 +114,19 @@ func verifiedPath(dir, provider, network string, families ...string) (string, bo
 // SaveVerified keeps the fastest provider-HTTPS-verified results of a scan.
 // Unverified results are dropped; a scan with none is not saved. Expired
 // caches of other networks are removed so the directory stays small.
+func BetterVerifiedEdge(a, b ScanResult) bool {
+	score := func(r ScanResult) int64 {
+		if r.TCPMS > 0 {
+			return r.ElapsedMS + 3*r.TCPMS
+		}
+		return r.ElapsedMS
+	}
+	if x, y := score(a), score(b); x != y {
+		return x < y
+	}
+	return a.IP < b.IP
+}
+
 func SaveVerified(dir string, c VerifiedCache) error {
 	path, ok := verifiedPath(dir, c.Provider, c.Network, c.Family)
 	if !ok || c.Source == "" {
@@ -135,10 +148,7 @@ func SaveVerified(dir string, c VerifiedCache) error {
 		return errors.New("no verified edges to save")
 	}
 	sort.SliceStable(best, func(i, j int) bool {
-		if best[i].ElapsedMS != best[j].ElapsedMS {
-			return best[i].ElapsedMS < best[j].ElapsedMS
-		}
-		return best[i].IP < best[j].IP
+		return BetterVerifiedEdge(best[i], best[j])
 	})
 	if len(best) > maxVerified {
 		best = best[:maxVerified]
@@ -259,6 +269,7 @@ func loadVerifiedFile(dir, provider, network, family string) []string {
 		cache.Family != family || cache.Source == "" || len(cache.Results) > maxVerified || cache.VerifiedAt.After(time.Now()) || time.Since(cache.VerifiedAt) > VerifiedTTL {
 		return nil
 	}
+	sort.SliceStable(cache.Results, func(i, j int) bool { return BetterVerifiedEdge(cache.Results[i], cache.Results[j]) })
 	ips := make([]string, 0, len(cache.Results))
 	seen := map[string]bool{}
 	for _, r := range cache.Results {

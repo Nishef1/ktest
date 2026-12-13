@@ -125,7 +125,7 @@ func restoreMeasuredAxisCandidate(profiles []aether.Profile, dir, key, method st
 	}
 	methods := []string{method}
 	if method == "" || method == "auto" {
-		methods = []string{"masque-h2", "masque-h3", "gool-h2", "gool-h3"}
+		methods = []string{"masque-h2", "masque-h3", "gool-h2", "gool-h3", "mim-h2", "mim-h3"}
 	}
 	original := append([]aether.Profile(nil), profiles...)
 	seen := map[string]bool{}

@@ -168,10 +168,7 @@ func runCDNScan(ctx context.Context, cancel context.CancelFunc, provider, family
 				if record.HTTPVerified {
 					best = append(best, record)
 					sort.Slice(best, func(i, j int) bool {
-						if best[i].ElapsedMS != best[j].ElapsedMS {
-							return best[i].ElapsedMS < best[j].ElapsedMS
-						}
-						return best[i].IP < best[j].IP
+						return edges.BetterVerifiedEdge(best[i], best[j])
 					})
 					if len(best) > 100 {
 						best = best[:100]

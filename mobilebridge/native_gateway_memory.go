@@ -130,25 +130,35 @@ func (m *nativeGatewayMemory) restore() {
 		}
 		return
 	}
-	raw, err := readBoundedCache(m.live, 16<<10)
-	var r gatewayRing
-	if err != nil || toml.Unmarshal(raw, &r) != nil ||
-		(r.Carrier != "" && r.Carrier != m.carrier) {
-		return
-	}
-	clean, _ := m.sanitize(r)
-	if data, err := toml.Marshal(clean); err == nil {
+	if data, err := toml.Marshal(gatewayRing{Carrier: m.carrier}); err == nil {
 		_ = writeGatewayFile(m.live, data)
 	}
 }
 
-func (m *nativeGatewayMemory) saveVerified() {
+func (m *nativeGatewayMemory) readLive() (gatewayRing, bool) {
 	raw, err := readBoundedCache(m.live, 16<<10)
 	var r gatewayRing
 	if err != nil || toml.Unmarshal(raw, &r) != nil {
-		return
+		return gatewayRing{}, false
 	}
-	clean, ok := m.sanitize(r)
+	return m.sanitize(r)
+}
+
+func (m *nativeGatewayMemory) saveVerified() {
+	if ring, ok := m.readLive(); ok {
+		m.saveRing(ring)
+	}
+}
+
+func (m *nativeGatewayMemory) invalidate() {
+	if m.fresh() {
+		_ = os.Remove(m.saved)
+	}
+	_ = os.Remove(m.live)
+}
+
+func (m *nativeGatewayMemory) saveRing(ring gatewayRing) {
+	clean, ok := m.sanitize(ring)
 	if !ok {
 		return
 	}

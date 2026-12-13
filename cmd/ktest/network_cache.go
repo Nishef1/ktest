@@ -199,7 +199,7 @@ func measurementScore(r aetherMeasurement, mode ConnectionMode) float64 {
 		speedAt = *r.SpeedChecked
 	}
 	if carrierAllowed && r.BytesPerSecond > 0 && time.Since(speedAt) <= networkCacheTTL && time.Until(speedAt) <= time.Minute {
-		latency /= 1 + min(2.0, r.BytesPerSecond/(1<<20))
+		latency /= 1 + min(0.25, r.BytesPerSecond/(8<<20))
 	}
 	return latency + penalty*weight
 }

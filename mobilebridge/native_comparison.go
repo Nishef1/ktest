@@ -215,6 +215,8 @@ type nativeComparisonSample struct {
 	successes, attempts int
 	latency             time.Duration
 	bytesPerSecond      float64
+	gateway             *nativeGatewayMemory
+	ring                gatewayRing
 }
 
 // Only a validated HTTPS exit plus successful application requests qualifies.
@@ -225,6 +227,14 @@ func betterNativeSample(a, b nativeComparisonSample) bool {
 	}
 	if a.attempts != b.attempts {
 		return a.attempts < b.attempts
+	}
+	if a.latency > 0 && b.latency > 0 {
+		if a.latency+40*time.Millisecond < b.latency && float64(a.latency) < .8*float64(b.latency) {
+			return true
+		}
+		if b.latency+40*time.Millisecond < a.latency && float64(b.latency) < .8*float64(a.latency) {
+			return false
+		}
 	}
 	if a.bytesPerSecond > 0 && b.bytesPerSecond > 0 && a.bytesPerSecond != b.bytesPerSecond {
 		return a.bytesPerSecond > b.bytesPerSecond
@@ -317,8 +327,11 @@ func axisVariants(p aether.Profile, o tlsshape.Options, axis string) []aether.Pr
 	var out []aether.Profile
 	switch axis {
 	case "sni":
-		if p.Method() != "masque-h2" || !o.AutomaticShaping() || o.Transport.Routes.CustomTLS() {
+		if !aether.UsesMASQUE(p.Method()) || o.Transport.Routes.AntiDPI == "off" || o.Transport.Routes.CustomTLS() {
 			return nil
+		}
+		if !o.AutomaticShaping() && o.SNI == tlsshape.Auto {
+			return []aether.Profile{p}
 		}
 		names := tlsshape.DiagnosticSNIs
 		if o.SNI != tlsshape.Auto {
@@ -328,8 +341,24 @@ func axisVariants(p aether.Profile, o tlsshape.Options, axis string) []aether.Pr
 			out = append(out, comparisonFlag(p, "--masque-sni", name))
 		}
 	case "fingerprint":
-		if p.Method() != "masque-h2" || !o.AutomaticShaping() || o.Fingerprint != tlsshape.Auto || o.Transport.Routes.CustomTLS() {
+		if !aether.UsesMASQUE(p.Method()) || o.Transport.Routes.AntiDPI == "off" || o.Transport.Routes.CustomTLS() {
 			return nil
+		}
+		if o.Fingerprint != tlsshape.Auto || !o.AutomaticShaping() {
+			return []aether.Profile{p}
+		}
+		if strings.HasSuffix(p.Transport(), "-h3") {
+			q := comparisonBoolean(comparisonFlag(comparisonFlag(p, "--tls-ciphers", ""), "--tls13-ciphers", ""), "--disable-grease")
+			withoutGrease := q
+			withoutGrease.Args = append(append([]string(nil), q.Args...), "--disable-grease")
+			const aes128 = "TLS_AES_128_GCM_SHA256"
+			const aes256 = "TLS_AES_256_GCM_SHA384"
+			const chacha = "TLS_CHACHA20_POLY1305_SHA256"
+			out = append(out, q, withoutGrease)
+			for _, suites := range []string{chacha + ":" + aes128 + ":" + aes256, aes256 + ":" + aes128 + ":" + chacha, aes128 + ":" + aes256 + ":" + chacha} {
+				out = append(out, comparisonFlag(q, "--tls13-ciphers", suites))
+			}
+			break
 		}
 		for _, fp := range tlsshape.Fingerprints {
 			q := comparisonBoolean(comparisonFlag(p, "--tls-ciphers", ""), "--disable-grease")
@@ -337,8 +366,11 @@ func axisVariants(p aether.Profile, o tlsshape.Options, axis string) []aether.Pr
 			out = append(out, q)
 		}
 	case "fragment":
-		if p.Method() != "masque-h2" || !o.AutomaticShaping() || o.Fragment != tlsshape.Auto || o.Transport.Routes.CustomTLS() {
+		if !aether.UsesMASQUE(p.Method()) || !strings.HasSuffix(p.Transport(), "-h2") || o.Transport.Routes.AntiDPI == "off" || o.Transport.Routes.CustomTLS() {
 			return nil
+		}
+		if o.Fragment != tlsshape.Auto || !o.AutomaticShaping() {
+			return []aether.Profile{p}
 		}
 		q := comparisonBoolean(comparisonBoolean(comparisonFlag(comparisonFlag(p, "--fragment-size", ""), "--fragment-delay", ""), "--fragment"), "--no-fragment")
 		out = append(out, q)
@@ -392,7 +424,7 @@ func comparisonAxisProfiles(profiles []aether.Profile, o tlsshape.Options, metho
 
 func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bool) (string, error) {
 	switch method {
-	case "auto", "masque-h2", "masque-h3", "wireguard", "gool-h2", "gool-h3":
+	case "auto", "masque-h2", "masque-h3", "wireguard", "gool-h2", "gool-h3", "mim-h2", "mim-h3", "wiw":
 	default:
 		return "", errors.New("unsupported comparison transport")
 	}
@@ -429,13 +461,16 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 	if axis == "nat64" && deep {
 		limit = 6
 	}
-	nested := strings.HasPrefix(method, "gool-")
+	nested := strings.HasPrefix(method, "gool-") || strings.HasPrefix(method, "mim-") || method == "wiw"
 	if nested {
 		budget, limit, attemptBudget = 4*time.Minute, 2, 105*time.Second
 		if deep {
 			budget, limit, attemptBudget = 8*time.Minute, 4, 105*time.Second
-			if axis == "nat64" {
+			switch axis {
+			case "nat64", "fingerprint", "fragment":
 				budget, limit = 12*time.Minute, 6
+			case "sni":
+				budget, limit = 45*time.Minute, len(tlsshape.DiagnosticSNIs)
 			}
 		}
 	}
@@ -565,6 +600,7 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 			launch = aether.QuickScanProfile(p)
 		}
 		candidate.profile = &launch
+		candidate.diagnostic = true
 		core, err := launchNative(attempt, "aether", candidate)
 		if err != nil {
 			stop()
@@ -617,6 +653,11 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 		default:
 		}
 		core.stop()
+		if core.gatewayMemory != nil {
+			if ring, ok := core.gatewayMemory.readLive(); ok {
+				sample.gateway, sample.ring = core.gatewayMemory, ring
+			}
+		}
 		if ctx.Err() != nil {
 			lines = append(lines, "NOT TESTED · "+comparisonLabel(p)+" (sampling incomplete)")
 			continue
@@ -625,7 +666,7 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 		if sample.successes > 0 {
 			verdict = "VERIFIED"
 		}
-		lines = append(lines, fmt.Sprintf("%s · %s: exit %s · %d/%d requests · %d ms · %.0f KiB/s (0 = not measured)", verdict, comparisonLabel(p), checked.Region, sample.successes, sample.attempts, sample.latency.Milliseconds(), sample.bytesPerSecond/1024))
+		lines = append(lines, fmt.Sprintf("%s · %s: exit %s · %d/%d requests · HTTPS median %d ms · %.0f KiB/s (0 = not measured)", verdict, comparisonLabel(p), checked.Region, sample.successes, sample.attempts, sample.latency.Milliseconds(), sample.bytesPerSecond/1024))
 		if !testingMTU && p.MTU == "" && sample.successes > 0 &&
 			(bestBaseline.successes == 0 || betterNativeSample(sample, bestBaseline)) {
 			bestBaseline = sample
@@ -657,7 +698,13 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 		return strings.Join(lines, "\n") + "\nComparison cancelled; previous winner kept.", nil
 	}
 	nativeCompareStatus = "Saving verified route"
-	err = saveNativeTLSHistory(privateDir, nativeMeasuredKey(key, method), measuredNativeProfile(best.profile))
+	err = saveNativeTLSHistory(privateDir, nativeMeasuredKey(key, best.profile.Method()), measuredNativeProfile(best.profile))
+	if err == nil && best.gateway != nil {
+		best.gateway.saveRing(best.ring)
+	}
+	if err == nil && method == "auto" {
+		err = saveNativeTLSHistory(privateDir, nativeMeasuredKey(key, method), measuredNativeProfile(best.profile))
+	}
 	nativeCompareMu.Unlock()
 	if err != nil {
 		return "", fmt.Errorf("native comparison winner could not be saved: %w", err)

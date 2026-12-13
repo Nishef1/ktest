@@ -679,7 +679,7 @@ private fun CDNScanTool(s: ToolsState, scope: CoroutineScope, onCopy: (String) -
                 result.optString("error").takeIf { it.isNotBlank() }?.let { Text(it, color = K.amber, fontSize = 11.sp) }
             }
         }
-        Note("The preview is bounded. Provider HTTPS total and the CSV include results beyond this list. TCP connect measures a connection handshake, not ICMP ping.")
+        Note("Provider edge ranking considers TCP connect and total HTTPS time. A fast CDN edge is not a verified MASQUE gateway; compare actual Aether routes in Settings. TCP connect is not ICMP ping.")
     }
     (s.cdnError ?: pollError ?: status.optString("error").takeIf { it.isNotBlank() })?.let { Note(it, Tone.Danger) }
     s.cdnExportMessage?.let { Note(it, Tone.Good) }

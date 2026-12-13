@@ -316,8 +316,8 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             "manual" -> "Only explicitly selected TLS, ECH and H3 options are applied. Automatic shaping and local masks are disabled."
             else -> "Measure and reuse compatible network settings. Explicit options keep priority."
         })
-        SectionLabel("TLS and MASQUE")
-        Text("Fingerprint", color = K.text, fontSize = 14.sp)
+        SectionLabel("Fingerprint · handshake appearance")
+        Note("Auto measures compatible options. None uses core defaults. Named profiles primarily change TLS 1.2; QUIC uses a separate TLS 1.3 comparison.")
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             aetherFingerprints.forEach { fp ->
                 FilterChip(selected = fingerprint == fp, onClick = {
@@ -328,12 +328,16 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             }
         }
         if (fingerprint == "none") Note("Core default TLS handshake. No custom fingerprint or automatic fingerprint selection.")
+        Hairline()
+        SectionLabel("SNI · server name")
         OutlinedTextField(
             value = sni, onValueChange = { sni = it; message = ""; error = "" }, modifier = Modifier.fillMaxWidth(),
             label = { Text("MASQUE SNI") },
             supportingText = { Text(if (echRequired) "Required ECH uses Auto SNI" else "Example: www.cloudflare.com,chatgpt.com,chess.com (no URL or port)") },
             singleLine = true, enabled = canMeasure && !busy && !echRequired && antiDPI != "off", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
         )
+        Hairline()
+        SectionLabel("Fragmentation · HTTP/2 only")
         OutlinedTextField(
             value = fragment, onValueChange = { fragment = it; message = ""; error = "" }, modifier = Modifier.fillMaxWidth(),
             label = { Text("TLS fragmentation") }, supportingText = { Text("Auto, off, or size/delay (8-16/2-10)") },
@@ -500,7 +504,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 }
             }
         }
-        if (section == 10 || section == 18) {
+        if (section == 18) {
         if (savedAntiDPI != "auto") Note("Automatic TLS calibration is off in this policy. Real-tunnel comparison remains available.")
         if (customTLS) Note("Normal TLS diagnostics are unavailable with saved custom TLS or H2 upstream settings.", Tone.Warn)
         Note("TLS reachability is preliminary. Only a real MASQUE H2 tunnel with verified HTTPS can confirm a usable SNI.")
@@ -549,9 +553,14 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             15 -> listOf("mtu" to "MTU")
             else -> listOf("route" to "Route")
         }
-        if (axes.size > 1) Segmented(axes, axis, { axis = it }, enabled = !busy)
+        if (axes.size > 1) Segmented(axes, axis, { choice ->
+            axis = choice
+            if (choice == "fragment" && transport.endsWith("-h3")) transport = transport.replace("-h3", "-h2")
+        }, enabled = !busy)
         val methods = when (section) {
-            10 -> listOf("masque-h2" to "H2")
+            10 -> if (axis == "fragment") listOf("masque-h2" to "H2", "gool-h2" to "Gool H2", "mim-h2" to "MiM H2")
+                else listOf("masque-h2" to "H2", "masque-h3" to "H3", "gool-h2" to "Gool H2", "gool-h3" to "Gool H3",
+                    "mim-h2" to "MiM H2", "mim-h3" to "MiM H3")
             11 -> listOf("gool-h2" to "Gool H2", "gool-h3" to "Gool H3")
             12 -> listOf("masque-h3" to "H3", "gool-h3" to "Gool H3")
             15 -> listOf("masque-h2" to "H2", "gool-h2" to "Gool H2")
@@ -567,7 +576,9 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         Segmented(listOf("quick" to "Quick", "deep" to "Deep"), depth,
             { depth = it }, enabled = !busy)
         Note(when {
-            axis == "sni" && depth == "deep" -> "Up to 24 preset names · 20 minutes · real HTTPS tunnel tests"
+            axis == "sni" && depth == "deep" -> "Up to 24 preset names · bounded real HTTPS tunnel tests"
+            axis == "fingerprint" && transport.endsWith("-h3") -> "QUIC TLS 1.3 suite order and GREASE · no TCP fragmentation"
+            axis == "fingerprint" && state.savedFingerprint != "auto" -> "Verifies your fixed fingerprint; select Auto to compare alternatives"
             axis == "sni" -> "Up to 3 preset names · 2 minutes · real HTTPS tunnel tests"
             axis == "nat64" && depth == "deep" -> "Up to 6 candidates · 12 minutes · verified tunnel comparison"
             transport.startsWith("gool-") && depth == "deep" -> "Up to 4 candidates · 8 minutes · HTTPS and transfer verification"
@@ -578,8 +589,15 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         if (depth == "deep" && transport in setOf("masque-h2", "gool-h2")) {
             Note("With MTU set to Auto and a compatible core, completed H2 routes may be compared at alternative tunnel MTUs. A manual MTU is kept unchanged.")
         }
-        val canCompare = !customTLS || axis == "route"
-        PrimaryButton(if (comparing) "Comparing routes…" else "Find and save best route", {
+        val canCompare = (!customTLS || axis == "route") && (section != 10 || savedAntiDPI != "off")
+        if (section == 10 && savedAntiDPI == "off") Note("Enable Auto or Manual shaping to test these settings.", Tone.Warn)
+        val testTitle = when (axis) {
+            "fingerprint" -> "Test fingerprint"
+            "sni" -> "Test SNI candidates"
+            "fragment" -> "Test fragmentation"
+            else -> "Find and save best route"
+        }
+        PrimaryButton(if (comparing) "Comparing routes…" else testTitle, {
             if (canStart() && !busy && !state.dirty && canCompare) {
                 busy = true
                 comparing = true
