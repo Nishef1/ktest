@@ -130,6 +130,9 @@ func autoIfEmpty(v string) string {
 
 func (t *terminal) tlsChoiceSummary() string {
 	o := t.options
+	if country, _ := aether.NormalizeExitLocation(o.aetherGoolExitLoc); country != "" {
+		return "Gool exit " + country
+	}
 	if autoIfEmpty(o.aetherFingerprint) == "auto" && autoIfEmpty(o.masqueSNI) == "auto" && autoIfEmpty(o.aetherFragment) == "auto" {
 		return "auto"
 	}

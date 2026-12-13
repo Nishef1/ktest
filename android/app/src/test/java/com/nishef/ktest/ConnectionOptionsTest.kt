@@ -62,11 +62,14 @@ class ConnectionOptionsTest {
         val opts = ConnectionOptions.from(mapOf(
             "aether_handshake_via" to "DE",
             "aether_nat64" to "GB",
-            "aether_h3_opener" to "stun"
+            "aether_h3_opener" to "stun",
+            "aether_gool_exit_loc" to "GB"
         ))
         assertEquals("DE", opts.handshakeVia)
         assertEquals("GB", opts.nat64)
         assertEquals("stun", opts.h3Opener)
+        assertEquals("GB", opts.goolExitLoc)
+        assertEquals("auto", ConnectionOptions.from(emptyMap<String, Any>()).goolExitLoc)
         assertEquals("off", ConnectionOptions.from(emptyMap<String, Any>()).handshakeVia)
     }
 }
