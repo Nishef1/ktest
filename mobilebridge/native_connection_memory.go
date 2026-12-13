@@ -102,14 +102,17 @@ func restoreMeasuredSNICandidate(profiles []aether.Profile, dir, key, sni string
 	if !ok {
 		return profiles
 	}
-	if live, ok := freshNativeHint(dir, key); ok && live.Checked.After(hint.Checked) {
-		return profiles
-	}
+	live, liveKnown := freshNativeHint(dir, key)
 	candidates, _ := comparisonSNICandidatesLimit(profiles, sni, 8)
 	for _, p := range candidates {
-		if tlsshape.HistoryKey(measuredNativeProfile(p)) == hint.ID {
-			return append([]aether.Profile{p}, profiles...)
+		if tlsshape.HistoryKey(measuredNativeProfile(p)) != hint.ID {
+			continue
 		}
+		if liveKnown && live.Checked.After(hint.Checked) &&
+			live.ID != tlsshape.HistoryKey(p) && live.ID != tlsshape.HistoryKey(aether.QuickScanProfile(p)) {
+			return profiles
+		}
+		return append([]aether.Profile{p}, profiles...)
 	}
 	return profiles
 }

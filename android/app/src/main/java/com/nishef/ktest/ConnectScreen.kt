@@ -154,6 +154,14 @@ internal fun ConnectScreen(
                         { details = !details }, Modifier.fillMaxWidth())
                 }
             }
+            if (status.optString("method").isNotBlank() || status.optString("tls_summary").isNotBlank()) {
+                Panel {
+                    SectionLabel("Selected connection")
+                    status.optString("method").takeIf { it.isNotBlank() }?.let { KeyValue("Core-selected method", it) }
+                    status.optString("tls_summary").takeIf { it.isNotBlank() }?.let { KeyValue("Effective TLS", it) }
+                    status.optString("dns_policy").takeIf { it.isNotBlank() }?.let { KeyValue("DNS policy", it) }
+                }
+            }
             EndpointsPanel(status, routeReport, checkingRoute, onCheckRoute, onCopy,
                 nativePacketRoute = vpnActive && vpnReport.optString("packet_route") == "Native Serverless SOCKS")
             ConnectionOptionsSummary(coverage, destinationFamily, true, connectionOptionsOpen) {

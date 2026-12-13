@@ -437,13 +437,13 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 SecondaryButton(if (expandedResults) "Hide scan results" else "Show scan results",
                     { expandedResults = !expandedResults }, Modifier.fillMaxWidth())
                 if (expandedResults) lines.filter { it != winner }.forEach { line ->
-                Note(line, when {
-                    line.startsWith("VERIFIED ·") -> Tone.Good
-                    line.startsWith("FAILED ·") -> Tone.Danger
-                    line.startsWith("LIMITED ·") || line.contains("preliminary", ignoreCase = true) ||
-                        line.contains("gateway replies", ignoreCase = true) -> Tone.Warn
-                    else -> Tone.Info
-                })
+                    Note(line, when {
+                        line.startsWith("VERIFIED ·") -> Tone.Good
+                        line.startsWith("FAILED ·") -> Tone.Danger
+                        line.startsWith("LIMITED ·") || line.contains("preliminary", ignoreCase = true) ||
+                            line.contains("gateway replies", ignoreCase = true) -> Tone.Warn
+                        else -> Tone.Info
+                    })
                 }
             }
         }

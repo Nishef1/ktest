@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,6 +18,10 @@ import (
 // Reuse only profiles from the current inventory, never execute cached args.
 // Scope history to the network, exact APK core artifact and user's settings.
 func nativeTLSHistoryKey(o nativeOptions) string {
+	return nativeTLSHistoryKeyForSettings(o, currentAetherTLS())
+}
+
+func nativeTLSHistoryKeyForSettings(o nativeOptions, settings tlsshape.Options) string {
 	network := tlsNetworkKey()
 	manifest, err := aether.AndroidBundleManifest()
 	if network == "" || o.privateDir == "" || err != nil {
@@ -27,7 +32,6 @@ func nativeTLSHistoryKey(o nativeOptions) string {
 	if !ok {
 		return ""
 	}
-	settings := currentAetherTLS()
 	key := network + "|" + core.SHA256 + "|" + settings.Key() + settings.Transport.Key()
 	if o.carrier != "" || o.ensureCarrier != nil {
 		key += "|carrier"
@@ -69,7 +73,11 @@ func saveNativeTLSHistory(dir, key string, profile aether.Profile) error {
 	defer nativeHistoryMu.Unlock()
 	path := nativeTLSHistoryPath(dir)
 	hints := readNativeTLSHistory(dir)
-	hints[key] = nativeHint{Key: key, ID: tlsshape.HistoryKey(profile), Checked: time.Now()}
+	hint := nativeHint{Key: key, ID: tlsshape.HistoryKey(profile), Checked: time.Now()}
+	if strings.HasSuffix(key, "|measured-v1") {
+		hint.Summary = comparisonLabel(profile)
+	}
+	hints[key] = hint
 	for len(hints) > 16 {
 		oldest := ""
 		for id, hint := range hints {

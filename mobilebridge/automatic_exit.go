@@ -49,6 +49,7 @@ type nativeHint struct {
 	Key     string    `json:"key"`
 	ID      string    `json:"id"`
 	Checked time.Time `json:"checked"`
+	Summary string `json:"summary,omitempty"`
 }
 
 func mobileHistory(mode, dir string) (string, string) {
@@ -377,7 +378,7 @@ func (a *automaticExit) run() {
 		default:
 		}
 		if a.historyKey != "" {
-			raw, _ := json.Marshal(nativeHint{a.historyKey, tlsshape.HistoryKey(r.profile), time.Now()})
+			raw, _ := json.Marshal(nativeHint{Key: a.historyKey, ID: tlsshape.HistoryKey(r.profile), Checked: time.Now()})
 			_ = os.MkdirAll(a.options.stateDir, 0700)
 			_ = os.WriteFile(a.hintFile(), raw, 0600)
 		}

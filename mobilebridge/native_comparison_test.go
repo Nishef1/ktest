@@ -66,6 +66,13 @@ func TestDeepSNIComparisonRestoresOnlyCompatibleWinner(t *testing.T) {
 	if len(got) != 2 || got[0].Value("--masque-sni") != "d.example" {
 		t.Fatalf("winner not restored: %v", got)
 	}
+	if err := saveNativeTLSHistory(dir, key, aether.QuickScanProfile(candidates[3])); err != nil {
+		t.Fatal(err)
+	}
+	got = restoreMeasuredSNICandidate([]aether.Profile{p}, dir, key, names)
+	if len(got) != 2 || got[0].Value("--masque-sni") != "d.example" {
+		t.Fatal("revalidated winner disappeared")
+	}
 	got = restoreMeasuredSNICandidate([]aether.Profile{p}, dir, key, "a.example,b.example")
 	if len(got) != 1 {
 		t.Fatal("winner outside allowed SNI pool was restored")

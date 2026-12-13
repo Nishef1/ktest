@@ -155,10 +155,10 @@ type ProbeFunc func(ctx context.Context, gateway string, s Shape) (time.Duration
 type Config struct {
 	// Gateways are measured as given; Candidates (default Gateways) are
 	// first checked for a TCP answer when Gateways is empty.
-	Gateways   []string
-	Candidates []string
-	Probe      ProbeFunc
-	SkipIPv6   bool // local carrier has no IPv6 default route
+	Gateways     []string
+	Candidates   []string
+	Probe        ProbeFunc
+	SkipIPv6     bool // local carrier has no IPv6 default route
 	GatewayLimit int
 	// Progress, when set, is told each finished trial.
 	Progress func(Trial)
