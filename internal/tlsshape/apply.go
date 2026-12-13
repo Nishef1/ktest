@@ -111,7 +111,7 @@ func applyWithPolicy(profiles []aether.Profile, o Options, r *Result, modern boo
 	if o.Transport.Routes.ECHMode == "on" {
 		o.SNI = Auto
 	}
-	return applyTransportOptions(applyProfiles(selected, o, nil, false), o.Transport, modern)
+	return applyTransportOptions(applyProfiles(selected, o, nil, modern), o.Transport, modern)
 }
 
 func supportsMultiSNI(version string) bool { return SupportsModernCore(version) }

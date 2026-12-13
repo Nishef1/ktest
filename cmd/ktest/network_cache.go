@@ -204,6 +204,45 @@ func measurementScore(r aetherMeasurement, mode ConnectionMode) float64 {
 	return latency + penalty*weight
 }
 
+func desktopMTUCandidates(profiles []aetherProfile, history networkProfile, mode ConnectionMode, compare bool) []aetherProfile {
+	ordered := measuredProfilesFirst(profiles, history, mode)
+	chosen := map[string]bool{}
+	existing := map[string]bool{}
+	for _, p := range profiles {
+		existing[tlsshape.HistoryKey(p)] = true
+	}
+	var extra []aetherProfile
+	for _, p := range ordered {
+		method := p.Method()
+		if p.MTU != "" || p.Has("--ech") || p.Has("--upstream") || (method != "masque-h2" && method != "gool-h2") {
+			continue
+		}
+		for _, mtu := range []string{"1360", "1280"} {
+			q := p
+			q.MTU = mtu
+			q.Label += " · tunnel MTU " + mtu
+			id := tlsshape.HistoryKey(q)
+			if existing[id] {
+				continue
+			}
+			r, ok := history.Results[id]
+			fresh := ok && time.Since(r.Checked) <= networkCacheTTL && time.Until(r.Checked) <= time.Minute &&
+				measurementScore(r, mode) < 1e12
+			if fresh || (compare && !chosen[method]) {
+				extra = append(extra, q)
+				existing[id] = true
+			}
+		}
+		chosen[method] = true
+	}
+	if len(extra) == 0 {
+		return profiles
+	}
+	// Keep the existing catalog and prefer cached verified variants before
+	// spending the remaining diagnostic budget on fresh candidates.
+	return append(append([]aetherProfile(nil), profiles...), extra...)
+}
+
 func measuredProfilesFirst(profiles []aetherProfile, history networkProfile, mode ConnectionMode) []aetherProfile {
 	ordered := append([]aetherProfile(nil), profiles...)
 	score := func(p aetherProfile) float64 {

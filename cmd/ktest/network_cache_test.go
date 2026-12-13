@@ -160,3 +160,18 @@ func TestWindscribeCarrierScoreFavoursThroughput(t *testing.T) {
 		t.Fatal("non-carrier modes stopped deciding on latency alone")
 	}
 }
+
+func TestDesktopMTUCandidatesRespectManualAndColdStartup(t *testing.T) {
+	p := aetherProfile{Label: "H2", Args: []string{"--masque", "--h2"}}
+	history := networkProfile{}
+	if got := desktopMTUCandidates([]aetherProfile{p}, history, ModeAether, false); len(got) != 1 {
+		t.Fatal("cold startup unexpectedly added MTU variants")
+	}
+	if got := desktopMTUCandidates([]aetherProfile{p}, history, ModeAether, true); len(got) != 3 || got[1].MTU != "1360" {
+		t.Fatal("diagnostic MTU variants missing")
+	}
+	p.MTU = "1400"
+	if got := desktopMTUCandidates([]aetherProfile{p}, history, ModeAether, true); len(got) != 1 || got[0].MTU != "1400" {
+		t.Fatal("manual MTU overridden")
+	}
+}

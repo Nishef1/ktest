@@ -131,6 +131,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
     val routeValues = remember(state.routes) { aetherRouteValues(state.routes) }
     val antiDPI = routeValues?.optString("anti_dpi").orEmpty().ifBlank { "auto" }
     val echRequired = routeValues?.optString("ech_mode")?.trim()?.equals("on", true) == true
+    val savedAntiDPI = aetherRouteValues(state.savedRoutes)?.optString("anti_dpi").orEmpty().ifBlank { "auto" }
     val customTLS = remember(state.savedRoutes) { runCatching { Mobilebridge.aetherUsesCustomTLS(state.savedRoutes) }.getOrDefault(true) }
 
     // Validated by the same Go parser the connection uses.
@@ -251,15 +252,16 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             value = handshakeVia, onValueChange = { handshakeVia = it; message = ""; error = "" },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Off or country code (e.g. DE)") },
-            singleLine = true, enabled = modernCore && canMeasure && !busy,
+            singleLine = true, enabled = modernCore && canMeasure && !busy && antiDPI != "off",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
         )
+        if (antiDPI == "off") Note("These optional settings are saved but inactive while connection shaping is Off.", Tone.Warn)
         Note("Optional Psiphon helper for the IPv4 H3 handshake; the core then moves traffic back to the local line. Not for H2, IPv6, or existing chains.")
         Text("H3 opener", color = K.text, fontSize = 14.sp)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("auto", "stun", "quic-v2", "off").forEach { value ->
                 FilterChip(selected = opener == value, onClick = { opener = value; message = ""; error = "" },
-                    label = { Text(value) }, enabled = modernCore && canMeasure && !busy)
+                    label = { Text(value) }, enabled = modernCore && canMeasure && !busy && antiDPI != "off")
             }
         }
         }
@@ -362,10 +364,11 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 }
             }
         }
+        if (savedAntiDPI != "auto") Note("Automatic TLS calibration is off in this policy. Real-tunnel comparison remains available.")
         if (customTLS) Note("Normal TLS diagnostics are unavailable with saved custom TLS or H2 upstream settings.", Tone.Warn)
         Note("TLS reachability is preliminary. Only a real MASQUE H2 tunnel with verified HTTPS can confirm a usable SNI.")
         SecondaryButton(if (measuring) "Measuring TLS…" else "Measure TLS candidates", {
-            if (canStart() && !busy && !state.dirty && !customTLS) {
+            if (canStart() && !busy && !state.dirty && !customTLS && savedAntiDPI == "auto") {
                 busy = true
                 state.measuring = true
                 progress = ""
@@ -381,6 +384,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                             Mobilebridge.calibrateAetherTLS(privateDir)
                         }
                     } catch (e: CancellationException) {
+                        Mobilebridge.cancelAetherTLSCalibration()
                         throw e
                     } catch (e: Exception) {
                         error = e.message ?: "Measurement failed"
@@ -390,7 +394,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                     }
                 }
             }
-        }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty && !customTLS, busy = measuring)
+        }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty && !customTLS && savedAntiDPI == "auto", busy = measuring)
         if (measuring) {
             TestActivity("TLS measurement running", progress.ifBlank { "Preparing network…" })
             SecondaryButton("Cancel TLS measurement", { Mobilebridge.cancelAetherTLSCalibration() }, Modifier.fillMaxWidth())

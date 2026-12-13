@@ -194,8 +194,10 @@ func (a *automaticExit) hintFile() string {
 func (a *automaticExit) profiles() []aether.Profile {
 	ech, ip := "", ""
 	ctx, stop := context.WithTimeout(a.ctx, 3*time.Second)
-	if config, edge, err := front.SharedCloudflareECH(ctx); err == nil {
-		ech, ip = base64.StdEncoding.EncodeToString(config), edge
+	if currentAetherTLS().AutomaticShaping() && currentAetherTLS().Transport.Routes.ECHMode == "" {
+		if config, edge, err := front.SharedCloudflareECH(ctx); err == nil {
+			ech, ip = base64.StdEncoding.EncodeToString(config), edge
+		}
 	}
 	stop()
 	profiles, _ := aether.ParseProfiles(aether.DefaultProfiles, ech, ip)

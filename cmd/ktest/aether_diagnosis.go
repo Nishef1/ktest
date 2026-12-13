@@ -50,6 +50,10 @@ func newWarpManager(ctx context.Context, o connectOptions, proxy *smartproxy.Pro
 		return nil, err
 	}
 	templates = filterAetherMethodForMode(templates, o.aetherMethod, o.mode)
+	modern := aetherVersionReady(o.base) && !aetherUseLegacy(o.base) && tlsshape.SupportsModernCore(aetherVersion)
+	if modern {
+		templates = desktopMTUCandidates(templates, history, o.mode, full)
+	}
 	templates, err = supportedAetherProfiles(ctx, aetherBinary(o.base), templates)
 	if err != nil {
 		return nil, err
@@ -80,6 +84,9 @@ func newWarpManager(ctx context.Context, o connectOptions, proxy *smartproxy.Pro
 		return nil, err
 	}
 	profiles = filterAetherMethodForMode(profiles, o.aetherMethod, o.mode)
+	if modern {
+		profiles = desktopMTUCandidates(profiles, history, o.mode, full)
+	}
 	supported := map[string]bool{}
 	for _, p := range templates {
 		supported[p.ID()] = true
