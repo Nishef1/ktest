@@ -45,7 +45,7 @@ internal fun CountryPicker(value: String, onChange: (String) -> Unit, label: Str
     val codes = remember(allowed) {
         (allowed ?: Locale.getISOCountries().toList()).sortedBy { Locale("", it).getDisplayCountry(Locale.getDefault()) }
     }
-    val display = if (value.isBlank() || value.equals(defaultValue, true)) defaultValue.replaceFirstChar { it.uppercase() }
+    val display = if (value.isBlank() || value.equals(defaultValue, true)) defaultValue.ifBlank { "auto" }.replaceFirstChar { it.uppercase() }
         else value.split(",").joinToString(", ") { countryLabel(it.trim()) }
     SecondaryButton("$label · $display", { query = ""; custom = false; open = true },
         Modifier.fillMaxWidth(), enabled = enabled)
@@ -59,7 +59,7 @@ internal fun CountryPicker(value: String, onChange: (String) -> Unit, label: Str
                 if (!custom) LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
                     item {
                         TextButton({ onChange(defaultValue); open = false }, Modifier.fillMaxWidth()) {
-                            Text(defaultValue.replaceFirstChar { it.uppercase() })
+                            Text(defaultValue.ifBlank { "auto" }.replaceFirstChar { it.uppercase() })
                         }
                     }
                     items(codes.filter { countryLabel(it).contains(query, true) }) { code ->
@@ -505,6 +505,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         Note(when {
             axis == "sni" && depth == "deep" -> "Up to 24 preset names · 20 minutes · real HTTPS tunnel tests"
             axis == "sni" -> "Up to 3 preset names · 2 minutes · real HTTPS tunnel tests"
+            axis == "nat64" && depth == "deep" -> "Up to 6 candidates · 12 minutes · verified tunnel comparison"
             transport.startsWith("gool-") && depth == "deep" -> "Up to 4 candidates · 8 minutes · HTTPS and transfer verification"
             transport.startsWith("gool-") -> "Up to 2 candidates · 4 minutes · HTTPS and transfer verification"
             depth == "deep" -> "Up to 8 candidates · 8 minutes · HTTPS and transfer verification"
@@ -513,8 +514,9 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         if (depth == "deep" && transport in setOf("masque-h2", "gool-h2")) {
             Note("With MTU set to Auto and a compatible core, completed H2 routes may be compared at alternative tunnel MTUs. A manual MTU is kept unchanged.")
         }
+        val canCompare = !customTLS || axis == "route"
         PrimaryButton(if (comparing) "Comparing routes…" else "Find and save best route", {
-            if (canStart() && !busy && !state.dirty && !customTLS) {
+            if (canStart() && !busy && !state.dirty && canCompare) {
                 busy = true
                 comparing = true
                 progress = ""
@@ -541,7 +543,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                     }
                 }
             }
-        }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty && !customTLS, busy = comparing)
+        }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty && canCompare, busy = comparing)
         if (comparing) {
             TestActivity("Route comparison running", progress.ifBlank { "Preparing candidates…" })
             SecondaryButton("Cancel comparison", {
@@ -549,6 +551,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             }, Modifier.fillMaxWidth())
         }
         Note("Only verified, completed tunnel samples are saved for compatible connections. Set the option to Auto to test alternatives; explicit values are not overridden. Existing identities only.")
+        if (axis == "route" && section in 13..17) Note("Checks the saved route settings. Does not invent new peers, countries, TLS algorithms or proxy addresses.")
         if (section == 18) {
         SecondaryButton("Check core TLS capabilities", {
             if (!busy) {

@@ -614,7 +614,11 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 		cleanupDNS = cleanup
 		args = append(args, "--psiphon-config", path)
 	}
-	n := &nativeCore{address: address, method: p.Method(), requestedCountry: p.Value("--exit-loc"), tlsSummary: tlsshape.ActiveSummary(p), cancel: cancel, done: make(chan struct{}), log: newStageLog()}
+	requestedCountry := p.Value("--exit-loc")
+	if requestedCountry == "" && (p.Psiphon() || p.ChainFlag() == "--psiphon") {
+		requestedCountry = p.Value("--psiphon-region")
+	}
+	n := &nativeCore{address: address, method: p.Method(), requestedCountry: requestedCountry, tlsSummary: tlsshape.ActiveSummary(p), cancel: cancel, done: make(chan struct{}), log: newStageLog()}
 	launched = true
 	n.usesExternalCarrier = usesExternalCarrier
 	n.gatewayMemory = gatewayMemory

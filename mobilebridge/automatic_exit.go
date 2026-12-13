@@ -214,6 +214,7 @@ func (a *automaticExit) profiles() []aether.Profile {
 	profiles = tlsshape.Order(profiles, measured)
 	key := nativeTLSHistoryKey(a.options)
 	if a.mode == "balanced" || a.mode == "fast" {
+		profiles = restoreMeasuredAxisCandidate(profiles, a.options.privateDir, key, "auto", shape)
 		profiles = restoreMeasuredSNICandidate(profiles, a.options.privateDir, key, shape.SNI)
 		if manifest, err := aether.AndroidBundleManifest(); err == nil && tlsshape.SupportsModernCore(manifest.Version) {
 			profiles = restoreMeasuredMTUCandidate(profiles, a.options.privateDir, key, "auto", shape.SNI)

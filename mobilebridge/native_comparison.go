@@ -396,8 +396,8 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 	default:
 		return "", errors.New("unsupported comparison axis")
 	}
-	if currentAetherTLS().Transport.Routes.CustomTLS() && method != "wireguard" {
-		return "", errors.New("standard comparison is incompatible with custom TLS or upstream settings")
+	if axis != "route" && currentAetherTLS().Transport.Routes.CustomTLS() && method != "wireguard" {
+		return "", errors.New("test the saved custom TLS or upstream route rather than changing an individual axis")
 	}
 	if !calibrateMu.TryLock() {
 		return "", errors.New("another Aether measurement is running")
@@ -421,11 +421,17 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 	if axis == "sni" && deep {
 		budget, limit, attemptBudget = 20*time.Minute, len(tlsshape.DiagnosticSNIs), 45*time.Second
 	}
+	if axis == "nat64" && deep {
+		limit = 6
+	}
 	nested := strings.HasPrefix(method, "gool-")
 	if nested {
 		budget, limit, attemptBudget = 4*time.Minute, 2, 105*time.Second
 		if deep {
 			budget, limit, attemptBudget = 8*time.Minute, 4, 105*time.Second
+			if axis == "nat64" {
+				budget, limit = 12*time.Minute, 6
+			}
 		}
 	}
 	parent, cancel := context.WithCancel(context.Background())
@@ -475,6 +481,8 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 		if remaining > 0 {
 			untested = append(untested, fmt.Sprintf("%d additional %s candidates", remaining, axis))
 		}
+	} else if currentAetherTLS().Transport.Routes.CustomTLS() {
+		profiles = ready[:min(scanLimit, len(ready))]
 	} else if method == "masque-h2" {
 		profiles, untested = comparisonSNICandidatesLimit(ready, currentAetherTLS().SNI, scanLimit)
 	} else {
@@ -484,11 +492,12 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 		return "", errors.New("no compatible candidates; check saved settings, set the tested option to Auto, and connect the selected transport once first")
 	}
 	if axis == "route" {
-	if saved, ok := freshNativeHint(privateDir, nativeMeasuredKey(key, method)); ok {
-		previous := restoreMeasuredSNICandidate(ready, privateDir, key, currentAetherTLS().SNI)
-		previous = restoreMeasuredMTUCandidate(previous, privateDir, key, method, currentAetherTLS().SNI)
-		profiles = includePreviousComparisonWinner(profiles, previous, saved.ID, scanLimit)
-	}
+		if saved, ok := freshNativeHint(privateDir, nativeMeasuredKey(key, method)); ok {
+			previous := restoreMeasuredAxisCandidate(ready, privateDir, key, method, currentAetherTLS())
+			previous = restoreMeasuredSNICandidate(previous, privateDir, key, currentAetherTLS().SNI)
+			previous = restoreMeasuredMTUCandidate(previous, privateDir, key, method, currentAetherTLS().SNI)
+			profiles = includePreviousComparisonWinner(profiles, previous, saved.ID, scanLimit)
+		}
 	}
 	lines := []string{"Real tunnel comparison · " + method + " (only existing identities; HTTPS verification required)."}
 	if len(untested) > 0 {

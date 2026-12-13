@@ -972,31 +972,10 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
             val prefs = androidx.compose.ui.platform.LocalContext.current
                 .getSharedPreferences("ktest_android", android.content.Context.MODE_PRIVATE)
             var region by remember { mutableStateOf(prefs.getString("psiphon_region", "").orEmpty()) }
-            var open by remember { mutableStateOf(false) }
-            val countries = listOf("" to "Automatic", "US" to "United States", "DE" to "Germany", "NL" to "Netherlands",
-                "GB" to "United Kingdom", "FR" to "France", "CA" to "Canada", "SE" to "Sweden", "CH" to "Switzerland",
-                "AT" to "Austria", "BE" to "Belgium", "DK" to "Denmark", "ES" to "Spain", "IT" to "Italy", "NO" to "Norway",
-                "FI" to "Finland", "PL" to "Poland", "JP" to "Japan", "SG" to "Singapore", "IN" to "India", "BR" to "Brazil",
-                "AU" to "Australia", "HK" to "Hong Kong", "CZ" to "Czechia", "RO" to "Romania", "BG" to "Bulgaria")
-            Box {
-                Column(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(8.dp)).clickable(enabled = enabled, role = Role.Button) { open = true }) {
-                    Text("Psiphon exit country", color = K.muted, fontSize = 12.sp)
-                    Text(countries.firstOrNull { it.first == region }?.let { if (it.first.isEmpty()) it.second else "${it.second} (${it.first})" }
-                        ?: region, color = K.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                }
-                DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = K.surfaceHigh) {
-                    countries.forEach { (code, name) ->
-                        DropdownMenuItem(
-                            text = { Text(if (code.isEmpty()) name else "$name ($code)", color = if (code == region) K.mint else K.text) },
-                            trailingIcon = { if (code == region) Icon(KIcons.Check, null, tint = K.mint) },
-                            enabled = enabled, onClick = {
-                                if (enabled) { region = code; prefs.edit().putString("psiphon_region", code).apply() }
-                                open = false
-                            })
-                    }
-                }
-            }
+            CountryPicker(region, { code ->
+                region = code
+                prefs.edit().putString("psiphon_region", code).apply()
+            }, "Psiphon exit country", enabled = enabled, defaultValue = "")
             Text("Psiphon is asked to leave from this country. If it has no server there, the connection fails instead of using another country.",
                 color = K.muted, fontSize = 12.sp, lineHeight = 16.sp)
         }

@@ -67,7 +67,11 @@ func PublicIPForFamily(viaConnection bool, family string) (string, error) {
 			return "", errors.New("not connected")
 		}
 	}
-	ctx, cancel := context.WithTimeout(parent, 12*time.Second)
+	budget := 12 * time.Second
+	if requestedCountry != "" {
+		budget = 24 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(parent, budget)
 	defer cancel()
 	via := "direct"
 	if viaConnection {
