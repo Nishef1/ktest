@@ -87,7 +87,7 @@ func Save(path, network string, r Result) error {
 }
 
 func readCache(path string) cacheFile {
-	c := cacheFile{Version: 1, Networks: map[string]Result{}}
+	c := cacheFile{Version: 2, Networks: map[string]Result{}}
 	f, err := os.Open(path)
 	if err != nil {
 		return c
@@ -98,7 +98,7 @@ func readCache(path string) cacheFile {
 		return c
 	}
 	var read cacheFile
-	if json.Unmarshal(data, &read) == nil && read.Version == 1 && read.Networks != nil {
+	if json.Unmarshal(data, &read) == nil && read.Version == 2 && read.Networks != nil {
 		return read
 	}
 	return c

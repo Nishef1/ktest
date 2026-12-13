@@ -145,7 +145,7 @@ func TestApplyAndOrder(t *testing.T) {
 	}
 	auto, _ := ParseOptions("", "", "")
 	r := &Result{SNI: "speed.cloudflare.com", Fingerprint: Chrome, AltFingerprint: Go, Fragment: "100-200/0-5", Gateways: []string{"g"}}
-	shaped := Apply(profiles, auto, r)
+	shaped := applyProfiles(profiles, auto, r, false)
 	var twin, fragmented *aether.Profile
 	for i, p := range shaped {
 		if p.Label == "WARP, MASQUE over HTTP/2, F&F go" {
@@ -179,7 +179,7 @@ func TestApplyAndOrder(t *testing.T) {
 		{Shape: Shape{"speed.cloudflare.com", Chrome, NoFragment}, Attempts: 2},
 		{Shape: Shape{"speed.cloudflare.com", Go, NoFragment}, Attempts: 2, OK: 2, MS: 90},
 	}
-	ordered := Order(aether.WithExitNodes(Apply(profiles, auto, r)), r)
+	ordered := Order(aether.WithExitNodes(applyProfiles(profiles, auto, r, false)), r)
 	if ordered[0].Label != "WARP, MASQUE over HTTP/2, F&F go" {
 		t.Fatalf("passing twin not first: %s", ordered[0].Label)
 	}
@@ -320,7 +320,7 @@ func TestManualTLSOverridesExistingFlagsAndKeepsProtocolScope(t *testing.T) {
 		{Label: "ech", Args: []string{"--masque", "--h2", "--ech", "auto"}},
 		{Label: "wg", Args: []string{"--wg"}},
 	}
-	got := Apply(profiles, o, &Result{SNI: "outside.example.com"})
+	got := applyProfiles(profiles, o, &Result{SNI: "outside.example.com"}, true)
 	seen := map[string]bool{}
 	for _, p := range got {
 		seen[p.Label] = true
@@ -330,7 +330,7 @@ func TestManualTLSOverridesExistingFlagsAndKeepsProtocolScope(t *testing.T) {
 			}
 			continue
 		}
-		if p.Value("--masque-sni") != "a.example.com" || p.Has("--no-fragment") {
+		if p.Value("--masque-sni") != "a.example.com,b.example.com" || p.Has("--no-fragment") {
 			t.Fatalf("manual SNI not preserved: %+v", p)
 		}
 		if p.Label == "h3" {
@@ -362,5 +362,44 @@ func TestCanonicalManualFragmentAndFingerprint(t *testing.T) {
 	if len(got) != 1 || got[0].Has("--tls-ciphers") || got[0].Has("--disable-grease") ||
 		got[0].Value("--fragment-size") != "16-32" {
 		t.Fatalf("manual settings lost to profile flags: %+v", got)
+	}
+}
+
+func TestNativeMultiSNIPreservesManualFallbacks(t *testing.T) {
+	o, err := ParseOptions("chrome", "first.example.com,second.example.com,third.example.com", "off")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := aether.Profile{Label: "H2", Args: []string{"--masque", "--h2"}}
+	r := &Result{SNI: "second.example.com"}
+	got := applyProfiles([]aether.Profile{p}, o, r, true)
+	if len(got) != 1 || got[0].Value("--masque-sni") != "second.example.com,first.example.com,third.example.com" {
+		t.Fatalf("native fallback list not preserved: %+v", got)
+	}
+	if _, ok := shapeOf(got[0]); ok {
+		t.Fatal("multi-SNI list reported as a measured single handshake")
+	}
+	legacy := applyProfiles([]aether.Profile{p}, o, r, false)
+	if len(legacy) != 3 || legacy[0].Value("--masque-sni") != "second.example.com" {
+		t.Fatalf("legacy fallback list not preserved: %+v", legacy)
+	}
+	for _, version := range []string{"v2.5.0", "v2.5.1", "v3.0.0"} {
+		if !supportsMultiSNI(version) {
+			t.Fatal(version)
+		}
+	}
+	for _, version := range []string{"", "v2.4.0", "invalid"} {
+		if supportsMultiSNI(version) {
+			t.Fatal(version)
+		}
+	}
+}
+
+func TestNativeAutoSNIWithoutCalibration(t *testing.T) {
+	o, _ := ParseOptions("chrome", "auto", "off")
+	p := aether.Profile{Label: "H2", Args: []string{"--masque", "--h2"}}
+	got := applyProfiles([]aether.Profile{p}, o, nil, true)
+	if len(got) != 1 || got[0].Value("--masque-sni") != strings.Join(SNICandidates, ",") {
+		t.Fatalf("auto fallback inventory missing: %+v", got)
 	}
 }

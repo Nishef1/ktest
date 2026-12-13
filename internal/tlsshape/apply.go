@@ -2,6 +2,7 @@ package tlsshape
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/Nishef1/ktest/internal/aether"
@@ -49,6 +50,46 @@ func chosenSNI(o Options, r *Result) string {
 // is F&F exactly as Patterniha publishes it for MASQUE H2. ECH profiles keep
 // their name: with ECH the visible name is the ECH key's, not --masque-sni.
 func Apply(profiles []aether.Profile, o Options, r *Result) []aether.Profile {
+	return applyProfiles(profiles, o, r, supportsMultiSNI(aether.DesktopVersion()))
+}
+
+func supportsMultiSNI(version string) bool {
+	parts := strings.Split(strings.TrimPrefix(version, "v"), ".")
+	if len(parts) != 3 {
+		return false
+	}
+	major, errMajor := strconv.Atoi(parts[0])
+	minor, errMinor := strconv.Atoi(parts[1])
+	_, errPatch := strconv.Atoi(parts[2])
+	return errMajor == nil && errMinor == nil && errPatch == nil && (major > 2 || major == 2 && minor >= 5)
+}
+
+func orderedSNIs(o Options, r *Result) []string {
+	names := SNICandidates
+	if o.SNI != Auto {
+		var err error
+		names, err = ParseSNIs(o.SNI)
+		if err != nil {
+			return nil
+		}
+	}
+	first := chosenSNI(o, r)
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		if name == first {
+			out = append(out, name)
+			break
+		}
+	}
+	for _, name := range names {
+		if name != first || len(out) == 0 {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func applyProfiles(profiles []aether.Profile, o Options, r *Result, multiSNI bool) []aether.Profile {
 	fixed, _ := FingerprintByName(o.Fingerprint)
 	var out []aether.Profile
 	seen := map[string]bool{}
@@ -84,7 +125,13 @@ func Apply(profiles []aether.Profile, o Options, r *Result) []aether.Profile {
 		if q.Has("--ech") && o.SNI != Auto {
 			continue
 		}
-		if o.SNI != Auto && sni != "" {
+		if multiSNI && !q.Has("--ech") && (o.SNI != Auto || !q.Has("--masque-sni")) {
+			sni = strings.Join(orderedSNIs(o, measured), ",")
+			if sni != "" {
+				q.Args = removeTLSFlags(q.Args, false, "--masque-sni")
+				q.Args = append(q.Args, "--masque-sni", sni)
+			}
+		} else if o.SNI != Auto && sni != "" {
 			q.Args = removeTLSFlags(q.Args, false, "--masque-sni")
 			q.Args = append(q.Args, "--masque-sni", sni)
 		} else if sni != "" && sni != DefaultSNI && !q.Has("--ech") && !q.Has("--masque-sni") {
@@ -128,6 +175,31 @@ func Apply(profiles []aether.Profile, o Options, r *Result) []aether.Profile {
 		} else {
 			emit(q)
 			emit(twin)
+		}
+	}
+	if !multiSNI && o.SNI != Auto && strings.Contains(o.SNI, ",") {
+		primary := append([]aether.Profile(nil), out...)
+		families := map[string]bool{}
+		for _, p := range primary {
+			if !overMasque(p) || p.Has("--ech") {
+				continue
+			}
+			family := p.Transport() + "|" + p.Method()
+			if p.Has("-6") {
+				family += "|6"
+			}
+			if families[family] {
+				continue
+			}
+			families[family] = true
+			for _, name := range orderedSNIs(o, resultForProfile(r, p)) {
+				if name == p.Value("--masque-sni") {
+					continue
+				}
+				q := aether.Profile{Label: p.Label + ", SNI " + name, Args: removeTLSFlags(p.Args, false, "--masque-sni")}
+				q.Args = append(q.Args, "--masque-sni", name)
+				emit(q)
+			}
 		}
 	}
 	return out
@@ -186,6 +258,9 @@ func shapeOf(p aether.Profile) (Shape, bool) {
 	}
 	s := Shape{SNI: DefaultSNI, Fingerprint: fingerprintOfArgs(p.Value("--tls-ciphers")), Fragment: NoFragment}
 	if v := p.Value("--masque-sni"); v != "" {
+		if strings.Contains(v, ",") {
+			return Shape{}, false
+		}
 		s.SNI = v
 	}
 	switch {
