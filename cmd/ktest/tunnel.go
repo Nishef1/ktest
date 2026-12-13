@@ -51,7 +51,19 @@ func splitBypass(value string) []string {
 	return result
 }
 
-func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verbose bool, udp bool, t *term, destinationFamily, apps, domains, cidrs string, disableLAN, strictDNS, plainDNS bool) *tunnel {
+func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verbose bool, udp bool, t *term, destinationFamily, apps, domains, cidrs string, disableLAN, strictDNS, plainDNS bool, routingJSON ...string) *tunnel {
+	var routing systemtun.RoutingRules
+	if len(routingJSON) > 0 {
+		var err error
+		routing, err = systemtun.ParseRoutingRules(routingJSON[0])
+		if err == nil {
+			err = routing.Validate(splitBypass(apps), splitBypass(domains), splitBypass(cidrs))
+		}
+		if err != nil {
+			t.Line(toneWarn, "Invalid routing policy: %v", err)
+			return nil
+		}
+	}
 	if !systemtun.IsAdmin() {
 		t.Line(toneWarn, "The system-wide tunnel needs Administrator; it was not started.")
 		t.Note("Choose Whole PC coverage in menu 7, then a policy (1-4, 6), or run `ktest connect -mode <policy> -tun` as Administrator.")
@@ -100,7 +112,7 @@ func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verb
 	opts := systemtun.Options{
 		SocksPort: socksPort, PhysicalNIC: nic, DirectProcessPaths: direct, UDP: udp, DestinationFamily: destinationFamily,
 		BypassProcessPaths: splitBypass(apps), BypassDomains: splitBypass(domains), BypassCIDRs: splitBypass(cidrs),
-		DisableLANBypass: disableLAN, StrictDNS: strictDNS, PlainDNS: plainDNS,
+		DisableLANBypass: disableLAN, StrictDNS: strictDNS, PlainDNS: plainDNS, Routing: routing,
 	}
 	tn := &tunnel{cancel: cancel, done: make(chan struct{}), restore: restore, logs: logs, summary: tunnelSummary(opts)}
 	go func() {
@@ -131,6 +143,11 @@ func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verb
 		return nil
 	}
 	step.Set(2, "adapter up")
+	if routing.Default == "block" || routing.Default == "direct" {
+		step.Finish(toneWarn, "Adapter running with custom default route; tunnel reachability not verified")
+		t.Note("Default %s; rules apply only while the adapter runs.", routing.Default)
+		return tn
+	}
 	// ktest itself is exempt from the tunnel, so its own requests would test the
 	// plain network. A separate process (curl.exe, part of Windows) goes through
 	// the real system route: Windows DNS, the fake address, the adapter, the proxy.

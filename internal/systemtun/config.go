@@ -19,6 +19,7 @@ type Options struct {
 	BypassProcessPaths []string
 	BypassDomains      []string
 	BypassCIDRs        []string
+	Routing            RoutingRules
 	DisableLANBypass   bool
 	StrictDNS          bool
 	PlainDNS           bool // explicit -no-doh compatibility; never used by strict DNS
@@ -50,6 +51,9 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 	if err := ValidateBypass(o.BypassProcessPaths, o.BypassDomains, o.BypassCIDRs); err != nil {
 		return nil, err
 	}
+	if err := o.Routing.Validate(o.BypassProcessPaths, o.BypassDomains, o.BypassCIDRs); err != nil {
+		return nil, err
+	}
 	block := o.BlockPageCIDRs
 	if block == nil {
 		block = DefaultBlockPage
@@ -65,6 +69,7 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 		map[string]any{"ip_cidr": []string{"172.19.0.0/30", "fdfe:dcba:9876::/126"}, "action": "reject", "method": "drop"},
 		map[string]any{"port": 53, "action": "hijack-dns"},
 	)
+	rules = append(rules, routingRules(o.Routing.Block, "reject", "", true)...)
 	if len(block) > 0 {
 		rules = append(rules, map[string]any{"ip_cidr": block, "action": "route", "outbound": "ktest"})
 	}
@@ -79,6 +84,7 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 		resolveFake["strategy"] = "ipv6_only"
 	}
 	rules = append(rules, resolveFake)
+	rules = append(rules, routingRules(o.Routing.Block, "reject", "", true)...)
 	var exact, suffix []string
 	for _, domain := range o.BypassDomains {
 		if domain == splitpreset.Marker {
@@ -104,6 +110,7 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 	if len(o.BypassCIDRs) > 0 {
 		rules = append(rules, map[string]any{"ip_cidr": o.BypassCIDRs, "action": "route", "outbound": "physical"})
 	}
+	rules = append(rules, routingRules(o.Routing.Tunnel, "route", "ktest", o.UDP)...)
 	if !o.DisableLANBypass {
 		rules = append(rules, map[string]any{"ip_is_private": true, "action": "route", "outbound": "physical"})
 	}
@@ -114,10 +121,17 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 		}
 		rules = append(rules, map[string]any{"ip_version": blockedVersion, "action": "reject", "method": "default", "no_drop": true})
 	}
+	final := "ktest"
+	switch o.Routing.Default {
+	case "direct":
+		final = "physical"
+	case "block":
+		rules = append(rules, map[string]any{"action": "reject", "method": "drop"})
+	}
 	ktest := map[string]any{"type": "socks", "tag": "ktest", "server": "127.0.0.1", "server_port": o.SocksPort, "version": "5", "network": "tcp"}
 	if o.UDP {
 		delete(ktest, "network")
-	} else {
+	} else if final == "ktest" {
 		rules = append(rules, map[string]any{"network": "udp", "action": "reject", "method": "default", "no_drop": true})
 	}
 	dnsServers := []any{
@@ -137,6 +151,11 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 		}
 		dnsRules = append(dnsRules, map[string]any{"query_type": []string{blockedQuery}, "action": "predefined", "rcode": "NOERROR"})
 	}
+	for _, rule := range routingRules(RuleTargets{Domains: o.Routing.Block.Domains}, "reject", "", true) {
+		r := rule.(map[string]any)
+		delete(r, "method")
+		dnsRules = append(dnsRules, r)
+	}
 	dnsRules = append(dnsRules, map[string]any{"query_type": []string{"A", "AAAA"}, "action": "route", "server": "fake"})
 	root := map[string]any{
 		"log": map[string]any{"level": "warn"},
@@ -150,7 +169,7 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 			ktest,
 			map[string]any{"type": "direct", "tag": "physical", "bind_interface": o.PhysicalNIC},
 		},
-		"route": map[string]any{"rules": rules, "final": "ktest", "auto_detect_interface": true, "default_domain_resolver": dnsFinal},
+		"route": map[string]any{"rules": rules, "final": final, "auto_detect_interface": true, "default_domain_resolver": dnsFinal},
 	}
 	return json.MarshalIndent(root, "", "  ")
 }

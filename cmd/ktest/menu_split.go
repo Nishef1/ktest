@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os/exec"
 	"runtime"
 	"sort"
@@ -31,6 +32,7 @@ func (t *terminal) chooseSplitRouting(in *input) bool {
 		t.ui.menuOption("7", "Iran direct", strconv.FormatBool(t.options.iranDirect)+" · "+splitpreset.CheckSummary(t.options.base))
 		t.ui.menuOption("8", "Update Iran domains", "Auto daily while connected · check now")
 		t.ui.menuOption("9", "Routing profiles", strconv.Itoa(len(t.settings.SplitProfiles))+" saved")
+		t.ui.menuOption("10", "Tunnel / Block rules and default", "")
 		t.ui.menuOption("0", "Back", backHint)
 		t.ui.Note("Use exact names or *.example.org for descendants. Strict DNS may affect native bootstrap; no persistent kill switch.")
 		t.ui.Printf("\n  Select > ")
@@ -79,6 +81,11 @@ func (t *terminal) chooseSplitRouting(in *input) bool {
 			candidate.strictDNS = !candidate.strictDNS
 		case "7":
 			candidate.iranDirect = !candidate.iranDirect
+		case "10":
+			if !t.splitRulesMenu(in) {
+				return false
+			}
+			continue
 		case "9":
 			if !t.splitProfilesMenu(in) {
 				return false
@@ -96,6 +103,14 @@ func (t *terminal) chooseSplitRouting(in *input) bool {
 			continue
 		}
 		if err := systemtun.ValidateBypass(splitBypass(candidate.bypassApps), splitBypass(candidate.bypassDomains), splitBypass(candidate.bypassCIDRs)); err != nil {
+			t.notice, t.noticeTone = err.Error(), toneWarn
+			return true
+		}
+		routing, err := systemtun.ParseRoutingRules(candidate.splitRouting)
+		if err == nil {
+			err = routing.Validate(splitBypass(candidate.bypassApps), splitBypass(candidate.bypassDomains), splitBypass(candidate.bypassCIDRs))
+		}
+		if err != nil {
 			t.notice, t.noticeTone = err.Error(), toneWarn
 			return true
 		}
@@ -143,6 +158,7 @@ func (t *terminal) saveSplitOptions(candidate connectOptions) {
 		"bypass-apps": candidate.bypassApps, "bypass-domains": candidate.bypassDomains,
 		"bypass-cidrs": candidate.bypassCIDRs, "no-bypass-lan": strconv.FormatBool(candidate.disableLANBypass),
 		"strict-dns": strconv.FormatBool(candidate.strictDNS), "iran-direct": strconv.FormatBool(candidate.iranDirect),
+		"split-routing": candidate.splitRouting,
 	} {
 		t.settings.Connect[k] = v
 	}
@@ -158,16 +174,25 @@ type splitProfile struct {
 	DisableLAN bool   `json:"disable_lan"`
 	StrictDNS  bool   `json:"strict_dns"`
 	IranDirect bool   `json:"iran_direct"`
+	Routing    string `json:"routing,omitempty"`
 }
 
 func snapshotSplit(o connectOptions) splitProfile {
-	return splitProfile{o.bypassApps, o.bypassDomains, o.bypassCIDRs, o.disableLANBypass, o.strictDNS, o.iranDirect}
+	return splitProfile{o.bypassApps, o.bypassDomains, o.bypassCIDRs, o.disableLANBypass, o.strictDNS, o.iranDirect, o.splitRouting}
 }
 
 func (p splitProfile) apply(o connectOptions) (connectOptions, error) {
 	if err := systemtun.ValidateBypass(splitBypass(p.Apps), splitBypass(p.Domains), splitBypass(p.CIDRs)); err != nil {
 		return o, err
 	}
+	rules, err := systemtun.ParseRoutingRules(p.Routing)
+	if err != nil {
+		return o, err
+	}
+	if err := rules.Validate(splitBypass(p.Apps), splitBypass(p.Domains), splitBypass(p.CIDRs)); err != nil {
+		return o, err
+	}
+	o.splitRouting = p.Routing
 	o.bypassApps, o.bypassDomains, o.bypassCIDRs = p.Apps, p.Domains, p.CIDRs
 	o.disableLANBypass, o.strictDNS, o.iranDirect = p.DisableLAN, p.StrictDNS, p.IranDirect
 	return o, nil
@@ -249,5 +274,60 @@ func (t *terminal) splitProfilesMenu(in *input) bool {
 				t.settings.SplitProfiles[existing] = p
 			}
 		}
+	}
+}
+
+func (t *terminal) splitRulesMenu(in *input) bool {
+	for {
+		r, err := systemtun.ParseRoutingRules(t.options.splitRouting)
+		if err != nil {
+			t.notice, t.noticeTone = err.Error(), toneWarn
+			return true
+		}
+		t.ui.menuView()
+		t.ui.Heading("Routing policy", "Block takes precedence; Tunnel uses the selected KTest connection policy.")
+		fields := []*[]string{&r.Tunnel.Apps, &r.Tunnel.Domains, &r.Tunnel.CIDRs, &r.Block.Apps, &r.Block.Domains, &r.Block.CIDRs}
+		titles := []string{"Tunnel apps", "Tunnel domains", "Tunnel CIDRs", "Block apps", "Block domains", "Block CIDRs"}
+		for i, field := range fields {
+			t.ui.menuOption(strconv.Itoa(i+1), titles[i], strings.Join(*field, ","))
+		}
+		t.ui.menuOption("7", "Default outbound", r.Default)
+		t.ui.menuOption("0", "Back", backHint)
+		t.ui.Printf("  Select > ")
+		answer, ok := in.read()
+		if !ok {
+			return false
+		}
+		if answer == "" || isBackChoice(answer) {
+			return true
+		}
+		n, err := strconv.Atoi(answer)
+		if err != nil || n < 1 || n > 7 {
+			continue
+		}
+		t.ui.Printf("  Comma-separated targets, or tunnel/direct/block for default; '-' clears > ")
+		value, ok := in.read()
+		if !ok {
+			return false
+		}
+		if value == "" {
+			continue
+		}
+		if value == "-" {
+			value = ""
+		}
+		if n == 7 {
+			r.Default = strings.ToLower(value)
+		} else {
+			*fields[n-1] = splitBypass(value)
+		}
+		if err := r.Validate(splitBypass(t.options.bypassApps), splitBypass(t.options.bypassDomains), splitBypass(t.options.bypassCIDRs)); err != nil {
+			t.notice, t.noticeTone = err.Error(), toneWarn
+			return true
+		}
+		raw, _ := json.Marshal(r)
+		next := t.options
+		next.splitRouting = string(raw)
+		t.saveSplitOptions(next)
 	}
 }

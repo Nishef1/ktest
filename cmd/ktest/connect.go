@@ -94,6 +94,7 @@ type connectOptions struct {
 	bypassDomains       string
 	iranDirect          bool
 	bypassCIDRs         string
+	splitRouting        string
 	disableLANBypass    bool
 	strictDNS           bool
 	base                string
@@ -194,6 +195,7 @@ func connectFlagSet(o *connectOptions) *flag.FlagSet {
 	fs.StringVar(&o.bypassDomains, "bypass-domains", o.bypassDomains, "Windows TUN: comma-separated lowercase domains; *.example.org for subdomains")
 	fs.BoolVar(&o.iranDirect, "iran-direct", o.iranDirect, "Windows TUN: Iran Hosted Domains and .ir (default on)")
 	fs.StringVar(&o.bypassCIDRs, "bypass-cidrs", o.bypassCIDRs, "Windows TUN: comma-separated canonical CIDRs")
+	fs.StringVar(&o.splitRouting, "split-routing", o.splitRouting, "Windows TUN tunnel/block targets and default outbound JSON")
 	fs.BoolVar(&o.disableLANBypass, "no-bypass-lan", o.disableLANBypass, "disable the existing direct LAN exemption in Windows TUN")
 	fs.BoolVar(&o.strictDNS, "strict-dns", o.strictDNS, "session-only Windows DNS leak protection (may affect core bootstrap)")
 	fs.BoolVar(&o.cert, "cert", o.cert, "set up or renew the local certificate for domain fronting first (Windows asks you to confirm)")
@@ -209,7 +211,7 @@ func validateConnectOptions(o connectOptions) error {
 	if err := systemtun.ValidateBypass(splitBypass(o.bypassApps), splitBypass(o.bypassDomains), splitBypass(o.bypassCIDRs)); err != nil {
 		return err
 	}
-	if (o.bypassApps != "" || o.bypassDomains != "" || o.bypassCIDRs != "" || o.disableLANBypass || o.strictDNS) && (!o.tun || o.mode.isWindscribe() || runtime.GOOS != "windows") {
+	if (o.bypassApps != "" || o.bypassDomains != "" || o.bypassCIDRs != "" || o.splitRouting != "" || o.disableLANBypass || o.strictDNS) && (!o.tun || o.mode.isWindscribe() || runtime.GOOS != "windows") {
 		return errors.New("split bypass requires KTest Windows TUN coverage")
 	}
 	if o.strictDNS && o.noDoH {
@@ -1258,7 +1260,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		coverage = "TUN inactive · local proxy listener only"
 		if verdict != toneFail {
 			tunAttempts++
-			tn = startTunnelWithBypass(ctx, o.base, lport, o.verbose, o.mode.tunUDP(), t, o.destinationFamily, o.bypassApps, splitpreset.IranDomains(o.bypassDomains, o.iranDirect), o.bypassCIDRs, o.disableLANBypass, o.strictDNS, o.noDoH)
+			tn = startTunnelWithBypass(ctx, o.base, lport, o.verbose, o.mode.tunUDP(), t, o.destinationFamily, o.bypassApps, splitpreset.IranDomains(o.bypassDomains, o.iranDirect), o.bypassCIDRs, o.disableLANBypass, o.strictDNS, o.noDoH, o.splitRouting)
 			defer tn.stop(t)
 			if ctx.Err() != nil {
 				return 0
@@ -1448,7 +1450,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 				!time.Now().Before(tunRetryAt) && tunAttempts < 3 {
 				tunAttempts++
 				t.ClearPinnedBox()
-				candidate := startTunnelWithBypass(ctx, o.base, lport, o.verbose, o.mode.tunUDP(), t, o.destinationFamily, o.bypassApps, splitpreset.IranDomains(o.bypassDomains, o.iranDirect), o.bypassCIDRs, o.disableLANBypass, o.strictDNS, o.noDoH)
+				candidate := startTunnelWithBypass(ctx, o.base, lport, o.verbose, o.mode.tunUDP(), t, o.destinationFamily, o.bypassApps, splitpreset.IranDomains(o.bypassDomains, o.iranDirect), o.bypassCIDRs, o.disableLANBypass, o.strictDNS, o.noDoH, o.splitRouting)
 				if candidate != nil {
 					tn = candidate
 					startIranRefresh()

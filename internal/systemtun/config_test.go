@@ -368,3 +368,41 @@ func TestFullIranPresetReachesWindowsRouting(t *testing.T) {
 		}
 	}
 }
+
+func TestThreeWayRoutingRules(t *testing.T) {
+	r := RoutingRules{
+		Block:   RuleTargets{Domains: []string{"blocked.example"}, CIDRs: []string{"192.0.2.0/24"}},
+		Tunnel:  RuleTargets{Domains: []string{"tunnel.example"}},
+		Default: "direct",
+	}
+	buf, err := BuildSystemConfig(Options{SocksPort: 10800, PhysicalNIC: "Ethernet", DirectProcesses: []string{"ktest.exe"}, Routing: r})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root struct {
+		Route struct {
+			Rules []map[string]any `json:"rules"`
+			Final string           `json:"final"`
+		} `json:"route"`
+	}
+	if err := json.Unmarshal(buf, &root); err != nil {
+		t.Fatal(err)
+	}
+	block, tunnel := -1, -1
+	for i, rule := range root.Route.Rules {
+		if names, ok := rule["domain"].([]any); ok && len(names) == 1 {
+			if names[0] == "blocked.example" && rule["action"] == "reject" {
+				block = i
+			}
+			if names[0] == "tunnel.example" && rule["outbound"] == "ktest" {
+				tunnel = i
+			}
+		}
+	}
+	if block < 0 || tunnel <= block || root.Route.Final != "physical" {
+		t.Fatalf("invalid rule order or default: %s", buf)
+	}
+	if err := r.Validate(nil, []string{"blocked.example"}, nil); err == nil {
+		t.Fatal("duplicate cross-mode target accepted")
+	}
+}
