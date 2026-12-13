@@ -115,17 +115,8 @@ func (t *terminal) aetherMenu(base string, in *input) bool {
 			if !t.aetherTLSMenu(in) {
 				return false
 			}
-		case "6":
-			flagName, current = "aether-handshake-via", t.options.aetherHandshakeVia
-			prompt = "off / country code (H3 IPv4 only)"
-		case "7":
-			flagName, current = "aether-nat64", t.options.aetherNAT64
-			prompt = "auto / off / NL / GB / FI / US"
-		case "8":
-			flagName, current = "aether-opener", t.options.aetherOpener
-			prompt = "auto / stun / quic-v2 / off"
 		default:
-			message = "Select 1-8, or 0"
+			message = "Select 1-5, or 0"
 		}
 	}
 }
@@ -206,8 +197,17 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 				t.rememberConnect(name, "auto")
 			}
 			continue
+		case "6":
+			flagName, current = "aether-handshake-via", t.options.aetherHandshakeVia
+			prompt = "off / country code (H3 IPv4 only)"
+		case "7":
+			flagName, current = "aether-nat64", t.options.aetherNAT64
+			prompt = "auto / off / NL / GB / FI / US"
+		case "8":
+			flagName, current = "aether-opener", t.options.aetherOpener
+			prompt = "auto / stun / quic-v2 / off"
 		default:
-			message = "Select 1-5, or 0"
+			message = "Select 1-8, or 0"
 			continue
 		}
 		t.ui.Printf("  %s (Enter = %s; 0 = back) > ", prompt, autoIfEmpty(current))
