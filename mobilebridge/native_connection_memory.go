@@ -94,6 +94,26 @@ func measuredNativeProfile(p aether.Profile) aether.Profile {
 
 // A comparison measures an actual profile, not its scan duration. Match the
 // same canonical profile across quick/full variants without bypassing selection.
+func restoreMeasuredSNICandidate(profiles []aether.Profile, dir, key, sni string) []aether.Profile {
+	if !strings.Contains(sni, ",") || key == "" {
+		return profiles
+	}
+	hint, ok := freshNativeHint(dir, key+"|measured-v1")
+	if !ok {
+		return profiles
+	}
+	if live, ok := freshNativeHint(dir, key); ok && live.Checked.After(hint.Checked) {
+		return profiles
+	}
+	candidates, _ := comparisonSNICandidatesLimit(profiles, sni, 8)
+	for _, p := range candidates {
+		if tlsshape.HistoryKey(measuredNativeProfile(p)) == hint.ID {
+			return append([]aether.Profile{p}, profiles...)
+		}
+	}
+	return profiles
+}
+
 func preferMeasuredNative(profiles []aether.Profile, dir, key string) []aether.Profile {
 	if key == "" {
 		return profiles

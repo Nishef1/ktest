@@ -100,10 +100,10 @@ func (t *terminal) diagnoseMenu(base string, in *input) bool {
 			message = ""
 		}
 		previous := t.settings.Tools.DiagnosisMode
-		if previous != "2" && previous != "3" && previous != "4" && previous != "5" {
+		if previous != "2" && previous != "3" && previous != "4" && previous != "5" && previous != "6" {
 			previous = "1"
 		}
-		t.ui.Printf("   1  General network\n   2  Windscribe prerequisites\n   3  Aether comparison (3 min; low data)\n   4  Aether comparison + small transfer samples\n   5  Saved recommendations for this network\n   0  Back\n\n  Diagnose (Enter = %s) > ", previous)
+		t.ui.Printf("   1  General network\n   2  Windscribe prerequisites\n   3  Aether comparison (3 min; low data)\n   4  Aether comparison + small transfer samples\n   5  Saved recommendations for this network\n   6  Deep Aether comparison (8 min; auto-save)\n   0  Back\n\n  Diagnose (Enter = %s) > ", previous)
 		choice, ok := in.read()
 		if !ok {
 			return false
@@ -119,9 +119,9 @@ func (t *terminal) diagnoseMenu(base string, in *input) bool {
 		case "1":
 		case "2":
 			mode = ModeWindscribe
-		case "3", "4", "5":
+		case "3", "4", "5", "6":
 		default:
-			message = "Select 1-5, or 0"
+			message = "Select 1-6, or 0"
 			continue
 		}
 		t.settings.Tools.DiagnosisMode = choice
@@ -132,6 +132,8 @@ func (t *terminal) diagnoseMenu(base string, in *input) bool {
 			switch choice {
 			case "3", "4":
 				runAetherDiagnosis(ctx, t.ui, base, choice == "4", 3*time.Minute)
+			case "6":
+				runAetherDiagnosis(ctx, t.ui, base, true, 8*time.Minute)
 			case "5":
 				printSavedAether(ctx, t.ui, base)
 			default:

@@ -49,3 +49,25 @@ func TestManualSNIsAreComparedIndependently(t *testing.T) {
 		t.Fatal("comparison mutated original profile")
 	}
 }
+
+func TestDeepSNIComparisonRestoresOnlyCompatibleWinner(t *testing.T) {
+	p := aether.Profile{Label: "H2", Args: []string{"--masque", "--h2", "--masque-sni", "a.example,b.example,c.example,d.example"}}
+	names := p.Value("--masque-sni")
+	candidates, untested := comparisonSNICandidatesLimit([]aether.Profile{p}, names, 8)
+	if len(candidates) != 4 || len(untested) != 0 {
+		t.Fatalf("deep comparison: %v, %v", candidates, untested)
+	}
+	dir := t.TempDir()
+	key := "network"
+	if err := saveNativeTLSHistory(dir, key+"|measured-v1", measuredNativeProfile(candidates[3])); err != nil {
+		t.Fatal(err)
+	}
+	got := restoreMeasuredSNICandidate([]aether.Profile{p}, dir, key, names)
+	if len(got) != 2 || got[0].Value("--masque-sni") != "d.example" {
+		t.Fatalf("winner not restored: %v", got)
+	}
+	got = restoreMeasuredSNICandidate([]aether.Profile{p}, dir, key, "a.example,b.example")
+	if len(got) != 1 {
+		t.Fatal("winner outside allowed SNI pool was restored")
+	}
+}

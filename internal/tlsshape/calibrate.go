@@ -159,6 +159,7 @@ type Config struct {
 	Candidates []string
 	Probe      ProbeFunc
 	SkipIPv6   bool // local carrier has no IPv6 default route
+	GatewayLimit int
 	// Progress, when set, is told each finished trial.
 	Progress func(Trial)
 }
@@ -224,7 +225,11 @@ func calibrateFamily(ctx context.Context, o Options, c Config) Result {
 		if len(candidates) == 0 {
 			candidates = Gateways
 		}
-		c.Gateways = ReachableGateways(ctx, candidates, 2)
+		limit := c.GatewayLimit
+		if limit <= 0 {
+			limit = 2
+		}
+		c.Gateways = ReachableGateways(ctx, candidates, min(limit, 4))
 	}
 	r.Gateways = c.Gateways
 	if len(c.Gateways) == 0 {

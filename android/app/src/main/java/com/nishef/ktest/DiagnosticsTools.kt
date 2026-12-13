@@ -130,7 +130,7 @@ internal fun ToolsScreen(s: ToolsState, scope: CoroutineScope, onCopy: (String) 
             DNSResolverTool(s, scope, offlineAllowed, canStart)
         }
         SectionLabel("Route discovery")
-        ToolCard(s, "cdn", KIcons.Search, "CDN scan", "Find responsive provider edges",
+        ToolCard(s, "cdn", KIcons.Search, "CDN discovery", "Deep or continuous scan · auto-save verified edges",
             busy = s.cdnMonitoring || s.cdnStarting || s.rangesBusy || s.cdnStatus.optBoolean("running"),
             hasResult = s.cdnStatus.optBoolean("cache_saved") || s.cdnStatus.optLong("attempted") > 0,
             failed = s.cdnError != null || s.cdnStatusError != null || s.cdnStatus.optString("error").isNotBlank()) {
@@ -464,6 +464,11 @@ private fun CDNScanTool(s: ToolsState, scope: CoroutineScope, onCopy: (String) -
             rangesBusy = false
         }
     }, enabled = !rangesBusy && !controlsBusy, busy = rangesBusy)
+    Segmented(listOf("quick" to "Quick", "deep" to "Deep", "continuous" to "Continuous"),
+        when { budget == 0L -> "continuous"; budget >= 200L -> "deep"; else -> "quick" },
+        { s.cdnBudget = when (it) { "continuous" -> 310f; "deep" -> 300f; else -> 30f } },
+        enabled = !controlsBusy)
+    Note("Verified edges are saved automatically and reused by compatible connections on this network.")
     Column {
         Row {
             Text("Candidate budget", color = K.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))

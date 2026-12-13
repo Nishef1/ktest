@@ -243,9 +243,14 @@ func CalibrateAetherTLS(privateDir string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	r := tlsshape.Calibrate(ctx, o, tlsCalibrationConfig(privateDir))
+	config := tlsCalibrationConfig(privateDir)
+	config.GatewayLimit = 4
+	r := tlsshape.Calibrate(ctx, o, config)
 	if tlsNetworkKey() != key || currentAetherTLS().Key() != o.Key() {
 		return "", errors.New("network or TLS settings changed during measurement; result not saved")
+	}
+	if !r.Reached() {
+		return summarizeCalibration(r) + "\nNo successful measurement; previous results kept.", nil
 	}
 	if err := tlsshape.Save(tlsCalibrationPath(privateDir), key, r); err != nil {
 		return "", fmt.Errorf("measurement completed but could not save: %w", err)

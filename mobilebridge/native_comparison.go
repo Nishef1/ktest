@@ -25,6 +25,19 @@ import (
 var nativeComparisonActive atomic.Bool
 var nativeCompareMu sync.Mutex
 var nativeCompareCancel context.CancelFunc
+var nativeCompareStatus string
+
+func AetherNativeComparisonStatus() string {
+	nativeCompareMu.Lock()
+	defer nativeCompareMu.Unlock()
+	return nativeCompareStatus
+}
+
+func setNativeCompareStatus(status string) {
+	nativeCompareMu.Lock()
+	nativeCompareStatus = status
+	nativeCompareMu.Unlock()
+}
 
 func CancelAetherNativeComparison() {
 	nativeCompareMu.Lock()
@@ -37,6 +50,10 @@ func CancelAetherNativeComparison() {
 // Select a bounded, diverse set of real H2 profiles. No ECH or other carrier
 // obscures the comparison of the directly measured TLS combinations.
 func nativeComparisonCandidates(profiles []aether.Profile) []aether.Profile {
+	return nativeComparisonCandidatesLimit(profiles, 3)
+}
+
+func nativeComparisonCandidatesLimit(profiles []aether.Profile, limit int) []aether.Profile {
 	var out, alternatives []aether.Profile
 	seen := map[string]bool{}
 	families := map[bool]bool{}
@@ -57,29 +74,33 @@ func nativeComparisonCandidates(profiles []aether.Profile) []aether.Profile {
 		}
 	}
 	out = append(out, alternatives...)
-	if len(out) > 3 {
-		out = out[:3]
+	if len(out) > limit {
+		out = out[:limit]
 	}
 	return out
 }
 
 func comparisonSNICandidates(profiles []aether.Profile, sni string) ([]aether.Profile, []string) {
+	return comparisonSNICandidatesLimit(profiles, sni, 3)
+}
+
+func comparisonSNICandidatesLimit(profiles []aether.Profile, sni string, limit int) ([]aether.Profile, []string) {
 	if sni == tlsshape.Auto || sni == "" {
-		return nativeComparisonCandidates(profiles), nil
+		return nativeComparisonCandidatesLimit(profiles, limit), nil
 	}
 	names, err := tlsshape.ParseSNIs(sni)
 	if err != nil {
 		return nil, nil
 	}
-	base := nativeComparisonCandidates(profiles)
+	base := nativeComparisonCandidatesLimit(profiles, limit)
 	if len(base) == 0 {
 		return nil, names
 	}
 	if len(names) == 1 {
 		return base, nil
 	}
-	out := make([]aether.Profile, 0, min(3, len(names)))
-	for _, name := range names[:min(3, len(names))] {
+	out := make([]aether.Profile, 0, min(limit, len(names)))
+	for _, name := range names[:min(limit, len(names))] {
 		p := base[0]
 		args := make([]string, 0, len(p.Args))
 		for i := 0; i < len(p.Args); i++ {
@@ -161,6 +182,10 @@ func nativeTransfer(ctx context.Context, socks string) float64 {
 // three temporary checksum-verified Aether processes, sequentially, and
 // never installs a TUN or creates identities just for the benchmark.
 func CompareAetherNative(nativeDir, privateDir string) (string, error) {
+	return CompareAetherNativeDepth(nativeDir, privateDir, false)
+}
+
+func CompareAetherNativeDepth(nativeDir, privateDir string, deep bool) (string, error) {
 	if currentAetherTLS().Transport.Routes.CustomTLS() {
 		return "", errors.New("standard comparison is incompatible with custom TLS or upstream settings")
 	}
@@ -179,8 +204,15 @@ func CompareAetherNative(nativeDir, privateDir string) (string, error) {
 		proxyStartMu.Unlock()
 		return "", errors.New("stop the CDN scan before comparing")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	budget, limit, attemptBudget := 2*time.Minute, 3, 35*time.Second
+	if deep {
+		budget, limit, attemptBudget = 8*time.Minute, 8, 50*time.Second
+	}
+	parent, cancel := context.WithCancel(context.Background())
+	ctx, stopBudget := context.WithTimeout(parent, budget)
+	defer stopBudget()
 	nativeCompareMu.Lock()
+	nativeCompareStatus = "Preparing verified candidates"
 	nativeCompareCancel = cancel
 	nativeComparisonActive.Store(true)
 	nativeCompareMu.Unlock()
@@ -189,6 +221,7 @@ func CompareAetherNative(nativeDir, privateDir string) (string, error) {
 		cancel()
 		nativeCompareMu.Lock()
 		nativeCompareCancel = nil
+		nativeCompareStatus = ""
 		nativeComparisonActive.Store(false)
 		nativeCompareMu.Unlock()
 	}()
@@ -202,7 +235,7 @@ func CompareAetherNative(nativeDir, privateDir string) (string, error) {
 		return "", err
 	}
 	profiles = eligibleOuterProfiles(profiles, currentOuterIPv6())
-	profiles, untested := comparisonSNICandidates(profiles, currentAetherTLS().SNI)
+	profiles, untested := comparisonSNICandidatesLimit(profiles, currentAetherTLS().SNI, limit)
 	if len(profiles) == 0 || !aether.ReadyIdentity(profiles[0], o.stateDir) {
 		return "", errors.New("a valid existing MASQUE identity is required; connect Aether once first")
 	}
@@ -221,10 +254,14 @@ func CompareAetherNative(nativeDir, privateDir string) (string, error) {
 		if nativeTLSHistoryKey(o) != key {
 			return "", errors.New("network or settings changed; comparison discarded")
 		}
-		attempt, stop := context.WithTimeout(ctx, 35*time.Second)
+		setNativeCompareStatus(fmt.Sprintf("Candidate %d/%d · %s", i+1, len(profiles), comparisonLabel(p)))
+		attempt, stop := context.WithTimeout(ctx, attemptBudget)
 		candidate := o
-		quick := aether.QuickScanProfile(p)
-		candidate.profile = &quick
+		launch := p
+		if !deep {
+			launch = aether.QuickScanProfile(p)
+		}
+		candidate.profile = &launch
 		core, err := launchNative(attempt, "aether", candidate)
 		if err != nil {
 			stop()
@@ -238,6 +275,7 @@ func CompareAetherNative(nativeDir, privateDir string) (string, error) {
 			lines = append(lines, "FAILED · "+comparisonLabel(p)+": HTTPS exit not verified: "+err.Error())
 			continue
 		}
+		setNativeCompareStatus(fmt.Sprintf("Candidate %d/%d · checking HTTPS and transfer", i+1, len(profiles)))
 		sample := nativeComparisonSample{profile: p}
 		_, portText, _ := net.SplitHostPort(core.address)
 		port, _ := strconv.Atoi(portText)
@@ -264,6 +302,10 @@ func CompareAetherNative(nativeDir, privateDir string) (string, error) {
 		default:
 		}
 		core.stop()
+		if ctx.Err() != nil {
+			lines = append(lines, "NOT TESTED · "+comparisonLabel(p)+" (sampling incomplete)")
+			continue
+		}
 		verdict := "LIMITED"
 		if sample.successes > 0 {
 			verdict = "VERIFIED"
@@ -273,19 +315,19 @@ func CompareAetherNative(nativeDir, privateDir string) (string, error) {
 			best = sample
 		}
 	}
-	if ctx.Err() != nil || nativeTLSHistoryKey(o) != key {
-		return strings.Join(lines, "\n") + "\nComparison incomplete; no winner saved.", nil
+	if parent.Err() != nil || nativeTLSHistoryKey(o) != key {
+		return strings.Join(lines, "\n") + "\nComparison cancelled or network changed; no winner saved.", nil
+	}
+	if ctx.Err() != nil {
+		lines = append(lines, "Time budget reached; only completed samples qualify.")
 	}
 	if best.successes == 0 {
 		return strings.Join(lines, "\n") + "\nNo usable native sample; no winner saved.", nil
 	}
-	if strings.Contains(currentAetherTLS().SNI, ",") {
-		return strings.Join(lines, "\n") + "\nVerified candidate: " + comparisonLabel(best.profile) + ". Select that single SNI to require it; no pool-wide winner saved.", nil
-	}
 	if err := saveNativeTLSHistory(privateDir, key+"|measured-v1", measuredNativeProfile(best.profile)); err != nil {
 		return "", fmt.Errorf("native comparison winner could not be saved: %w", err)
 	}
-	return strings.Join(lines, "\n") + "\nSaved winner for Auto / MASQUE H2: " + best.profile.Label + " · " + tlsshape.ActiveSummary(best.profile), nil
+	return strings.Join(lines, "\n") + "\nSaved winner for compatible Auto / MASQUE H2: " + comparisonLabel(best.profile) + ". Revalidated on next connection.", nil
 }
 
 // AetherTLSCapabilities reports the exact APK binary's advertised options.

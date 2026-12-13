@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mobilebridge.Mobilebridge
@@ -328,10 +329,20 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             }
         }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && state.dirty)
         if (section == 18) {
-        SectionLabel("Diagnostics")
+        SectionLabel("Connection optimization")
+        var depth by rememberSaveable { mutableStateOf("quick") }
+        var progress by remember { mutableStateOf("") }
+        var expandedResults by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(comparing) {
+            progress = ""
+            while (comparing) {
+                progress = withContext(Dispatchers.IO) { Mobilebridge.aetherNativeComparisonStatus() }
+                delay(500)
+            }
+        }
         if (customTLS) Note("Normal TLS diagnostics are unavailable with saved custom TLS or H2 upstream settings.", Tone.Warn)
         Note("TLS reachability is preliminary. Only a real MASQUE H2 tunnel with verified HTTPS can confirm a usable SNI.")
-        SecondaryButton("1 · Check TLS reachability", {
+        SecondaryButton("Measure TLS candidates", {
             if (canStart() && !busy && !state.dirty && !customTLS) {
                 busy = true
                 state.diagnosticMessage = true
@@ -354,11 +365,17 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 }
             }
         }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty && !customTLS, busy = busy && !comparing)
-        SecondaryButton("2 · Verify real H2 tunnels", {
+        Segmented(listOf("quick" to "Quick", "deep" to "Deep"), depth,
+            { depth = it }, enabled = !busy)
+        Note(if (depth == "deep") "Up to 8 candidates · 8 minutes · HTTPS and transfer verification"
+            else "Up to 3 candidates · 2 minutes · HTTPS and transfer verification")
+        PrimaryButton(if (comparing) "Comparing routes…" else "Find and save best H2 route", {
             if (canStart() && !busy && !state.dirty && !customTLS) {
                 busy = true
                 comparing = true
                 state.diagnosticMessage = true
+                expandedResults = false
+                error = ""
                 message = ""
                 scope.launch {
                     try {
@@ -366,7 +383,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                             Mobilebridge.setAetherTLSRouteOptions(state.savedFingerprint, state.savedSni, state.savedFragment,
                                 state.savedHandshakeVia, state.savedNat64, state.savedOpener, state.savedGoolExitLoc, state.savedRoutes)
                             ProxyService.prepareUnderlyingNetwork(context)
-                            Mobilebridge.compareAetherNative(context.applicationInfo.nativeLibraryDir, privateDir)
+                            Mobilebridge.compareAetherNativeDepth(context.applicationInfo.nativeLibraryDir, privateDir, depth == "deep")
                         }
                     } catch (e: CancellationException) {
                         Mobilebridge.cancelAetherNativeComparison()
@@ -380,10 +397,13 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 }
             }
         }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && !state.dirty && !customTLS, busy = comparing)
-        if (comparing) SecondaryButton("Cancel comparison", {
-            Mobilebridge.cancelAetherNativeComparison()
-        }, Modifier.fillMaxWidth())
-        Note("Compares up to three real H2 candidates offline with HTTPS and a small transfer. An existing MASQUE identity is required. The verified winner is reused in Auto or the H2 method when compatible.")
+        if (comparing) {
+            Note(progress.ifBlank { "Preparing candidates…" })
+            SecondaryButton("Cancel comparison", {
+                Mobilebridge.cancelAetherNativeComparison()
+            }, Modifier.fillMaxWidth())
+        }
+        Note("Requires an existing MASQUE identity. The verified winner is saved for this network and compatible settings, then tried automatically on Connect.")
         SecondaryButton("Check core TLS capabilities", {
             if (!busy) {
                 busy = true
@@ -402,7 +422,21 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         if (!canMeasure) Note("Disconnect to measure: it must see this network, not the tunnel.", Tone.Warn)
         if (message.isNotBlank()) {
             if (!state.diagnosticMessage) Note(message, Tone.Good)
-            else message.lineSequence().filter { it.isNotBlank() }.forEach { line ->
+            else {
+                val lines = message.lineSequence().filter { it.isNotBlank() }.toList()
+                val winner = lines.lastOrNull { it.startsWith("Saved winner") }
+                if (winner != null) {
+                    Tag("Saved · next connection", K.mint)
+                    Note(winner, Tone.Good)
+                } else {
+                    Note(lines.lastOrNull().orEmpty(), Tone.Warn)
+                }
+                val verified = lines.count { it.startsWith("VERIFIED ·") }
+                val failed = lines.count { it.startsWith("FAILED ·") }
+                if (verified + failed > 0) KeyValue("Verified / failed", "$verified / $failed")
+                SecondaryButton(if (expandedResults) "Hide scan results" else "Show scan results",
+                    { expandedResults = !expandedResults }, Modifier.fillMaxWidth())
+                if (expandedResults) lines.filter { it != winner }.forEach { line ->
                 Note(line, when {
                     line.startsWith("VERIFIED ·") -> Tone.Good
                     line.startsWith("FAILED ·") -> Tone.Danger
@@ -410,6 +444,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                         line.contains("gateway replies", ignoreCase = true) -> Tone.Warn
                     else -> Tone.Info
                 })
+                }
             }
         }
         SecondaryButton(if (showDetails) "Hide measurements" else "Show saved measurements", {

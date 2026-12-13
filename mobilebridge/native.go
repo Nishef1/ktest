@@ -290,6 +290,7 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		if err != nil {
 			return nil, err
 		}
+		profiles = restoreMeasuredSNICandidate(profiles, o.privateDir, hintKey, currentAetherTLS().SNI)
 		return nativeAutoAttemptProfiles(profiles), nil
 	}
 	attempts, err := build("", "")
@@ -297,6 +298,14 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		return nil, observedExit{}, err
 	}
 	warm := hasRememberedNativeRoute(attempts, outerHint, outerKnown, exactHint, exactKnown)
+	if measured, ok := freshNativeHint(o.privateDir, hintKey+"|measured-v1"); ok {
+		for _, p := range attempts {
+			if tlsshape.HistoryKey(measuredNativeProfile(p)) == measured.ID {
+				warm = true
+				break
+			}
+		}
+	}
 	recoverSNI := nativeSNIRecoveryEligible(o.method, currentAetherTLS())
 	if !warm && nativeTLSCalibrationEligible(o.method, currentAetherTLS()) && refreshMobileTLSShape(ctx, o.privateDir, false) {
 		if fresh, err := build("", ""); err == nil {
