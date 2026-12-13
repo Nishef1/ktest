@@ -128,10 +128,18 @@ def prepare(manifest, cache, destination, abis, verify_only):
         archive_name = abi["archive"]
         if Path(archive_name).name != archive_name:
             raise ValueError("native archive must be a single filename")
-        archive = cache / manifest["repository"].rsplit("/", 1)[-1] / manifest["version"] / archive_name
+        asset_repository = manifest.get("asset_repository", manifest["repository"])
+        asset_tag = manifest.get("asset_tag", manifest["version"])
+        if (asset_repository, asset_tag) != (manifest["repository"], manifest["version"]):
+            if (manifest["repository"] != "https://github.com/patterniha/Aether"
+                    or asset_repository != "https://github.com/Nishef1/ktest"
+                    or asset_tag != "aether-android-" + manifest["version"] + "-16k"
+                    or len(manifest.get("source_commit", "")) != 40):
+                raise ValueError("unexpected rebuilt native artifact source")
+        archive = cache / asset_repository.rsplit("/", 1)[-1] / asset_tag / archive_name
         archive.parent.mkdir(parents=True, exist_ok=True)
         if not archive.exists():
-            url = f'{manifest["repository"]}/releases/download/{manifest["version"]}/{archive_name}'
+            url = f"{asset_repository}/releases/download/{asset_tag}/{archive_name}"
             # A task-owned temporary file prevents interrupted downloads being adopted.
             with tempfile.TemporaryFile() as staged:
                 with urllib.request.urlopen(url, timeout=90) as response:

@@ -1,0 +1,156 @@
+name: Build 16K Aether Android component
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/aether-android-16k.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aether-android-v2.5.1-16k
+  cancel-in-progress: false
+
+env:
+  AETHER_VERSION: v2.5.1
+  AETHER_COMMIT: 8e95ace78b912605618f415367723e8ce71f9a99
+  NDK_VERSION: 28.2.13676358
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            target: aarch64-linux-android
+            goarch: arm64
+            goarm: ''
+            clang: aarch64-linux-android29-clang
+            archive: aether-android-arm64.tar.gz
+          - abi: armeabi-v7a
+            target: armv7-linux-androideabi
+            goarch: arm
+            goarm: '7'
+            clang: armv7a-linux-androideabi29-clang
+            archive: aether-android-armv7.tar.gz
+          - abi: x86_64
+            target: x86_64-linux-android
+            goarch: amd64
+            goarm: ''
+            clang: x86_64-linux-android29-clang
+            archive: aether-android-x86_64.tar.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: patterniha/Aether
+          ref: ${{ env.AETHER_COMMIT }}
+          path: upstream-aether
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: Prepare native toolchains
+        run: |
+          set -euo pipefail
+          sdkmanager --install "ndk;$NDK_VERSION"
+          rustup target add "${{ matrix.target }}"
+          cargo install cargo-ndk --locked
+          test "$(git -C upstream-aether rev-parse HEAD)" = "$AETHER_COMMIT"
+      - name: Build exact upstream source
+        working-directory: upstream-aether/aether
+        env:
+          CGO_LDFLAGS: '-Wl,-z,max-page-size=16384'
+          RUSTFLAGS: '-C link-arg=-Wl,-z,max-page-size=16384'
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          export CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${{ matrix.clang }}"
+          bash ../pt-build.sh android "${{ matrix.goarch }}" "$PWD/pt" "${{ matrix.goarm }}" "$PWD/LICENSES"
+          bash ../psiphon-build.sh android "${{ matrix.goarch }}" "$PWD/pt" "${{ matrix.goarm }}" "$PWD/LICENSES"
+          under=$(echo "${{ matrix.target }}" | tr '-' '_')
+          export "BORING_BSSL_RUST_CPPLIB_${under}=static:-bundle=c++"
+          cargo ndk -t "${{ matrix.abi }}" --platform 29 build --locked --release --features tor
+          bin="target/${{ matrix.target }}/release/aether"
+          if readelf -d "$bin" | grep -q 'libc++_shared.so'; then exit 1; fi
+          cp ../LICENSE LICENSES/aether-LICENSE.txt
+          python3 ../third-party-notices.py --target "${{ matrix.target }}" --features tor --output LICENSES/THIRD-PARTY-NOTICES.txt
+          mkdir -p "$GITHUB_WORKSPACE/aether-dist"
+          cp "$bin" aether
+          tar -czf "$GITHUB_WORKSPACE/aether-dist/${{ matrix.archive }}" aether pt LICENSES
+      - name: Verify Android ELF headers
+        env:
+          ABI: ${{ matrix.abi }}
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          python3 - <<'PY'
+          import importlib.util, json, os, pathlib, tarfile
+          spec = importlib.util.spec_from_file_location("prepare", "android/scripts/prepare-native-cores.py")
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          abi = json.loads(pathlib.Path("internal/aether/android-cores.json").read_text())["abis"][os.environ["ABI"]]
+          if abi["bits"] == 64:
+              abi["min_load_alignment"] = 16384
+          with tarfile.open("aether-dist/" + os.environ["ARCHIVE"], "r:gz") as archive:
+              for item in abi["files"]:
+                  member = archive.getmember(item["source"])
+                  if not member.isfile() or member.size > 100 << 20:
+                      raise ValueError(item["source"])
+                  mod.check_elf(archive.extractfile(member).read(), abi)
+                  print("Verified", item["source"])
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ matrix.archive }}
+          path: aether-dist/${{ matrix.archive }}
+          if-no-files-found: error
+
+  pin:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          path: aether-dist
+          merge-multiple: true
+      - name: Verify and pin rebuilt archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="aether-android-$AETHER_VERSION-16k"
+          python3 android/scripts/update-aether-release.py --version "$AETHER_VERSION" --android-only --local-archives aether-dist --source-commit "$AETHER_COMMIT" --write
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Component tag already exists; do not replace published binaries"
+            exit 1
+          fi
+          gh release create "$tag" aether-dist/*.tar.gz --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Aether Android $AETHER_VERSION (16 KB aligned component)" --notes "Rebuilt from patterniha/Aether commit $AETHER_COMMIT with NDK $NDK_VERSION. Component archives only; not a KTest app release. Corresponding source: https://github.com/patterniha/Aether/tree/$AETHER_COMMIT"
+          gh release view "$tag" --json assets > component-assets.json
+          python3 - <<'PY'
+          import json, pathlib, hashlib
+          manifest = json.loads(pathlib.Path("internal/aether/android-cores.json").read_text())
+          assets = {a["name"]: a for a in json.loads(pathlib.Path("component-assets.json").read_text())["assets"]}
+          for entry in manifest["abis"].values():
+              asset = assets[entry["archive"]]
+              if asset.get("size") != pathlib.Path("aether-dist", entry["archive"]).stat().st_size:
+                  raise ValueError("published size mismatch")
+          PY
+          git diff --check
+          git add internal/aether/android-cores.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Pin Android Aether $AETHER_VERSION rebuilt from exact Patterniha source"
+          git push origin HEAD:main

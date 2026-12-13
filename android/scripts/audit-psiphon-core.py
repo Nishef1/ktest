@@ -50,7 +50,9 @@ def audit_archive(work, archive_override):
         archive = archive_override.resolve()
     else:
         archive = work / "aether.tar.gz"
-        url = f"{manifest['repository']}/releases/download/{manifest['version']}/{abi['archive']}"
+        repository = manifest.get("asset_repository", manifest["repository"])
+        tag = manifest.get("asset_tag", manifest["version"])
+        url = f"{repository}/releases/download/{tag}/{abi['archive']}"
         with urllib.request.urlopen(url, timeout=90) as response, archive.open("wb") as output:
             shutil.copyfileobj(response, output)
     if sha256(archive) != abi["sha256"]:

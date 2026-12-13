@@ -85,20 +85,37 @@ def check_binary_headers(data, abi):
     module.check_elf(data, abi)
 
 
-def update_manifest(version):
+def update_manifest(version, local_archives=None, source_commit=None):
     current = json.loads(LOCK.read_text(encoding="utf-8"))
     if current.get("repository") != REPO:
         raise ValueError("unexpected existing native source")
-    assets = fetch_release(version)
+    assets = fetch_release(version) if local_archives is None else {}
     updated = json.loads(json.dumps(current))
     updated["version"] = version
+    for key in ("asset_repository", "asset_tag", "source_commit"):
+        updated.pop(key, None)
+    if local_archives is not None:
+        if not re.fullmatch(r"[0-9a-f]{40}", source_commit or ""):
+            raise ValueError("local archives require the exact upstream source commit")
+        updated["asset_repository"] = "https://github.com/Nishef1/ktest"
+        updated["asset_tag"] = "aether-android-" + version + "-16k"
+        updated["source_commit"] = source_commit
     for abi_name, asset_name in ASSET_TO_ABI.items():
-        if abi_name not in updated["abis"] or asset_name not in assets:
+        if abi_name not in updated["abis"] or (local_archives is None and asset_name not in assets):
             raise ValueError(f"missing stable ABI/asset: {abi_name} ({asset_name})")
         entry = updated["abis"][abi_name]
         if entry["archive"] != asset_name:
             raise ValueError(f"archive filename mismatch for {abi_name}")
-        payload, sha = get_archive(assets[asset_name])
+        if local_archives is None:
+            payload, sha = get_archive(assets[asset_name])
+        else:
+            path = local_archives / asset_name
+            if not path.is_file() or not 0 < path.stat().st_size <= MAX_ARCHIVE:
+                raise ValueError("missing or oversized rebuilt archive: " + asset_name)
+            payload = path.read_bytes()
+            sha = hashlib.sha256(payload).hexdigest()
+            if entry["bits"] == 64:
+                entry["min_load_alignment"] = 16384
         entry["sha256"] = sha
         expected = {item["source"]: item for item in entry["files"]}
         seen = set()
@@ -160,22 +177,28 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", required=True)
     parser.add_argument("--write", action="store_true", help="atomically publish the complete reviewed lock")
+    parser.add_argument("--local-archives", type=Path)
+    parser.add_argument("--source-commit")
+    parser.add_argument("--android-only", action="store_true")
     args = parser.parse_args()
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.version):
         raise ValueError("expected an explicit stable semver tag")
-    updated = update_manifest(args.version)
-    desktop = update_desktop_manifest(args.version)
+    if args.local_archives and not args.android_only:
+        raise ValueError("local rebuilds must be Android-only")
+    updated = update_manifest(args.version, args.local_archives, args.source_commit)
     result = json.dumps(updated, indent=2) + "\n"
-    desktop_text = json.dumps(desktop, indent=2) + "\n"
+    desktop_text = None if args.android_only else json.dumps(update_desktop_manifest(args.version), indent=2) + "\n"
     if not args.write:
         print(result)
-        print(desktop_text)
+        if desktop_text is not None:
+            print(desktop_text)
         print("Dry run: no files changed; pass --write only after reviewing provenance.")
         return
     # The version contract is enforced by Go tests. An interrupted update
     # produces a visible manifest diff but never replaces an installed core.
     atomic_write(LOCK, result)
-    atomic_write(DESKTOP_LOCK, desktop_text)
+    if desktop_text is not None:
+        atomic_write(DESKTOP_LOCK, desktop_text)
     print("Wrote reviewed native and desktop locks:", LOCK, DESKTOP_LOCK)
 
 
