@@ -9,6 +9,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import org.json.JSONObject
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,6 +124,7 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
         Text("Saved: ${saved.splitMode} · ${saved.splitPackages.size} apps", color = K.muted, fontSize = 12.sp)
         SecondaryButton(if (open) "Hide split routing" else "Configure apps, domains and IPs", { open = !open }, Modifier.fillMaxWidth())
         if (open) {
+            SplitRoutingProfiles(saved, editable, canStart, preferences, context.packageName)
             listError?.let { Note(it, Tone.Warn) }
             listOf("all" to "All apps", "exclude" to "Bypass selected apps", "include" to "Only selected apps use VPN").forEach { (id, title) ->
                 SecondaryButton(title, { mode = id }, Modifier.fillMaxWidth(), enabled = editable,
@@ -186,4 +190,82 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
             Note("VPN mode only. Changes apply on the next manual connection. Bypassed apps use your ordinary Internet and DNS; apps sharing an Android UID cannot be isolated from one another.")
         }
     }
+}
+
+@Composable
+private fun SplitRoutingProfiles(saved: ConnectionOptions, editable: Boolean, canStart: () -> Boolean,
+                                 preferences: SharedPreferences, self: String) {
+    val key = "split_profiles_v1"
+    var raw by remember(preferences) { mutableStateOf(preferences.getString(key, "{}") ?: "{}") }
+    var name by remember { mutableStateOf("") }
+    var chosen by remember { mutableStateOf("") }
+    var expanded by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val profiles = remember(raw) { runCatching { JSONObject(raw) }.getOrNull() }
+    val names = remember(raw) { profiles?.keys()?.asSequence()?.toList()?.sorted().orEmpty() }
+    fun write(value: JSONObject) {
+        require(value.length() <= 32) { "At most 32 profiles" }
+        val encoded = value.toString()
+        require(preferences.edit().putString(key, encoded).commit()) { "Could not save profiles" }
+        raw = encoded
+    }
+    SectionLabel("Routing profiles")
+    Note("Save a snapshot of the saved rules, then load it for the next VPN connection.")
+    KField(name, { name = it }, "New profile name", enabled = editable)
+    SecondaryButton("Save current rules as profile", {
+        if (canStart()) error = runCatching {
+            val label = name.trim()
+            require(label.isNotEmpty() && label.length <= 40 && !label.contains('\n')) { "Invalid name" }
+            require(names.none { it.equals(label, ignoreCase = true) }) { "Name already used" }
+            vpnAppPolicy(saved.splitMode, saved.splitPackages, self)
+            Mobilebridge.validateSplitRouting(saved.splitDomains, saved.splitCIDRs, saved.splitLAN)
+            val value = JSONObject(raw)
+            value.put(label, JSONObject().put("mode", saved.splitMode)
+                .put("packages", saved.splitPackages.sorted().joinToString("\n"))
+                .put("domains", saved.splitDomains).put("cidrs", saved.splitCIDRs)
+                .put("lan", saved.splitLAN).put("iran", saved.iranDirect))
+            write(value)
+            chosen = label
+            name = ""
+        }.exceptionOrNull()?.message
+    }, Modifier.fillMaxWidth(), enabled = editable && profiles != null && name.isNotBlank() && names.size < 32)
+    if (names.isNotEmpty()) {
+        Box {
+            SecondaryButton(chosen.ifEmpty { "Select saved profile" }, { expanded = true }, Modifier.fillMaxWidth())
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                names.forEach { entry ->
+                    DropdownMenuItem(text = { Text(entry) }, onClick = { chosen = entry; expanded = false })
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SecondaryButton("Load", {
+                if (canStart()) error = runCatching {
+                    val p = JSONObject(raw).getJSONObject(chosen)
+                    val mode = p.getString("mode")
+                    val packages = p.getString("packages")
+                    val domains = p.getString("domains")
+                    val cidrs = p.getString("cidrs")
+                    val lan = p.getBoolean("lan")
+                    vpnAppPolicy(mode, packages.lineSequence().filter { it.isNotBlank() }.toSet(), self)
+                    Mobilebridge.validateSplitRouting(domains, cidrs, lan)
+                    require(preferences.edit().putString("split_mode", mode).putString("split_packages", packages)
+                        .putString("split_domains", domains).putString("split_cidrs", cidrs)
+                        .putBoolean("split_lan", lan).putBoolean("iran_direct", p.getBoolean("iran")).commit()) {
+                        "Could not load profile"
+                    }
+                }.exceptionOrNull()?.message
+            }, Modifier.weight(1f), enabled = editable && chosen in names)
+            SecondaryButton("Delete", {
+                if (canStart()) error = runCatching {
+                    val value = JSONObject(raw)
+                    value.remove(chosen)
+                    write(value)
+                    chosen = ""
+                }.exceptionOrNull()?.message
+            }, Modifier.weight(1f), enabled = editable && chosen in names)
+        }
+    }
+    if (profiles == null) Note("Saved profiles are unreadable; retained without modification.", Tone.Warn)
+    error?.let { Note(it, Tone.Warn) }
 }

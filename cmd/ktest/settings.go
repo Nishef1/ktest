@@ -14,6 +14,7 @@ import (
 // Keep user choices, never connection state, certificates or credentials.
 // Connection values use the same parser as the CLI instead of a second schema.
 type userSettings struct {
+	SplitProfiles map[string]splitProfile `json:"split_profiles,omitempty"`
 	Connect              map[string]string `json:"connect,omitempty"`
 	LastConnection       string            `json:"last_connection,omitempty"` // "serverless" or empty
 	ServerlessVariant    string            `json:"serverless_variant,omitempty"`

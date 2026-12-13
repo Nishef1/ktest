@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sort"
 	"os/exec"
 	"runtime"
 	"strconv"
@@ -29,6 +30,7 @@ func (t *terminal) chooseSplitRouting(in *input) bool {
 		t.ui.menuOption("6", "Toggle strict DNS", strconv.FormatBool(t.options.strictDNS))
 		t.ui.menuOption("7", "Iran direct", strconv.FormatBool(t.options.iranDirect)+" · "+splitpreset.CheckSummary(t.options.base))
 		t.ui.menuOption("8", "Update Iran domains", "Auto daily while connected · check now")
+		t.ui.menuOption("9", "Routing profiles", strconv.Itoa(len(t.settings.SplitProfiles))+" saved")
 		t.ui.menuOption("0", "Back", backHint)
 		t.ui.Note("Use exact names or *.example.org for descendants. Strict DNS may affect native bootstrap; no persistent kill switch.")
 		t.ui.Printf("\n  Select > ")
@@ -77,6 +79,11 @@ func (t *terminal) chooseSplitRouting(in *input) bool {
 			candidate.strictDNS = !candidate.strictDNS
 		case "7":
 			candidate.iranDirect = !candidate.iranDirect
+		case "9":
+			if !t.splitProfilesMenu(in) {
+				return false
+			}
+			continue
 		case "8":
 			summary, err := splitpreset.RefreshIran(t.options.base)
 			if err != nil {
@@ -92,20 +99,7 @@ func (t *terminal) chooseSplitRouting(in *input) bool {
 			t.notice, t.noticeTone = err.Error(), toneWarn
 			return true
 		}
-		t.options = candidate
-		if t.settings.Connect == nil {
-			t.settings.Connect = map[string]string{}
-		}
-		for k, v := range map[string]string{
-			"bypass-apps": candidate.bypassApps, "bypass-domains": candidate.bypassDomains,
-			"bypass-cidrs": candidate.bypassCIDRs, "no-bypass-lan": strconv.FormatBool(candidate.disableLANBypass),
-			"strict-dns": strconv.FormatBool(candidate.strictDNS), "iran-direct": strconv.FormatBool(candidate.iranDirect),
-		} {
-			t.settings.Connect[k] = v
-		}
-		if t.savePreferences() {
-			t.notice, t.noticeTone = "Saved split routing for the next TUN connection", toneInfo
-		}
+		t.saveSplitOptions(candidate)
 	}
 }
 
@@ -139,3 +133,95 @@ func pickSplitExecutables() ([]string, error) {
 type splitPathError struct{}
 
 func (*splitPathError) Error() string { return "executable paths containing commas are not supported" }
+
+func (t *terminal) saveSplitOptions(candidate connectOptions) {
+	t.options = candidate
+	if t.settings.Connect == nil {
+		t.settings.Connect = map[string]string{}
+	}
+	for k, v := range map[string]string{
+		"bypass-apps": candidate.bypassApps, "bypass-domains": candidate.bypassDomains,
+		"bypass-cidrs": candidate.bypassCIDRs, "no-bypass-lan": strconv.FormatBool(candidate.disableLANBypass),
+		"strict-dns": strconv.FormatBool(candidate.strictDNS), "iran-direct": strconv.FormatBool(candidate.iranDirect),
+	} {
+		t.settings.Connect[k] = v
+	}
+	if t.savePreferences() {
+		t.notice, t.noticeTone = "Saved split routing for the next TUN connection", toneInfo
+	}
+}
+
+type splitProfile struct {
+	Apps string `json:"apps"`
+	Domains string `json:"domains"`
+	CIDRs string `json:"cidrs"`
+	DisableLAN bool `json:"disable_lan"`
+	StrictDNS bool `json:"strict_dns"`
+	IranDirect bool `json:"iran_direct"`
+}
+
+func snapshotSplit(o connectOptions) splitProfile {
+	return splitProfile{o.bypassApps, o.bypassDomains, o.bypassCIDRs, o.disableLANBypass, o.strictDNS, o.iranDirect}
+}
+
+func (p splitProfile) apply(o connectOptions) (connectOptions, error) {
+	if err := systemtun.ValidateBypass(splitBypass(p.Apps), splitBypass(p.Domains), splitBypass(p.CIDRs)); err != nil {
+		return o, err
+	}
+	o.bypassApps, o.bypassDomains, o.bypassCIDRs = p.Apps, p.Domains, p.CIDRs
+	o.disableLANBypass, o.strictDNS, o.iranDirect = p.DisableLAN, p.StrictDNS, p.IranDirect
+	return o, nil
+}
+
+func (t *terminal) splitProfilesMenu(in *input) bool {
+	for {
+		t.ui.menuView()
+		t.ui.Heading("Routing profiles", "Named snapshots of split rules. Load applies to the next connection.")
+		names := make([]string, 0, len(t.settings.SplitProfiles))
+		for name := range t.settings.SplitProfiles {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		t.ui.Note("Saved: "+strings.Join(names, ", "))
+		t.ui.menuOption("1", "Save current rules as profile", "New name")
+		t.ui.menuOption("2", "Load profile", "")
+		t.ui.menuOption("3", "Delete profile", "")
+		t.ui.menuOption("0", "Back", backHint)
+		t.ui.Printf("\n  Select > ")
+		action, ok := in.read()
+		if !ok { return false }
+		if action == "" || isBackChoice(action) { return true }
+		if action != "1" && action != "2" && action != "3" { continue }
+		t.ui.Printf("  Profile name > ")
+		name, ok := in.read()
+		if !ok { return false }
+		name = strings.TrimSpace(name)
+		if name == "" || len([]rune(name)) > 40 || strings.ContainsAny(name, "\r\n,") { continue }
+		existing := ""
+		for _, n := range names {
+			if strings.EqualFold(n, name) { existing = n; break }
+		}
+		switch action {
+		case "1":
+			if existing != "" || len(names) >= 32 {
+				t.ui.Note("Choose a new name; at most 32 profiles.")
+				continue
+			}
+			if t.settings.SplitProfiles == nil { t.settings.SplitProfiles = map[string]splitProfile{} }
+			t.settings.SplitProfiles[name] = snapshotSplit(t.options)
+			if !t.savePreferences() { delete(t.settings.SplitProfiles, name) }
+		case "2":
+			p, found := t.settings.SplitProfiles[existing]
+			if !found { continue }
+			candidate, err := p.apply(t.options)
+			if err != nil { t.ui.Note(err.Error()); continue }
+			t.saveSplitOptions(candidate)
+			return true
+		case "3":
+			p, found := t.settings.SplitProfiles[existing]
+			if !found { continue }
+			delete(t.settings.SplitProfiles, existing)
+			if !t.savePreferences() { t.settings.SplitProfiles[existing] = p }
+		}
+	}
+}
