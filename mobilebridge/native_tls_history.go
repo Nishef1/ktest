@@ -22,9 +22,13 @@ func nativeTLSHistoryKey(o nativeOptions) string {
 }
 
 func nativeTLSHistoryKeyForSettings(o nativeOptions, settings tlsshape.Options) string {
+	return nativeTLSHistoryKeyForCarrier(o.privateDir, settings, o.carrier != "" || o.ensureCarrier != nil)
+}
+
+func nativeTLSHistoryKeyForCarrier(privateDir string, settings tlsshape.Options, carrier bool) string {
 	network := tlsNetworkKey()
 	manifest, err := aether.AndroidBundleManifest()
-	if network == "" || o.privateDir == "" || err != nil {
+	if network == "" || privateDir == "" || err != nil {
 		return ""
 	}
 	abi := map[string]string{"arm64": "arm64-v8a", "arm": "armeabi-v7a", "amd64": "x86_64"}[runtime.GOARCH]
@@ -33,7 +37,7 @@ func nativeTLSHistoryKeyForSettings(o nativeOptions, settings tlsshape.Options) 
 		return ""
 	}
 	key := network + "|" + core.SHA256 + "|" + settings.Key() + settings.Transport.Key()
-	if o.carrier != "" || o.ensureCarrier != nil {
+	if carrier {
 		key += "|carrier"
 	}
 	sum := sha256.Sum256([]byte(key))

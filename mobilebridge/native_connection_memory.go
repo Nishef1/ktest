@@ -135,6 +135,17 @@ func measuredNativeIndex(profiles []aether.Profile, dir, key, method string) int
 	return measuredNativeIndexAfter(profiles, dir, key, method, time.Time{})
 }
 
+func compatibleLiveTime(profiles []aether.Profile, dir, key string) time.Time {
+	if live, ok := freshNativeHint(dir, key); ok {
+		for _, p := range profiles {
+			if tlsshape.HistoryKey(p) == live.ID {
+				return live.Checked
+			}
+		}
+	}
+	return time.Time{}
+}
+
 func measuredNativeIndexAfter(profiles []aether.Profile, dir, key, method string, lastVerified time.Time) int {
 	if key == "" {
 		return -1
@@ -148,19 +159,10 @@ func measuredNativeIndexAfter(profiles []aether.Profile, dir, key, method string
 	} else {
 		keys = append(keys, nativeMeasuredKey(key, "auto"))
 	}
-	live, liveKnown := freshNativeHint(dir, key)
-	if liveKnown {
-		liveKnown = false
-		for _, profile := range profiles {
-			if tlsshape.HistoryKey(profile) == live.ID {
-				liveKnown = true
-				break
-			}
-		}
-	}
+	liveChecked := compatibleLiveTime(profiles, dir, key)
 	for _, measuredKey := range keys {
 		hint, ok := freshNativeHint(dir, measuredKey)
-		if !ok || lastVerified.After(hint.Checked) || (liveKnown && live.Checked.After(hint.Checked)) {
+		if !ok || lastVerified.After(hint.Checked) || liveChecked.After(hint.Checked) {
 			continue
 		}
 		for i, p := range profiles {

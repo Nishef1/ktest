@@ -47,7 +47,7 @@ type nativeHint struct {
 	Key     string    `json:"key"`
 	ID      string    `json:"id"`
 	Checked time.Time `json:"checked"`
-	Summary string `json:"summary,omitempty"`
+	Summary string    `json:"summary,omitempty"`
 }
 
 func mobileHistory(mode, dir string) (string, string) {

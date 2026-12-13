@@ -295,6 +295,16 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	// eligible profile. In particular an ECH winner needs fresh discovery
 	// data before it can be reconstructed from the current inventory.
 	viaCarrier := o.carrier != "" || o.ensureCarrier != nil
+	directKey := nativeTLSHistoryKeyForCarrier(o.privateDir, currentAetherTLS(), false)
+	measuredIndex := func(profiles []aether.Profile) int {
+		if index := measuredNativeIndex(profiles, o.privateDir, hintKey, o.method); index >= 0 {
+			return index
+		}
+		if viaCarrier && directKey != hintKey {
+			return measuredNativeIndexAfter(profiles, o.privateDir, directKey, o.method, compatibleLiveTime(profiles, o.privateDir, hintKey))
+		}
+		return -1
+	}
 	build := func(ech, ip string) ([]aether.Profile, error) {
 		profiles, err := nativeAdaptiveCandidates(viaCarrier, ech, ip, o.privateDir, o.method)
 		if err != nil {
@@ -308,7 +318,7 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		return nil, observedExit{}, err
 	}
 	warm := hasRememberedNativeRoute(attempts, outerHint, outerKnown, exactHint, exactKnown)
-	if measuredNativeIndex(attempts, o.privateDir, hintKey, o.method) >= 0 {
+	if measuredIndex(attempts) >= 0 {
 		warm = true
 	}
 	recoverSNI := nativeSNIRecoveryEligible(o.method, currentAetherTLS())
@@ -328,7 +338,11 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	// A fully matched route outranks a shared outer hint from another mode.
 	attempts = preferSharedOuterProfiles(attempts, o.privateDir, memoryKey)
 	attempts = preferNativeTLSHistory(attempts, o.privateDir, hintKey)
-	attempts = preferMeasuredNativeForMethod(attempts, o.privateDir, hintKey, o.method)
+	if index := measuredIndex(attempts); index > 0 {
+		winner := attempts[index]
+		copy(attempts[1:index+1], attempts[:index])
+		attempts[0] = winner
+	}
 	var lastErr error
 	refreshedAfterFailure := false
 	o.identityChecks = make(map[string]error)

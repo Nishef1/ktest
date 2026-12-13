@@ -124,6 +124,8 @@ func NewSplitPolicyWithBlock(domains, cidrs string, lan bool, blockedDomains, bl
 			}
 		}
 	}
+	// Identical rules are rejected above. For partial overlaps (including
+	// suffixes and nested CIDRs), Block takes precedence over Direct.
 	direct.blocked = blocked
 	return direct, nil
 }

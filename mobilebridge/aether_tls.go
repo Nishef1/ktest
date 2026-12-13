@@ -331,20 +331,29 @@ func AetherTLSResultsForRouteOptions(privateDir, fingerprint, sni, fragment, han
 
 func aetherTLSResultsForOptions(privateDir string, o tlsshape.Options) string {
 	var lines []string
-	key := nativeTLSHistoryKeyForSettings(nativeOptions{privateDir: privateDir}, o)
-	for _, method := range []string{"auto", "masque-h2", "masque-h3", "wireguard", "gool-h2", "gool-h3"} {
-		hint, ok := freshNativeHint(privateDir, nativeMeasuredKey(key, method))
-		if key == "" || !ok {
+	for _, carrier := range []bool{false, true} {
+		key := nativeTLSHistoryKeyForCarrier(privateDir, o, carrier)
+		if key == "" {
 			continue
 		}
-		summary := hint.Summary
-		if summary == "" {
-			summary = "Previously verified candidate"
+		scope := "without optional Fast"
+		if carrier {
+			scope = "with optional Fast enabled"
 		}
-		lines = append(lines, "Saved "+method+" measurement: "+summary)
-		lines = append(lines, "Measured "+hint.Checked.Format("2006-01-02 15:04")+". Reuse requires a compatible current profile and a successful connection check.")
-		if live, ok := freshNativeHint(privateDir, key); ok && live.Checked.After(hint.Checked) {
-			lines = append(lines, "A newer live connection result takes priority.")
+		for _, method := range []string{"auto", "masque-h2", "masque-h3", "wireguard", "gool-h2", "gool-h3"} {
+			hint, ok := freshNativeHint(privateDir, nativeMeasuredKey(key, method))
+			if !ok {
+				continue
+			}
+			summary := hint.Summary
+			if summary == "" {
+				summary = "Previously verified candidate"
+			}
+			lines = append(lines, "Saved "+method+" measurement ("+scope+"): "+summary)
+			lines = append(lines, "Measured "+hint.Checked.Format("2006-01-02 15:04")+". Reuse requires a compatible current profile and a successful connection check.")
+		}
+		if live, ok := freshNativeHint(privateDir, key); ok {
+			lines = append(lines, "Last verified connection ("+scope+"): "+live.Checked.Format("2006-01-02 15:04"))
 		}
 	}
 	r, ok := tlsshape.Cached(tlsCalibrationPath(privateDir), tlsNetworkKey(), o)
