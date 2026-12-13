@@ -605,3 +605,17 @@ func TestWindscribeZapretMenuDetectsTargetsWithoutManualInput(t *testing.T) {
 		t.Fatal("live Zapret2 bridge still asks the user to identify the node")
 	}
 }
+
+func TestMenuOptionLongNameFitsNarrowTerminal(t *testing.T) {
+	var out bytes.Buffer
+	u := &term{w: &out, columns: 64}
+	u.menuOption("10", "Advanced connection and routing policy", "Country, endpoint, MTU and transport options")
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		if visibleLen(line) >= 64 {
+			t.Fatalf("menu line exceeds width: %q", line)
+		}
+	}
+	if !strings.Contains(out.String(), "Country, endpoint") {
+		t.Fatal("description lost")
+	}
+}

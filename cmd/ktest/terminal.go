@@ -147,6 +147,9 @@ func (t *terminal) mainMenu(base string) {
 	}
 	statusText := "Disconnected · " + previous + lastMode + " · " + coverage
 	requiredRows := 24 + max(len(wrapText(statusText, max(u.width()-4, 1)))-1, 0)
+	if u.width() < 100 {
+		requiredRows += menuItemCount()
+	}
 	if t.notice != "" {
 		noticeRows := len(wrapText(t.notice, max(u.width()-4, 1)))
 		requiredRows += max(noticeRows-1, 0)
@@ -195,7 +198,9 @@ func (t *terminal) mainMenu(base string) {
 
 func (t *term) menuOption(key, name, description string) {
 	prefix := "  " + strings.Repeat(" ", max(2-visibleLen(key), 0)) + t.Bold(t.Cyan(key)) + "  "
-	if description == "" || t.width() < 60 {
+	nameWidth := visibleLen(name)
+	descriptionColumn := visibleLen(prefix) + max(21, nameWidth+1)
+	if description == "" || t.width() < 60 || t.width()-descriptionColumn < 24 {
 		t.text(prefix, "      ", t.Bold(name))
 		if description != "" {
 			t.text("      ", "      ", t.Dim(description))
