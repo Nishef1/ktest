@@ -315,7 +315,12 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		if err != nil {
 			return nil, err
 		}
-		sni := currentAetherTLS().SNI
+		shape := currentAetherTLS()
+		sni := shape.SNI
+		profiles = restoreMeasuredAxisCandidate(profiles, o.privateDir, hintKey, o.method, shape)
+		if viaCarrier && directKey != hintKey {
+			profiles = restoreMeasuredAxisCandidate(profiles, o.privateDir, directKey, o.method, shape)
+		}
 		profiles = restoreMeasuredSNICandidate(profiles, o.privateDir, hintKey, sni)
 		if viaCarrier && directKey != hintKey {
 			profiles = restoreMeasuredSNICandidate(profiles, o.privateDir, directKey, sni)

@@ -268,10 +268,133 @@ func CompareAetherNativeDepth(nativeDir, privateDir string, deep bool) (string, 
 }
 
 func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep bool) (string, error) {
+	return compareAetherNativeAxis(nativeDir, privateDir, method, "route", deep)
+}
+
+func CompareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bool) (string, error) {
+	return compareAetherNativeAxis(nativeDir, privateDir, method, axis, deep)
+}
+
+func comparisonFlag(p aether.Profile, flag, value string) aether.Profile {
+	var args []string
+	for i := 0; i < len(p.Args); i++ {
+		name, _, inline := strings.Cut(p.Args[i], "=")
+		if name == flag {
+			if !inline && i+1 < len(p.Args) {
+				i++
+			}
+			continue
+		}
+		args = append(args, p.Args[i])
+	}
+	p.Args = args
+	if value != "" {
+		p.Args = append(p.Args, flag, value)
+	}
+	return p
+}
+
+func comparisonBoolean(p aether.Profile, flag string) aether.Profile {
+	var args []string
+	for _, arg := range p.Args {
+		if name, _, _ := strings.Cut(arg, "="); name != flag {
+			args = append(args, arg)
+		}
+	}
+	p.Args = args
+	return p
+}
+
+func axisVariants(p aether.Profile, o tlsshape.Options, axis string) []aether.Profile {
+	if p.Has("--ech") || p.Has("--upstream") || p.ChainFlag() != "" {
+		return nil
+	}
+	var out []aether.Profile
+	switch axis {
+	case "sni":
+		if p.Method() != "masque-h2" || !o.AutomaticShaping() || o.Transport.Routes.CustomTLS() {
+			return nil
+		}
+		names := tlsshape.DiagnosticSNIs
+		if o.SNI != tlsshape.Auto {
+			names, _ = tlsshape.ParseSNIs(o.SNI)
+		}
+		for _, name := range names {
+			out = append(out, comparisonFlag(p, "--masque-sni", name))
+		}
+	case "fingerprint":
+		if p.Method() != "masque-h2" || !o.AutomaticShaping() || o.Fingerprint != tlsshape.Auto || o.Transport.Routes.CustomTLS() {
+			return nil
+		}
+		for _, fp := range tlsshape.Fingerprints {
+			q := comparisonBoolean(comparisonFlag(p, "--tls-ciphers", ""), "--disable-grease")
+			q.Args = append(q.Args, fp.Args()...)
+			out = append(out, q)
+		}
+	case "fragment":
+		if p.Method() != "masque-h2" || !o.AutomaticShaping() || o.Fragment != tlsshape.Auto || o.Transport.Routes.CustomTLS() {
+			return nil
+		}
+		q := comparisonBoolean(comparisonBoolean(comparisonFlag(comparisonFlag(p, "--fragment-size", ""), "--fragment-delay", ""), "--fragment"), "--no-fragment")
+		out = append(out, q)
+		for _, value := range tlsshape.FragmentCandidates {
+			size, delay, err := tlsshape.ParseFragment(value)
+			if err == nil {
+				v := q
+				v.Args = append(append([]string(nil), q.Args...), "--fragment", "--fragment-size", size.String(), "--fragment-delay", delay.String())
+				out = append(out, v)
+			}
+		}
+	case "opener":
+		if !strings.HasSuffix(p.Transport(), "-h3") || !o.AutomaticShaping() || o.Transport.Opener != "" {
+			return nil
+		}
+		for _, value := range []string{"", "off", "stun", "quic-v2"} {
+			out = append(out, comparisonFlag(p, "--opener", value))
+		}
+	case "nat64":
+		if !strings.HasPrefix(p.Method(), "gool-") || o.Transport.NAT64 != "" {
+			return nil
+		}
+		for _, value := range []string{"", "NL", "GB", "FI", "US", "off"} {
+			out = append(out, comparisonFlag(p, "--nat64", value))
+		}
+	case "mtu":
+		if p.MTU == "" && (p.Method() == "masque-h2" || p.Method() == "gool-h2") {
+			out = append(out, p)
+			out = append(out, measuredMTUCandidates(p)...)
+		}
+	}
+	return out
+}
+
+func comparisonAxisProfiles(profiles []aether.Profile, o tlsshape.Options, method, axis string, limit int) ([]aether.Profile, int) {
+	var out []aether.Profile
+	for _, p := range profiles {
+		if p.Method() != method {
+			continue
+		}
+		out = axisVariants(p, o, axis)
+		if len(out) != 0 {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil, 0
+	}
+	return out[:min(limit, len(out))], max(0, len(out)-limit)
+}
+
+func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bool) (string, error) {
 	switch method {
 	case "auto", "masque-h2", "masque-h3", "wireguard", "gool-h2", "gool-h3":
 	default:
 		return "", errors.New("unsupported comparison transport")
+	}
+	switch axis {
+	case "route", "sni", "fingerprint", "fragment", "opener", "nat64", "mtu":
+	default:
+		return "", errors.New("unsupported comparison axis")
 	}
 	if currentAetherTLS().Transport.Routes.CustomTLS() && method != "wireguard" {
 		return "", errors.New("standard comparison is incompatible with custom TLS or upstream settings")
@@ -294,6 +417,9 @@ func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep boo
 	budget, limit, attemptBudget := 2*time.Minute, 3, 35*time.Second
 	if deep {
 		budget, limit, attemptBudget = 8*time.Minute, 8, 50*time.Second
+	}
+	if axis == "sni" && deep {
+		budget, limit, attemptBudget = 20*time.Minute, len(tlsshape.DiagnosticSNIs), 45*time.Second
 	}
 	nested := strings.HasPrefix(method, "gool-")
 	if nested {
@@ -336,25 +462,33 @@ func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep boo
 		}
 	}
 	manifest, manifestErr := aether.AndroidBundleManifest()
-	measureMTU := deep && manifestErr == nil && tlsshape.SupportsModernCore(manifest.Version) &&
+	measureMTU := axis == "route" && deep && manifestErr == nil && tlsshape.SupportsModernCore(manifest.Version) &&
 		(method == "masque-h2" || method == "gool-h2") &&
 		currentAetherTLS().Transport.Routes.MTUForTransport(method) == ""
 	scanLimit := limit
 	if measureMTU {
 		scanLimit -= 2
 	}
-	if method == "masque-h2" {
+	if axis != "route" {
+		var remaining int
+		profiles, remaining = comparisonAxisProfiles(ready, currentAetherTLS(), method, axis, scanLimit)
+		if remaining > 0 {
+			untested = append(untested, fmt.Sprintf("%d additional %s candidates", remaining, axis))
+		}
+	} else if method == "masque-h2" {
 		profiles, untested = comparisonSNICandidatesLimit(ready, currentAetherTLS().SNI, scanLimit)
 	} else {
 		profiles = transportComparisonCandidates(ready, method, scanLimit)
 	}
 	if len(profiles) == 0 {
-		return "", errors.New("no compatible profile with an existing identity; connect the selected transport once first")
+		return "", errors.New("no compatible candidates; check saved settings, set the tested option to Auto, and connect the selected transport once first")
 	}
+	if axis == "route" {
 	if saved, ok := freshNativeHint(privateDir, nativeMeasuredKey(key, method)); ok {
 		previous := restoreMeasuredSNICandidate(ready, privateDir, key, currentAetherTLS().SNI)
 		previous = restoreMeasuredMTUCandidate(previous, privateDir, key, method, currentAetherTLS().SNI)
 		profiles = includePreviousComparisonWinner(profiles, previous, saved.ID, scanLimit)
+	}
 	}
 	lines := []string{"Real tunnel comparison · " + method + " (only existing identities; HTTPS verification required)."}
 	if len(untested) > 0 {

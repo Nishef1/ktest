@@ -119,6 +119,42 @@ func restoreMeasuredSNICandidate(profiles []aether.Profile, dir, key, sni string
 	return profiles
 }
 
+func restoreMeasuredAxisCandidate(profiles []aether.Profile, dir, key, method string, o tlsshape.Options) []aether.Profile {
+	if key == "" {
+		return profiles
+	}
+	methods := []string{method}
+	if method == "" || method == "auto" {
+		methods = []string{"masque-h2", "masque-h3", "gool-h2", "gool-h3"}
+	}
+	original := append([]aether.Profile(nil), profiles...)
+	seen := map[string]bool{}
+	for _, p := range profiles {
+		seen[tlsshape.HistoryKey(measuredNativeProfile(p))] = true
+	}
+	for _, method := range methods {
+		hint, ok := freshNativeHint(dir, nativeMeasuredKey(key, method))
+		if !ok || seen[hint.ID] {
+			continue
+		}
+		for _, p := range original {
+			if p.Method() != method {
+				continue
+			}
+			for _, axis := range []string{"sni", "fingerprint", "fragment", "opener", "nat64", "mtu"} {
+				for _, q := range axisVariants(p, o, axis) {
+					id := tlsshape.HistoryKey(measuredNativeProfile(q))
+					if id == hint.ID && !seen[id] {
+						profiles = append(profiles, q)
+						seen[id] = true
+					}
+				}
+			}
+		}
+	}
+	return profiles
+}
+
 func measuredMTUCandidates(p aether.Profile) []aether.Profile {
 	if p.MTU != "" || (p.Method() != "masque-h2" && p.Method() != "gool-h2") {
 		return nil

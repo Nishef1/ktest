@@ -30,8 +30,8 @@ import org.json.JSONObject
 internal fun countryLabel(code: String): String {
     val normalized = code.uppercase(Locale.ROOT)
     if (normalized.length != 2 || normalized.any { it !in 'A'..'Z' }) return code
-    val flag = String(Character.toChars(0x1F1E6 + normalized[0] - 'A')) +
-        String(Character.toChars(0x1F1E6 + normalized[1] - 'A'))
+    val flag = String(Character.toChars(0x1F1E6 + (normalized[0] - 'A'))) +
+        String(Character.toChars(0x1F1E6 + (normalized[1] - 'A')))
     return "$flag ${Locale("", normalized).getDisplayCountry(Locale.getDefault())} ($normalized)"
 }
 
@@ -411,9 +411,21 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 message = "Saved · applies on the next connection"
             }
         }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && state.dirty)
-        if (section == 18) {
-        var depth by rememberSaveable { mutableStateOf("quick") }
-        var transport by rememberSaveable { mutableStateOf("auto") }
+        if (section in 10..18) {
+        var depth by rememberSaveable(section) { mutableStateOf("quick") }
+        var transport by rememberSaveable(section) { mutableStateOf(when (section) {
+            10, 15, 16, 17 -> "masque-h2"
+            11 -> "gool-h2"
+            12 -> "masque-h3"
+            else -> "auto"
+        }) }
+        var axis by rememberSaveable(section) { mutableStateOf(when (section) {
+            10 -> "sni"
+            11 -> "nat64"
+            12 -> "opener"
+            15 -> "mtu"
+            else -> "route"
+        }) }
         var progress by remember { mutableStateOf("") }
         var expandedResults by rememberSaveable { mutableStateOf(false) }
         val measuring = state.measuring
@@ -428,6 +440,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 }
             }
         }
+        if (section == 10 || section == 18) {
         if (savedAntiDPI != "auto") Note("Automatic TLS calibration is off in this policy. Real-tunnel comparison remains available.")
         if (customTLS) Note("Normal TLS diagnostics are unavailable with saved custom TLS or H2 upstream settings.", Tone.Warn)
         Note("TLS reachability is preliminary. Only a real MASQUE H2 tunnel with verified HTTPS can confirm a usable SNI.")
@@ -463,10 +476,26 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             TestActivity("TLS measurement running", progress.ifBlank { "Preparing network…" })
             SecondaryButton("Cancel TLS measurement", { Mobilebridge.cancelAetherTLSCalibration() }, Modifier.fillMaxWidth())
         }
-        SectionLabel("Transport comparison")
+        }
+        SectionLabel(if (section == 18) "Transport comparison" else "Test this setting")
+        val axes = when (section) {
+            10 -> listOf("sni" to "SNI", "fingerprint" to "Fingerprint", "fragment" to "Fragment")
+            11 -> listOf("nat64" to "NAT64", "route" to "Country / route")
+            12 -> listOf("opener" to "Opener", "route" to "Handshake helper")
+            15 -> listOf("mtu" to "MTU")
+            else -> listOf("route" to "Route")
+        }
+        if (axes.size > 1) Segmented(axes, axis, { axis = it }, enabled = !busy)
+        val methods = when (section) {
+            10 -> listOf("masque-h2" to "H2")
+            11 -> listOf("gool-h2" to "Gool H2", "gool-h3" to "Gool H3")
+            12 -> listOf("masque-h3" to "H3", "gool-h3" to "Gool H3")
+            15 -> listOf("masque-h2" to "H2", "gool-h2" to "Gool H2")
+            else -> listOf("auto" to "Auto", "masque-h2" to "H2", "masque-h3" to "H3", "wireguard" to "WG",
+                "gool-h2" to "Gool H2", "gool-h3" to "Gool H3")
+        }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("auto" to "Auto", "masque-h2" to "H2", "masque-h3" to "H3", "wireguard" to "WG",
-                "gool-h2" to "Gool H2", "gool-h3" to "Gool H3").forEach { (value, label) ->
+            methods.forEach { (value, label) ->
                 FilterChip(selected = transport == value, onClick = { transport = value },
                     label = { Text(label) }, enabled = !busy)
             }
@@ -474,6 +503,8 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         Segmented(listOf("quick" to "Quick", "deep" to "Deep"), depth,
             { depth = it }, enabled = !busy)
         Note(when {
+            axis == "sni" && depth == "deep" -> "Up to 24 preset names · 20 minutes · real HTTPS tunnel tests"
+            axis == "sni" -> "Up to 3 preset names · 2 minutes · real HTTPS tunnel tests"
             transport.startsWith("gool-") && depth == "deep" -> "Up to 4 candidates · 8 minutes · HTTPS and transfer verification"
             transport.startsWith("gool-") -> "Up to 2 candidates · 4 minutes · HTTPS and transfer verification"
             depth == "deep" -> "Up to 8 candidates · 8 minutes · HTTPS and transfer verification"
@@ -497,7 +528,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                             Mobilebridge.setAetherTLSRouteOptions(state.savedFingerprint, state.savedSni, state.savedFragment,
                                 state.savedHandshakeVia, state.savedNat64, state.savedOpener, state.savedGoolExitLoc, state.savedRoutes)
                             ProxyService.prepareUnderlyingNetwork(context)
-                            Mobilebridge.compareAetherNativeTransport(context.applicationInfo.nativeLibraryDir, privateDir, transport, depth == "deep")
+                            Mobilebridge.compareAetherNativeAxis(context.applicationInfo.nativeLibraryDir, privateDir, transport, axis, depth == "deep")
                         }
                     } catch (e: CancellationException) {
                         Mobilebridge.cancelAetherNativeComparison()
@@ -517,7 +548,8 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 Mobilebridge.cancelAetherNativeComparison()
             }, Modifier.fillMaxWidth())
         }
-        Note("Auto compares H2, H3 and WireGuard. Select Gool H2 or Gool H3 to test the saved country and NAT64 policy. Deep includes compatible anti-DPI variants. Existing identities only; saved winners are reused on compatible connections.")
+        Note("Only verified, completed tunnel samples are saved for compatible connections. Set the option to Auto to test alternatives; explicit values are not overridden. Existing identities only.")
+        if (section == 18) {
         SecondaryButton("Check core TLS capabilities", {
             if (!busy) {
                 busy = true
@@ -533,6 +565,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             }
         }, Modifier.fillMaxWidth(), enabled = !busy)
         if (capabilities.isNotBlank()) Text(capabilities, color = K.muted, fontSize = 12.sp, lineHeight = 18.sp)
+        }
         if (!canMeasure) Note("Disconnect to measure: it must see this network, not the tunnel.", Tone.Warn)
         if (message.isNotBlank()) {
             if (!state.diagnosticMessage) Note(message, Tone.Good)

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Nishef1/ktest/internal/aether"
+	"github.com/Nishef1/ktest/internal/tlsshape"
 )
 
 func TestNativeComparisonPrioritizesApplicationSuccess(t *testing.T) {
@@ -147,5 +148,26 @@ func TestComparisonIncludesPreviousWinnerWithinBudget(t *testing.T) {
 	got := includePreviousComparisonWinner([]aether.Profile{p}, []aether.Profile{p, previous}, id, 1)
 	if len(got) != 1 || got[0].ID() != id {
 		t.Fatal("previous winner not tested within budget")
+	}
+}
+
+func TestAxisComparisonRestoresOnlyAllowedSNIs(t *testing.T) {
+	o, _ := tlsshape.ParseOptions("auto", "auto", "auto")
+	p := aether.Profile{Label: "H2", Args: []string{"--masque", "--h2"}}
+	candidates, remaining := comparisonAxisProfiles([]aether.Profile{p}, o, "masque-h2", "sni", 3)
+	if len(candidates) != 3 || remaining == 0 || candidates[2].Value("--masque-sni") != "chess.com" {
+		t.Fatalf("unexpected quick SNI scan: %v, %d", candidates, remaining)
+	}
+	dir := t.TempDir()
+	if err := saveNativeTLSHistory(dir, nativeMeasuredKey("network", "masque-h2"), measuredNativeProfile(candidates[2])); err != nil {
+		t.Fatal(err)
+	}
+	got := restoreMeasuredAxisCandidate([]aether.Profile{p}, dir, "network", "masque-h2", o)
+	if len(got) != 2 || got[1].Value("--masque-sni") != "chess.com" {
+		t.Fatal("verified candidate not restored")
+	}
+	o.SNI = "example.org"
+	if got := restoreMeasuredAxisCandidate([]aether.Profile{p}, dir, "network", "masque-h2", o); len(got) != 1 {
+		t.Fatal("manual SNI was overridden")
 	}
 }

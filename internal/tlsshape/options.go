@@ -19,7 +19,9 @@ const DefaultSNI = "www.cloudflare.com"
 // DefaultFragment is the core's own --fragment-size/--fragment-delay.
 const DefaultFragment = "8-16/2-10"
 
-var SNICandidates = []string{DefaultSNI, "chatgpt.com", "cdnjs.cloudflare.com", "imagedelivery.net", "static.cloudflareinsights.com", "speed.cloudflare.com", "developers.cloudflare.com", "blog.cloudflare.com", "dash.cloudflare.com", "cloudflare.com", "consumer-masque.cloudflareclient.com", "github.com"}
+var SNICandidates = []string{DefaultSNI, "chatgpt.com", "chess.com", "microsoft.com", "cdnjs.cloudflare.com", "imagedelivery.net", "speed.cloudflare.com", "developers.cloudflare.com", "github.com", "static.cloudflareinsights.com", "cloudflare.com", "consumer-masque.cloudflareclient.com"}
+
+var DiagnosticSNIs = append(append([]string(nil), SNICandidates...), "blog.cloudflare.com", "dash.cloudflare.com", "www.microsoft.com", "www.chess.com", "www.github.com", "www.wikipedia.org", "www.apple.com", "www.google.com", "www.bing.com", "www.amazon.com", "www.mozilla.org", "www.reddit.com")
 
 // FragmentCandidates are Aether --fragment ranges, "size/delay" in bytes and
 // milliseconds, tried when the range is left to the measurement.
