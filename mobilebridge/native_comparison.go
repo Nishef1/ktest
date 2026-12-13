@@ -332,6 +332,7 @@ func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep boo
 		lines = append(lines, "Not tested in this bounded run: "+strings.Join(untested, ", "))
 	}
 	var best nativeComparisonSample
+	testingMTU := false
 	for i := 0; i < len(profiles) || measureMTU; i++ {
 		if i == len(profiles) {
 			measureMTU = false
@@ -344,6 +345,7 @@ func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep boo
 			}
 			lines = append(lines, "Testing alternative tunnel MTUs on the strongest completed H2 route.")
 			profiles = append(profiles, variants...)
+			testingMTU = true
 		}
 		p := profiles[i]
 		if ctx.Err() != nil {
@@ -417,7 +419,7 @@ func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep boo
 		}
 		lines = append(lines, fmt.Sprintf("%s · %s: exit %s · %d/%d requests · %d ms · %.0f KiB/s (0 = not measured)", verdict, comparisonLabel(p), checked.Region, sample.successes, sample.attempts, sample.latency.Milliseconds(), sample.bytesPerSecond/1024))
 		better := best.successes == 0 || betterNativeSample(sample, best)
-		if p.MTU != "" && best.successes > 0 && sample.successes == best.successes && sample.attempts == best.attempts {
+		if testingMTU && best.successes > 0 && sample.successes == best.successes && sample.attempts == best.attempts {
 			if sample.bytesPerSecond > 0 && best.bytesPerSecond > 0 {
 				better = sample.bytesPerSecond >= 1.15*best.bytesPerSecond
 			} else {
