@@ -297,3 +297,7 @@ The app requires **Android 10 / API 29 or later**, matching current HEV 2.21.0. 
 No TUN or global network routing was enabled during these checks. Windscribe
 modes, remaining desktop strategy/tool parity, live native egress, full packet
 routing and final production signing/release remain incomplete.
+
+### Aether Android v2.5.1 packaging
+
+The Android APK CI builds unmodified Patterniha Aether source at commit `8e95ace78b912605618f415367723e8ce71f9a99` with Android NDK 28.2 and 16 KB linker alignment. The same-run archives are checked, hashed, and embedded in the Go mobile manifest before compilation; APK native files are checked again after signing. Cache entries use the exact source commit, ABI, NDK and build-workflow hash. The standalone preparation script still uses the checked-in v2.4.0 lock unless provided the verified rebuilt archives and generated manifest. No component release or expiring cross-run artifact is required to build the CI APK.

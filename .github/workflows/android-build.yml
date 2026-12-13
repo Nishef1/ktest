@@ -107,6 +107,17 @@ jobs:
           mkdir -p "$cache"
           cp aether-dist/*.tar.gz "$cache/"
           python3 android/scripts/prepare-native-cores.py --abis arm64-v8a
+          python3 - <<'PY'
+          import json, pathlib
+          manifest = json.loads(pathlib.Path("internal/aether/android-cores.json").read_text())
+          assert manifest["version"] == "v2.5.1"
+          assert manifest["source_commit"] == "8e95ace78b912605618f415367723e8ce71f9a99"
+          assert manifest["abis"]["arm64-v8a"]["min_load_alignment"] == 16384
+          print("APK Aether:", manifest["version"], manifest["source_commit"])
+          PY
+          tar -xzf aether-dist/aether-android-arm64.tar.gz -C aether-dist LICENSES
+          mkdir -p android/app/src/main/assets/third_party/aether
+          cp -R aether-dist/LICENSES/. android/app/src/main/assets/third_party/aether/
       - name: Validate Go mobile API
         run: |
           gofmt -w mobilebridge

@@ -5,7 +5,7 @@ Official release pages and pinned SHA-256 digests were checked before selection.
 | Component | Version checked | Published | Use in ktest | Official source |
 | --- | --- | --- | --- | --- |
 | Aether desktop | **v2.5.1** | 2026-12-13 | Patterniha release archive SHA-256 pinned; native multi-SNI; CI and live acceptance required | https://github.com/patterniha/Aether/releases/tag/v2.5.1 |
-| Aether Android | **v2.4.0** | 2026-10-24 | v2.5.1 rejected by native ELF page-alignment validation; existing verified bundle retained | https://github.com/patterniha/Aether/releases/tag/v2.4.0 |
+| Aether Android (CI APK target) | **v2.5.1** | 2026-12-13 | Exact upstream commit rebuilt with 16 KB alignment; per-build archive and executable hashes are embedded before Go JNI and verified again in the APK. The checked-in standalone preparation lock remains v2.4.0 until durable rebuilt release assets are published. | https://github.com/patterniha/Aether/tree/8e95ace78b912605618f415367723e8ce71f9a99 |
 | Xray-core (PattNG fork) | **v26.12.8** | 2026-12-09 | Official Windows and Android ARM64 SHA-256 pinned; Android ELF digest derived from verified ZIP before Go JNI build | https://github.com/patterniha/Xray-core/releases/tag/v26.12.8 |
 | HEV | **2.21.0** | 2026-12-08 | PattNG P81 submodule revision `74a76b9`; lower idle memory, two-stage UDP timeout, TCP small-write fix and safer shutdown; official AAR SHA-256 pinned | https://github.com/heiher/hev-socks5-tunnel/releases/tag/2.21.0 |
 | ByeDPI | **v0.17.3** | Pinned | Hash-pinned Android ARM/ARM64 local anti-DPI helper; candidate strategies are not proven for every ISP | https://github.com/hufrea/byedpi/releases/tag/v0.17.3 |

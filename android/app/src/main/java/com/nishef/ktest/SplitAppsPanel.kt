@@ -45,7 +45,7 @@ internal fun vpnAppPolicy(mode: String, selected: Set<String>, self: String): Vp
 internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStart: () -> Boolean,
                             preferences: SharedPreferences) {
     val context = LocalContext.current.applicationContext
-    var open by rememberSaveable { mutableStateOf(false) }
+    val open = true
     var mode by rememberSaveable(saved.splitMode) { mutableStateOf(saved.splitMode) }
     var selectedText by rememberSaveable(saved.splitPackages) { mutableStateOf(saved.splitPackages.sorted().joinToString("\n")) }
     val selected = remember(selectedText) { selectedText.lineSequence().filter { it.isNotBlank() }.toSet() }
@@ -136,7 +136,6 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
         KeyValue("Direct destinations", (saved.splitDomains.split(Regex("[,\\s]+")) + saved.splitCIDRs.split(Regex("[,\\s]+"))).count { it.isNotBlank() }.toString())
         KeyValue("Blocked destinations", (saved.splitBlockedDomains.split(Regex("[,\\s]+")) + saved.splitBlockedCIDRs.split(Regex("[,\\s]+"))).count { it.isNotBlank() }.toString())
         if (dirty) Note("Unsaved routing changes", Tone.Warn)
-        SecondaryButton(if (open) "Hide split routing" else "Configure apps, domains and IPs", { open = !open }, Modifier.fillMaxWidth())
         if (open) {
             SectionLabel("App coverage")
             listError?.let { Note(it, Tone.Warn) }
@@ -154,7 +153,7 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                 Text("${selected.size} selected · ${rows.size} matches", color = K.muted, fontSize = 12.sp)
                 if (rows.isEmpty()) {
                     Note(when {
-                        listError != null -> "App list unavailable. Close and reopen to retry."
+                        listError != null -> "App list unavailable. Return to Settings and reopen Split tunneling to retry."
                         !appsLoaded -> "Loading installed apps…"
                         else -> "No matching apps."
                     })
