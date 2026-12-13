@@ -208,7 +208,11 @@ func connectFlagSet(o *connectOptions) *flag.FlagSet {
 }
 
 func validateConnectOptions(o connectOptions) error {
-	if err := systemtun.ValidateBypass(splitBypass(o.bypassApps), splitBypass(o.bypassDomains), splitBypass(o.bypassCIDRs)); err != nil {
+	routing, err := systemtun.ParseRoutingRules(o.splitRouting)
+	if err != nil {
+		return err
+	}
+	if err := routing.Validate(splitBypass(o.bypassApps), splitBypass(o.bypassDomains), splitBypass(o.bypassCIDRs)); err != nil {
 		return err
 	}
 	if (o.bypassApps != "" || o.bypassDomains != "" || o.bypassCIDRs != "" || o.splitRouting != "" || o.disableLANBypass || o.strictDNS) && (!o.tun || o.mode.isWindscribe() || runtime.GOOS != "windows") {

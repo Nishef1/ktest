@@ -328,6 +328,9 @@ func (t *terminal) splitRulesMenu(in *input) bool {
 		raw, _ := json.Marshal(r)
 		next := t.options
 		next.splitRouting = string(raw)
+		if r.Default == "" && len(r.Tunnel.Apps)+len(r.Tunnel.Domains)+len(r.Tunnel.CIDRs)+len(r.Block.Apps)+len(r.Block.Domains)+len(r.Block.CIDRs) == 0 {
+			next.splitRouting = ""
+		}
 		t.saveSplitOptions(next)
 	}
 }

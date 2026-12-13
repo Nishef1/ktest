@@ -265,7 +265,7 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	hintKey := nativeTLSHistoryKey(o)
 	outerHint, outerKnown := freshNativeHint(o.privateDir, memoryKey)
 	exactHint, exactKnown := freshNativeHint(o.privateDir, hintKey)
-	allowECH := nativeSelectionUsesECH(o.method)
+	allowECH := nativeSelectionUsesECH(o.method) && currentAetherTLS().Transport.Routes.ECHMode == ""
 	// A history record is not a warm route unless it matches a currently
 	// eligible profile. In particular an ECH winner needs fresh discovery
 	// data before it can be reconstructed from the current inventory.

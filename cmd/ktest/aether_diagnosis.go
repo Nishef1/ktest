@@ -56,7 +56,7 @@ func newWarpManager(ctx context.Context, o connectOptions, proxy *smartproxy.Pro
 	templates = measuredProfilesFirst(templates, history, o.mode)
 	needECH := false
 	for _, p := range templates {
-		if p.Has("--ech") {
+		if p.Has("--ech") && p.Value("--ech") != "auto" {
 			needECH = true
 			break
 		}

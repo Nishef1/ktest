@@ -305,3 +305,15 @@ func TestSavedWindscribeModeCannotResetStrictFamily(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSavedRoutingRulesDoNotAffectProxyOnlyMode(t *testing.T) {
+	o := defaultConnectOptions("package")
+	o.tun = false
+	o.splitRouting = `{"default":"block"}`
+	if got := optionsForMode(o, ModeBalanced); got.splitRouting != "" {
+		t.Fatal("saved TUN-only policy leaked into proxy mode")
+	}
+	if o.splitRouting == "" {
+		t.Fatal("original settings mutated")
+	}
+}

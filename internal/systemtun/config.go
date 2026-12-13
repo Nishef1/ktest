@@ -69,6 +69,13 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 		map[string]any{"ip_cidr": []string{"172.19.0.0/30", "fdfe:dcba:9876::/126"}, "action": "reject", "method": "drop"},
 		map[string]any{"port": 53, "action": "hijack-dns"},
 	)
+	if singleFamily {
+		blockedVersion := 6
+		if o.DestinationFamily == "ipv6" {
+			blockedVersion = 4
+		}
+		rules = append(rules, map[string]any{"ip_version": blockedVersion, "action": "reject", "method": "default", "no_drop": true})
+	}
 	rules = append(rules, routingRules(o.Routing.Block, "reject", "", true)...)
 	if len(block) > 0 {
 		rules = append(rules, map[string]any{"ip_cidr": block, "action": "route", "outbound": "ktest"})
@@ -113,13 +120,6 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 	rules = append(rules, routingRules(o.Routing.Tunnel, "route", "ktest", o.UDP)...)
 	if !o.DisableLANBypass {
 		rules = append(rules, map[string]any{"ip_is_private": true, "action": "route", "outbound": "physical"})
-	}
-	if singleFamily {
-		blockedVersion := 6
-		if o.DestinationFamily == "ipv6" {
-			blockedVersion = 4
-		}
-		rules = append(rules, map[string]any{"ip_version": blockedVersion, "action": "reject", "method": "default", "no_drop": true})
 	}
 	final := "ktest"
 	switch o.Routing.Default {
