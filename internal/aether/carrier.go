@@ -103,7 +103,7 @@ func WithExitNodesOptions(profiles []Profile, manualFragment bool) []Profile {
 		out = append(out, p)
 		preset := ExitNodePreset(p.Method())
 		if preset == "" || (manualFragment && preset == "tlshello-0-len") ||
-			remaining <= 0 || p.Has("--upstream") || p.Psiphon() || p.Has("--tor-only") ||
+			remaining <= 0 || p.Has("--upstream") || p.Has("--handshake-via") || p.Psiphon() || p.Has("--tor-only") ||
 			p.Has("--tor") || p.Has("--tor-reverse") || p.Has("--psiphon") || p.Has("--psiphon-reverse") {
 			continue
 		}

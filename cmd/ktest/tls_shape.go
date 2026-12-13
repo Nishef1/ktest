@@ -30,7 +30,12 @@ func tlsCalibrationFile() string {
 }
 
 func aetherTLSOptions(o connectOptions) (tlsshape.Options, error) {
-	return tlsshape.ParseOptions(o.aetherFingerprint, o.masqueSNI, o.aetherFragment)
+	opts, err := tlsshape.ParseOptions(o.aetherFingerprint, o.masqueSNI, o.aetherFragment)
+	if err != nil {
+		return opts, err
+	}
+	opts.Transport, err = aether.ParseTransportOptions(o.aetherHandshakeVia, o.aetherNAT64, o.aetherOpener)
+	return opts, err
 }
 
 // tlsCalibrationBudget bounds the measurement before the first connection on

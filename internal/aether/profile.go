@@ -504,6 +504,9 @@ func AttemptTimeout(p Profile) time.Duration {
 	case "--tor":
 		startup += 7 * time.Minute
 	}
+	if p.HandshakeUsesPsiphon() {
+		startup += 180 * time.Second
+	}
 	return scanTimeout(p) + startup + 20*time.Second
 }
 

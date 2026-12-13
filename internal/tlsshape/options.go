@@ -6,6 +6,8 @@ import (
 	"net"
 	"strconv"
 	"strings"
+
+	"github.com/Nishef1/ktest/internal/aether"
 )
 
 // Auto lets the measurement decide.
@@ -30,7 +32,8 @@ type Options struct {
 	// SNI: auto, a server name, or comma-separated names to measure among.
 	SNI string
 	// Fragment: auto, off, or "size/delay" such as 8-16/2-10.
-	Fragment string
+	Fragment  string
+	Transport aether.TransportOptions
 }
 
 // ParseOptions validates and normalizes the three choices; "" means auto.

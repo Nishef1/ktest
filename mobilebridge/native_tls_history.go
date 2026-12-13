@@ -27,7 +27,8 @@ func nativeTLSHistoryKey(o nativeOptions) string {
 	if !ok {
 		return ""
 	}
-	key := network + "|" + core.SHA256 + "|" + currentAetherTLS().Key()
+	settings := currentAetherTLS()
+	key := network + "|" + core.SHA256 + "|" + settings.Key() + settings.Transport.Key()
 	if o.carrier != "" {
 		key += "|carrier"
 	}

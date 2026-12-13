@@ -115,8 +115,17 @@ func (t *terminal) aetherMenu(base string, in *input) bool {
 			if !t.aetherTLSMenu(in) {
 				return false
 			}
+		case "6":
+			flagName, current = "aether-handshake-via", t.options.aetherHandshakeVia
+			prompt = "off / country code (H3 IPv4 only)"
+		case "7":
+			flagName, current = "aether-nat64", t.options.aetherNAT64
+			prompt = "auto / off / NL / GB / FI / US"
+		case "8":
+			flagName, current = "aether-opener", t.options.aetherOpener
+			prompt = "auto / stun / quic-v2 / off"
 		default:
-			message = "Select 1-5, or 0"
+			message = "Select 1-8, or 0"
 		}
 	}
 }
@@ -152,6 +161,9 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 		t.ui.menuOption("3", "Fragment", autoIfEmpty(t.options.aetherFragment))
 		t.ui.menuOption("4", "Measure this network now", "about 30s · a few KB")
 		t.ui.menuOption("5", "All back to auto", "")
+		t.ui.menuOption("6", "H3 handshake via", autoIfEmpty(t.options.aetherHandshakeVia))
+		t.ui.menuOption("7", "Gool NAT64", autoIfEmpty(t.options.aetherNAT64))
+		t.ui.menuOption("8", "H3 opener", autoIfEmpty(t.options.aetherOpener))
 		t.ui.menuOption("0", "Back", backHint)
 		t.ui.Printf("\n")
 		t.ui.Note("Fingerprint: auto keeps Chrome and adds an F&F twin (Patterniha: semi-python, with tlshello-0-len through the exit-node).")
@@ -188,7 +200,9 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 			continue
 		case "5":
 			t.options.aetherFingerprint, t.options.masqueSNI, t.options.aetherFragment = "auto", "auto", "auto"
-			for _, name := range []string{"aether-fingerprint", "masque-sni", "aether-fragment"} {
+			t.options.aetherHandshakeVia, t.options.aetherNAT64, t.options.aetherOpener = "off", "auto", "auto"
+			t.rememberConnect("aether-handshake-via", "off")
+			for _, name := range []string{"aether-fingerprint", "masque-sni", "aether-fragment", "aether-nat64", "aether-opener"} {
 				t.rememberConnect(name, "auto")
 			}
 			continue
@@ -210,6 +224,12 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 			next.aetherFingerprint = value
 		case "masque-sni":
 			next.masqueSNI = value
+		case "aether-handshake-via":
+			next.aetherHandshakeVia = value
+		case "aether-nat64":
+			next.aetherNAT64 = value
+		case "aether-opener":
+			next.aetherOpener = value
 		default:
 			next.aetherFragment = value
 		}
@@ -220,7 +240,14 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 		}
 		next.aetherFingerprint, next.masqueSNI, next.aetherFragment = opts.Fingerprint, opts.SNI, opts.Fragment
 		t.options = next
-		saved := map[string]string{"aether-fingerprint": opts.Fingerprint, "masque-sni": opts.SNI, "aether-fragment": opts.Fragment}[flagName]
+		saved := map[string]string{"aether-fingerprint": opts.Fingerprint, "masque-sni": opts.SNI, "aether-fragment": opts.Fragment,
+			"aether-handshake-via": opts.Transport.HandshakeVia, "aether-nat64": opts.Transport.NAT64, "aether-opener": opts.Transport.Opener}[flagName]
+		if saved == "" {
+			saved = "auto"
+			if flagName == "aether-handshake-via" {
+				saved = "off"
+			}
+		}
 		if t.rememberConnect(flagName, saved) {
 			t.notice, t.noticeTone = "Saved: "+flagName+" "+saved+" · applies on next connect", toneInfo
 		}

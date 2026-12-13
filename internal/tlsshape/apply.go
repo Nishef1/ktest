@@ -51,14 +51,18 @@ func chosenSNI(o Options, r *Result) string {
 // their name: with ECH the visible name is the ECH key's, not --masque-sni.
 func Apply(profiles []aether.Profile, o Options, r *Result) []aether.Profile {
 	manifest, err := aether.AndroidBundleManifest()
-	return applyProfiles(profiles, o, r, err == nil && supportsMultiSNI(manifest.Version))
+	modern := err == nil && SupportsModernCore(manifest.Version)
+	return applyTransportOptions(applyProfiles(profiles, o, r, modern), o.Transport, modern)
 }
 
 func ApplyForCore(profiles []aether.Profile, o Options, r *Result, version string) []aether.Profile {
-	return applyProfiles(profiles, o, r, supportsMultiSNI(version))
+	modern := SupportsModernCore(version)
+	return applyTransportOptions(applyProfiles(profiles, o, r, modern), o.Transport, modern)
 }
 
-func supportsMultiSNI(version string) bool {
+func supportsMultiSNI(version string) bool { return SupportsModernCore(version) }
+
+func SupportsModernCore(version string) bool {
 	parts := strings.Split(strings.TrimPrefix(version, "v"), ".")
 	if len(parts) != 3 {
 		return false
@@ -67,6 +71,37 @@ func supportsMultiSNI(version string) bool {
 	minor, errMinor := strconv.Atoi(parts[1])
 	_, errPatch := strconv.Atoi(parts[2])
 	return errMajor == nil && errMinor == nil && errPatch == nil && (major > 2 || major == 2 && minor >= 5)
+}
+
+func applyTransportOptions(profiles []aether.Profile, o aether.TransportOptions, modern bool) []aether.Profile {
+	if o == (aether.TransportOptions{}) {
+		return profiles
+	}
+	out := make([]aether.Profile, 0, len(profiles))
+	for _, p := range profiles {
+		h3 := overMasque(p) && strings.HasSuffix(p.Transport(), "-h3")
+		gool := p.Transport() == "gool-h2" || p.Transport() == "gool-h3"
+		handshake := h3 && p.ChainFlag() == "" && o.HandshakeVia != ""
+		nat64 := gool && o.NAT64 != ""
+		opener := h3 && o.Opener != ""
+		if !modern && (handshake || nat64 || opener) {
+			continue
+		}
+		if handshake && (p.Has("-6") || p.Has("--upstream")) {
+			continue
+		}
+		if handshake {
+			p.Args = append(removeTLSFlags(p.Args, false, "--handshake-via"), "--handshake-via", o.HandshakeVia)
+		}
+		if nat64 {
+			p.Args = append(removeTLSFlags(p.Args, false, "--nat64"), "--nat64", o.NAT64)
+		}
+		if opener {
+			p.Args = append(removeTLSFlags(p.Args, false, "--opener"), "--opener", o.Opener)
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 func orderedSNIs(o Options, r *Result) []string {

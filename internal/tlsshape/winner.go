@@ -143,7 +143,17 @@ func ActiveSummary(p aether.Profile) string {
 	if strings.Contains(name, ",") {
 		label = "SNI candidates "
 	}
-	return fp + " · " + label + name + " · fragment " + fragment
+	summary := fp + " · " + label + name + " · fragment " + fragment
+	for _, option := range []struct{ flag, label string }{
+		{"--handshake-via", "handshake via"},
+		{"--nat64", "NAT64"},
+		{"--opener", "H3 opener"},
+	} {
+		if value := p.Value(option.flag); value != "" {
+			summary += " · " + option.label + " " + value
+		}
+	}
+	return summary
 }
 
 // HistoryKey retains stable core/profile identity while refusing to reuse

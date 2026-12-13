@@ -26,8 +26,33 @@ func ValidateAetherTLS(fingerprint, masqueSNI, fragment string) error {
 	return err
 }
 
+func AetherCoreVersion() string {
+	m, err := aether.AndroidBundleManifest()
+	if err != nil {
+		return ""
+	}
+	return m.Version
+}
+
+func AetherModernOptionsAvailable() bool {
+	return tlsshape.SupportsModernCore(AetherCoreVersion())
+}
+
+func ValidateAetherTransport(handshakeVia, nat64, opener string) error {
+	_, err := aether.ParseTransportOptions(handshakeVia, nat64, opener)
+	return err
+}
+
 func SetAetherTLS(fingerprint, masqueSNI, fragment string) error {
+	return SetAetherTLSAdvanced(fingerprint, masqueSNI, fragment, "", "", "")
+}
+
+func SetAetherTLSAdvanced(fingerprint, masqueSNI, fragment, handshakeVia, nat64, opener string) error {
 	o, err := tlsshape.ParseOptions(fingerprint, masqueSNI, fragment)
+	if err != nil {
+		return err
+	}
+	o.Transport, err = aether.ParseTransportOptions(handshakeVia, nat64, opener)
 	if err != nil {
 		return err
 	}

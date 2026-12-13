@@ -80,3 +80,65 @@ func ExposeChain(p Profile, args []string, port int) ([]string, error) {
 	}
 	return append(out, bind, fmt.Sprintf("127.0.0.1:%d", port)), nil
 }
+
+type TransportOptions struct {
+	HandshakeVia string
+	NAT64        string
+	Opener       string
+}
+
+func ParseTransportOptions(handshakeVia, nat64, opener string) (TransportOptions, error) {
+	o := TransportOptions{
+		HandshakeVia: strings.ToUpper(strings.TrimSpace(handshakeVia)),
+		NAT64:        strings.ToUpper(strings.TrimSpace(nat64)),
+		Opener:       strings.ToLower(strings.TrimSpace(opener)),
+	}
+	if o.HandshakeVia == "" || o.HandshakeVia == "OFF" || o.HandshakeVia == "AUTO" {
+		o.HandshakeVia = ""
+	} else if _, err := NormalizeRegion(o.HandshakeVia); err != nil {
+		return TransportOptions{}, errors.New("H3 handshake region must be off or a two-letter country code")
+	}
+	switch o.NAT64 {
+	case "", "AUTO":
+		o.NAT64 = ""
+	case "OFF":
+		o.NAT64 = "off"
+	default:
+		var countries []string
+		seen := map[string]bool{}
+		for _, code := range strings.Split(o.NAT64, ",") {
+			code = strings.TrimSpace(code)
+			switch code {
+			case "NL", "GB", "FI", "US":
+			default:
+				return TransportOptions{}, errors.New("Gool NAT64 must be auto, off, NL, GB, FI, US or a list of these countries")
+			}
+			if !seen[code] {
+				countries = append(countries, code)
+				seen[code] = true
+			}
+		}
+		o.NAT64 = strings.Join(countries, ",")
+	}
+	switch o.Opener {
+	case "", "auto":
+		o.Opener = ""
+	case "off", "stun", "quic-v2":
+	default:
+		return TransportOptions{}, errors.New("H3 opener must be auto, stun, quic-v2 or off")
+	}
+	return o, nil
+}
+
+func (o TransportOptions) Key() string {
+	if o == (TransportOptions{}) {
+		return ""
+	}
+	return "|" + o.HandshakeVia + "|" + o.NAT64 + "|" + o.Opener
+}
+
+func (p Profile) HandshakeUsesPsiphon() bool {
+	v := p.Value("--handshake-via")
+	code, err := NormalizeRegion(v)
+	return err == nil && code != ""
+}

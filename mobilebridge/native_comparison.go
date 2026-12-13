@@ -240,7 +240,7 @@ func AetherTLSCapabilities(nativeDir string) (string, error) {
 		return "", err
 	}
 	lines := []string{"PattNG Aether " + paths.Version}
-	for _, flag := range []string{"--tls-ciphers", "--tls13-ciphers", "--tls-groups", "--tls-key-shares", "--tls-sigalgs", "--tls-cert-compression", "--tls-alps", "--enable-ech-grease", "--disable-extension-permutation", "--tls-verify"} {
+	for _, flag := range []string{"--tls-ciphers", "--tls13-ciphers", "--tls-groups", "--tls-key-shares", "--tls-sigalgs", "--tls-cert-compression", "--tls-alps", "--enable-ech-grease", "--disable-extension-permutation", "--tls-verify", "--masque-sni", "--handshake-via", "--nat64", "--opener"} {
 		state := "not advertised"
 		if known[flag] {
 			state = "available"
