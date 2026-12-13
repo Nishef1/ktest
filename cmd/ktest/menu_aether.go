@@ -280,7 +280,7 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 }
 
 func (t *terminal) aetherRouteMenu(in *input) bool {
-	keys := []string{"masque_country", "wg_country", "mim_country", "wiw_country", "exit_seconds", "masque_peer", "wg_peer", "gool_peer", "mim_peers", "wiw_peers"}
+	keys := []string{"masque_country", "wg_country", "mim_country", "wiw_country", "exit_seconds", "masque_peer", "wg_peer", "gool_peer", "mim_peers", "wiw_peers", "masque_mtu", "gool_mtu", "mim_mtu"}
 	for {
 		t.ui.menuViewHeight(34)
 		t.ui.Heading("Aether country and endpoint policies", "Auto leaves selection to the official core.")
@@ -308,7 +308,7 @@ func (t *terminal) aetherRouteMenu(in *input) bool {
 			continue
 		}
 		key := keys[i-1]
-		t.ui.Printf("  %s (auto clears; countries NL,GB or !IR; peer IP:port) > ", key)
+		t.ui.Printf("  %s (auto clears; countries NL,GB or !IR; peer IP:port; MTU 1280–1500) > ", key)
 		value, ok := in.read()
 		if !ok {
 			return false

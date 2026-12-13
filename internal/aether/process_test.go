@@ -46,3 +46,14 @@ func TestManagedEnvironmentRejectsStaleNativeOverrides(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestedMTUIsScopedToProfile(t *testing.T) {
+	p := Profile{Label: "MASQUE · outer MTU 1400 through local anti-DPI"}
+	if p.RequestedMTU() != "1400" || (Profile{Label: "WireGuard"}).RequestedMTU() != "" {
+		t.Fatal("MTU not scoped to selected profile")
+	}
+	r, err := ParseRouteOptions(`{"masque_mtu":"1400","gool_mtu":"1280","mim_mtu":"auto"}`)
+	if err != nil || r.MTUForTransport("masque-h2") != "1400" || r.MTUForTransport("gool-h3") != "1280" || r.MTUForTransport("wireguard") != "" {
+		t.Fatal(r, err)
+	}
+}

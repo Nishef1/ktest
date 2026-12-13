@@ -637,7 +637,7 @@ func (m *warpManager) startProfile(ctx context.Context, i int, p aetherProfile) 
 		if logFile != nil {
 			defer logFile.Close()
 		}
-		rc.err = aether.Run(cctx, aetherBinary(m.o.base), args, io.MultiWriter(logs, progress))
+		rc.err = aether.RunWithMTU(cctx, aetherBinary(m.o.base), args, p.RequestedMTU(), io.MultiWriter(logs, progress))
 	}()
 	// Once the VPN is back, unfinished discovery attempts must stop. Do not
 	// cancel a transport that has already passed try() and is carrying the VPN.

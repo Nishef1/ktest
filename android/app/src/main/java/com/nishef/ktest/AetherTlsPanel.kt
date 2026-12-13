@@ -192,15 +192,17 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             val fields = listOf("masque_country" to "MASQUE country", "wg_country" to "WireGuard country",
                 "mim_country" to "MiM country", "wiw_country" to "WARP-in-WARP country",
                 "exit_seconds" to "Country recheck seconds (60–86400)", "masque_peer" to "MASQUE peer",
-                "wg_peer" to "WireGuard peer", "gool_peer" to "Gool inner peer", "mim_peers" to "MiM peers", "wiw_peers" to "WARP-in-WARP peers")
+                "wg_peer" to "WireGuard peer", "gool_peer" to "Gool inner peer", "mim_peers" to "MiM peers", "wiw_peers" to "WARP-in-WARP peers",
+                "masque_mtu" to "MASQUE outer MTU", "gool_mtu" to "Gool outer MTU", "mim_mtu" to "MiM outer MTU")
             val values = remember(state.routes) { runCatching { JSONObject(state.routes) }.getOrElse { JSONObject() } }
             fields.forEach { (key, label) ->
                 OutlinedTextField(value = values.optString(key), onValueChange = { value ->
                     state.routes = JSONObject(values.toString()).put(key, value).toString()
                     message = ""; error = ""
                 }, modifier = Modifier.fillMaxWidth(), label = { Text(label) }, placeholder = { Text("Auto") },
-                    singleLine = true, enabled = canMeasure && !busy)
+                    singleLine = true, enabled = canMeasure && !busy && (!key.endsWith("_mtu") || modernCore))
             }
+            Note("MTU applies to MASQUE outer hops on Aether 2.5+. H3 is capped by the core. WireGuard inner MTU remains controlled by upstream.")
         }
         var savedExpanded by remember { mutableStateOf(false) }
         SecondaryButton(if (savedExpanded) "Hide saved values" else "Show saved values",

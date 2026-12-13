@@ -15,8 +15,15 @@ import (
 // Run is the original Aether launcher, with explicit client-owned paths and
 // context. Registration output must use RunEnrollment, not a UI/log writer.
 func Run(ctx context.Context, binary string, args []string, output io.Writer) error {
+	return RunWithMTU(ctx, binary, args, "", output)
+}
+
+func RunWithMTU(ctx context.Context, binary string, args []string, mtu string, output io.Writer) error {
 	cmd := coreprocess.Command(ctx, binary, args...)
 	cmd.Env = managedEnvironment(args)
+	if mtu != "" {
+		cmd.Env = append(cmd.Env, "AETHER_MASQUE_MTU="+mtu)
+	}
 	cmd.Stdout, cmd.Stderr = output, output
 	return coreprocess.Run(cmd)
 }

@@ -197,6 +197,9 @@ type RouteOptions struct {
 	GoolPeer      string `json:"gool_peer,omitempty"`
 	MimPeers      string `json:"mim_peers,omitempty"`
 	WiWPeers      string `json:"wiw_peers,omitempty"`
+	MasqueMTU     string `json:"masque_mtu,omitempty"`
+	GoolMTU       string `json:"gool_mtu,omitempty"`
+	MimMTU        string `json:"mim_mtu,omitempty"`
 }
 
 func (r RouteOptions) Key() string {
@@ -242,6 +245,12 @@ func ParseRouteOptions(raw string) (RouteOptions, error) {
 			dest = &r.MimPeers
 		case "wiw_peers":
 			dest = &r.WiWPeers
+		case "masque_mtu":
+			dest = &r.MasqueMTU
+		case "gool_mtu":
+			dest = &r.GoolMTU
+		case "mim_mtu":
+			dest = &r.MimMTU
 		default:
 			return r, fmt.Errorf("unknown Aether route setting %q", key)
 		}
@@ -260,6 +269,14 @@ func ParseRouteOptions(raw string) (RouteOptions, error) {
 					return r, errors.New("exit recheck must be 60–86400 seconds or auto")
 				}
 				value = strconv.Itoa(seconds)
+			}
+		case strings.HasSuffix(key, "_mtu"):
+			if value != "" {
+				mtu, e := strconv.Atoi(value)
+				if e != nil || mtu < 1280 || mtu > 1500 {
+					return r, errors.New("MASQUE outer MTU must be 1280–1500 or auto")
+				}
+				value = strconv.Itoa(mtu)
 			}
 		default:
 			value, err = normalizePeers(value, strings.HasSuffix(key, "_peers"))
@@ -310,4 +327,32 @@ func PeerMatchesFamily(p Profile, peer string) bool {
 	first, _, _ := strings.Cut(peer, ",")
 	addr, err := netip.ParseAddrPort(first)
 	return err == nil && !(p.Has("-6") && addr.Addr().Is4() || p.Has("-4") && addr.Addr().Is6())
+}
+
+func (r RouteOptions) MTUForTransport(method string) string {
+	switch method {
+	case "masque-h2", "masque-h3":
+		return r.MasqueMTU
+	case "gool-h2", "gool-h3":
+		return r.GoolMTU
+	case "mim-h2", "mim-h3":
+		return r.MimMTU
+	}
+	return ""
+}
+
+func (p Profile) RequestedMTU() string {
+	const marker = " · outer MTU "
+	_, tail, ok := strings.Cut(p.Label, marker)
+	if !ok {
+		return ""
+	}
+	value := strings.Fields(tail)
+	if len(value) != 0 {
+		mtu, err := strconv.Atoi(value[0])
+		if err == nil && mtu >= 1280 && mtu <= 1500 {
+			return strconv.Itoa(mtu)
+		}
+	}
+	return ""
 }

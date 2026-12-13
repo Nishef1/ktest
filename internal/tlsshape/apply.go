@@ -89,7 +89,8 @@ func applyTransportOptions(profiles []aether.Profile, o aether.TransportOptions,
 		}
 		exitLoc := p.ChainFlag() == "" && country != ""
 		opener := h3 && o.Opener != ""
-		if !modern && (handshake || nat64 || opener || (gool && exitLoc)) {
+		mtu := o.Routes.MTUForTransport(p.Transport())
+		if !modern && (handshake || nat64 || opener || mtu != "" || (gool && exitLoc)) {
 			continue
 		}
 		if handshake && (p.Has("-6") || p.Has("--upstream")) {
@@ -115,6 +116,9 @@ func applyTransportOptions(profiles []aether.Profile, o aether.TransportOptions,
 		}
 		if opener {
 			p.Args = append(removeTLSFlags(p.Args, false, "--opener"), "--opener", o.Opener)
+		}
+		if mtu != "" {
+			p.Label += " · outer MTU " + mtu
 		}
 		out = append(out, p)
 	}

@@ -554,7 +554,7 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 		}
 		// Raw native output can contain identifiers or credentials. Only
 		// redacted warnings reach the UI; nothing goes to logcat or storage.
-		n.err = aether.Run(runCtx, paths.Aether, args, n.log)
+		n.err = aether.RunWithMTU(runCtx, paths.Aether, args, p.RequestedMTU(), n.log)
 	}()
 	return n, nil
 }
