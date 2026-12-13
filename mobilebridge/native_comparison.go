@@ -311,10 +311,18 @@ func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep boo
 			ready = append(ready, p)
 		}
 	}
+	manifest, manifestErr := aether.AndroidBundleManifest()
+	measureMTU := deep && manifestErr == nil && tlsshape.SupportsModernCore(manifest.Version) &&
+		(method == "masque-h2" || method == "gool-h2") &&
+		currentAetherTLS().Transport.Routes.MTUForTransport(method) == ""
+	scanLimit := limit
+	if measureMTU {
+		scanLimit -= 2
+	}
 	if method == "masque-h2" {
-		profiles, untested = comparisonSNICandidatesLimit(ready, currentAetherTLS().SNI, limit)
+		profiles, untested = comparisonSNICandidatesLimit(ready, currentAetherTLS().SNI, scanLimit)
 	} else {
-		profiles = transportComparisonCandidates(ready, method, limit)
+		profiles = transportComparisonCandidates(ready, method, scanLimit)
 	}
 	if len(profiles) == 0 {
 		return "", errors.New("no compatible profile with an existing identity; connect the selected transport once first")
@@ -324,7 +332,20 @@ func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep boo
 		lines = append(lines, "Not tested in this bounded run: "+strings.Join(untested, ", "))
 	}
 	var best nativeComparisonSample
-	for i, p := range profiles {
+	for i := 0; i < len(profiles) || measureMTU; i++ {
+		if i == len(profiles) {
+			measureMTU = false
+			if best.successes == 0 || ctx.Err() != nil {
+				break
+			}
+			variants := measuredMTUCandidates(best.profile)
+			if len(variants) == 0 {
+				break
+			}
+			lines = append(lines, "Testing alternative tunnel MTUs on the strongest completed H2 route.")
+			profiles = append(profiles, variants...)
+		}
+		p := profiles[i]
 		if ctx.Err() != nil {
 			for _, remaining := range profiles[i:] {
 				lines = append(lines, "NOT TESTED · "+comparisonLabel(remaining))
@@ -334,7 +355,7 @@ func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep boo
 		if nativeTLSHistoryKey(o) != key {
 			return "", errors.New("network or settings changed; comparison discarded")
 		}
-		setNativeCompareStatus(fmt.Sprintf("Candidate %d/%d · %s", i+1, len(profiles), comparisonLabel(p)))
+		setNativeCompareStatus(fmt.Sprintf("Candidate %d (max %d) · %s", i+1, limit, comparisonLabel(p)))
 		attempt, stop := context.WithTimeout(ctx, attemptBudget)
 		candidate := o
 		launch := p
@@ -359,7 +380,7 @@ func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep boo
 			lines = append(lines, verdict+" · "+comparisonLabel(p)+": HTTPS exit not verified: "+err.Error())
 			continue
 		}
-		setNativeCompareStatus(fmt.Sprintf("Candidate %d/%d · checking HTTPS and transfer", i+1, len(profiles)))
+		setNativeCompareStatus(fmt.Sprintf("Candidate %d (max %d) · checking HTTPS and transfer", i+1, limit))
 		sample := nativeComparisonSample{profile: p}
 		_, portText, _ := net.SplitHostPort(core.address)
 		port, _ := strconv.Atoi(portText)
@@ -395,7 +416,15 @@ func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep boo
 			verdict = "VERIFIED"
 		}
 		lines = append(lines, fmt.Sprintf("%s · %s: exit %s · %d/%d requests · %d ms · %.0f KiB/s (0 = not measured)", verdict, comparisonLabel(p), checked.Region, sample.successes, sample.attempts, sample.latency.Milliseconds(), sample.bytesPerSecond/1024))
-		if sample.successes > 0 && (best.successes == 0 || betterNativeSample(sample, best)) {
+		better := best.successes == 0 || betterNativeSample(sample, best)
+		if p.MTU != "" && best.successes > 0 && sample.successes == best.successes && sample.attempts == best.attempts {
+			if sample.bytesPerSecond > 0 && best.bytesPerSecond > 0 {
+				better = sample.bytesPerSecond >= 1.15*best.bytesPerSecond
+			} else {
+				better = float64(sample.latency) <= 0.85*float64(best.latency)
+			}
+		}
+		if sample.successes > 0 && better {
 			best = sample
 		}
 	}

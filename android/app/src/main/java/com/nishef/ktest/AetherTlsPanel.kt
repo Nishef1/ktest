@@ -391,8 +391,15 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         }
         Segmented(listOf("quick" to "Quick", "deep" to "Deep"), depth,
             { depth = it }, enabled = !busy)
-        Note(if (depth == "deep") "Up to 8 candidates · 8 minutes · HTTPS and transfer verification"
-            else "Up to 3 candidates · 2 minutes · HTTPS and transfer verification")
+        Note(when {
+            transport.startsWith("gool-") && depth == "deep" -> "Up to 4 candidates · 8 minutes · HTTPS and transfer verification"
+            transport.startsWith("gool-") -> "Up to 2 candidates · 4 minutes · HTTPS and transfer verification"
+            depth == "deep" -> "Up to 8 candidates · 8 minutes · HTTPS and transfer verification"
+            else -> "Up to 3 candidates · 2 minutes · HTTPS and transfer verification"
+        })
+        if (depth == "deep" && transport in setOf("masque-h2", "gool-h2")) {
+            Note("With MTU set to Auto and a compatible core, completed H2 routes may be compared at alternative tunnel MTUs. A manual MTU is kept unchanged.")
+        }
         PrimaryButton(if (comparing) "Comparing routes…" else "Find and save best route", {
             if (canStart() && !busy && !state.dirty && !customTLS) {
                 busy = true

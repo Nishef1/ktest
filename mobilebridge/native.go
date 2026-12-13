@@ -311,7 +311,14 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		if err != nil {
 			return nil, err
 		}
-		profiles = restoreMeasuredSNICandidate(profiles, o.privateDir, hintKey, currentAetherTLS().SNI)
+		sni := currentAetherTLS().SNI
+		profiles = restoreMeasuredSNICandidate(profiles, o.privateDir, hintKey, sni)
+		if manifest, err := aether.AndroidBundleManifest(); err == nil && tlsshape.SupportsModernCore(manifest.Version) {
+			profiles = restoreMeasuredMTUCandidate(profiles, o.privateDir, hintKey, o.method, sni)
+			if viaCarrier && directKey != hintKey {
+				profiles = restoreMeasuredMTUCandidate(profiles, o.privateDir, directKey, o.method, sni)
+			}
+		}
 		return nativeAutoAttemptProfiles(profiles), nil
 	}
 	attempts, err := build("", "")

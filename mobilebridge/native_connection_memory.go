@@ -118,6 +118,54 @@ func restoreMeasuredSNICandidate(profiles []aether.Profile, dir, key, sni string
 	return profiles
 }
 
+func measuredMTUCandidates(p aether.Profile) []aether.Profile {
+	if p.MTU != "" || (p.Method() != "masque-h2" && p.Method() != "gool-h2") {
+		return nil
+	}
+	out := make([]aether.Profile, 0, 2)
+	for _, mtu := range []string{"1360", "1280"} {
+		q := p
+		q.MTU = mtu
+		q.Label += " · tunnel MTU " + mtu
+		out = append(out, q)
+	}
+	return out
+}
+
+func restoreMeasuredMTUCandidate(profiles []aether.Profile, dir, key, method, sni string) []aether.Profile {
+	if key == "" {
+		return profiles
+	}
+	if method == "" || method == "auto" {
+		method = "masque-h2"
+	}
+	hint, ok := freshNativeHint(dir, nativeMeasuredKey(key, method))
+	if !ok {
+		return profiles
+	}
+	candidates := append([]aether.Profile(nil), profiles...)
+	if method == "masque-h2" && strings.Contains(sni, ",") {
+		pinned, _ := comparisonSNICandidatesLimit(profiles, sni, 8)
+		candidates = append(candidates, pinned...)
+	}
+	for _, p := range candidates {
+		if p.Method() != method {
+			continue
+		}
+		for _, q := range measuredMTUCandidates(p) {
+			if tlsshape.HistoryKey(measuredNativeProfile(q)) == hint.ID {
+				for _, existing := range profiles {
+					if tlsshape.HistoryKey(existing) == tlsshape.HistoryKey(q) {
+						return profiles
+					}
+				}
+				return append(profiles, q)
+			}
+		}
+	}
+	return profiles
+}
+
 func nativeMeasuredKey(key, method string) string {
 	if key == "" {
 		return ""

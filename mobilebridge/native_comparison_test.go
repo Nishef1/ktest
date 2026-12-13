@@ -108,3 +108,24 @@ func TestTransportComparisonIncludesDirectAndUDPMask(t *testing.T) {
 		t.Fatal("unrelated WireGuard success suppressed selected H3 benchmark")
 	}
 }
+
+func TestMeasuredMTURequiresCompatibleProfile(t *testing.T) {
+	p := aether.Profile{Label: "H2", Args: []string{"--masque", "--h2"}}
+	variants := measuredMTUCandidates(p)
+	if len(variants) != 2 || p.MTU != "" {
+		t.Fatal("unexpected MTU candidates")
+	}
+	dir := t.TempDir()
+	key := "network"
+	if err := saveNativeTLSHistory(dir, nativeMeasuredKey(key, "masque-h2"), measuredNativeProfile(variants[0])); err != nil {
+		t.Fatal(err)
+	}
+	got := restoreMeasuredMTUCandidate([]aether.Profile{p}, dir, key, "masque-h2", "auto")
+	if len(got) != 2 || got[1].MTU != "1360" {
+		t.Fatal("verified MTU not restored")
+	}
+	p.MTU = "1400"
+	if got := restoreMeasuredMTUCandidate([]aether.Profile{p}, dir, key, "masque-h2", "auto"); len(got) != 1 || got[0].MTU != "1400" {
+		t.Fatal("manual MTU changed")
+	}
+}

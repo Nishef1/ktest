@@ -177,6 +177,9 @@ func ActiveSummary(p aether.Profile) string {
 			summary += " · " + option.label + " " + value
 		}
 	}
+	if mtu := p.RequestedMTU(); mtu != "" {
+		summary += " · tunnel MTU " + mtu
+	}
 	return summary
 }
 
