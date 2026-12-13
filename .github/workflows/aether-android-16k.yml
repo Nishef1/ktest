@@ -1,17 +1,14 @@
 name: Build 16K Aether Android component
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/aether-android-16k.yml
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: aether-android-v2.5.1-16k
+  group: aether-android-v2.5.1-16k-${{ github.run_id }}
   cancel-in-progress: false
 
 env:
@@ -117,43 +114,5 @@ jobs:
           name: ${{ matrix.archive }}
           path: aether-dist/${{ matrix.archive }}
           if-no-files-found: error
+          retention-days: 14
 
-  pin:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: main
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          path: aether-dist
-          merge-multiple: true
-      - name: Verify and pin rebuilt archives
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tag="aether-android-$AETHER_VERSION-16k"
-          python3 android/scripts/update-aether-release.py --version "$AETHER_VERSION" --android-only --local-archives aether-dist --source-commit "$AETHER_COMMIT" --write
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Component tag already exists; do not replace published binaries"
-            exit 1
-          fi
-          gh release create "$tag" aether-dist/*.tar.gz --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Aether Android $AETHER_VERSION (16 KB aligned component)" --notes "Rebuilt from patterniha/Aether commit $AETHER_COMMIT with NDK $NDK_VERSION. Component archives only; not a KTest app release. Corresponding source: https://github.com/patterniha/Aether/tree/$AETHER_COMMIT"
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > component-assets.json
-          python3 - <<'PY'
-          import json, pathlib, hashlib
-          manifest = json.loads(pathlib.Path("internal/aether/android-cores.json").read_text())
-          assets = {a["name"]: a for a in json.loads(pathlib.Path("component-assets.json").read_text())["assets"]}
-          for entry in manifest["abis"].values():
-              asset = assets[entry["archive"]]
-              if asset.get("size") != pathlib.Path("aether-dist", entry["archive"]).stat().st_size or asset.get("digest") != "sha256:" + entry["sha256"]:
-                  raise ValueError("published artifact digest mismatch")
-          PY
-          git diff --check
-          git add internal/aether/android-cores.json
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Pin Android Aether $AETHER_VERSION rebuilt from exact Patterniha source"
-          git push origin HEAD:main

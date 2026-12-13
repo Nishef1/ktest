@@ -9,10 +9,6 @@ run-name: ${{ inputs.version && format('Build ALL v{0}', inputs.version) || 'Bui
 on:
   push:
     branches: [main]
-  workflow_run:
-    workflows: [Build 16K Aether Android component]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
     inputs:
       version:
@@ -34,14 +30,12 @@ permissions:
   contents: read
 jobs:
   android:
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main')
     uses: ./.github/workflows/android-build.yml
     secrets: inherit
     with:
       version: ${{ inputs.version }}
       version_code: ${{ inputs.version_code }}
   windows:
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main')
     uses: ./.github/workflows/windows-portable.yml
     with:
       version: ${{ inputs.version }}
@@ -55,7 +49,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           path: release
-          pattern: "${{ inputs.version && format('*v{0}*', inputs.version) || '*' }}"
+          pattern: "KTest-*"
           merge-multiple: true
       - name: List the build
         shell: bash

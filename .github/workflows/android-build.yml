@@ -18,7 +18,10 @@ on:
 permissions:
   contents: read
 jobs:
+  aether:
+    uses: ./.github/workflows/aether-android-16k.yml
   build:
+    needs: aether
     runs-on: ubuntu-latest
     steps:
       - name: Require and prepare dedicated preview signer
@@ -91,12 +94,23 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: aether-android-*.tar.gz
+          path: aether-dist
+          merge-multiple: true
+      - name: Pin verified Aether 2.5.1 archives for this APK
+        run: |
+          set -euo pipefail
+          python3 android/scripts/update-aether-release.py --version v2.5.1 --android-only --local-archives aether-dist --source-commit 8e95ace78b912605618f415367723e8ce71f9a99 --write
+          cache=dist/android-native-cache/ktest/aether-android-v2.5.1-16k
+          mkdir -p "$cache"
+          cp aether-dist/*.tar.gz "$cache/"
+          python3 android/scripts/prepare-native-cores.py --abis arm64-v8a
       - name: Validate Go mobile API
         run: |
           gofmt -w mobilebridge
           go test ./mobilebridge ./internal/pathdiag
-      - name: Verify and pin PattNG Xray before compiling Go JNI
-        run: python3 android/scripts/prepare-native-cores.py --abis arm64-v8a
       - name: Build Go mobile AAR
         run: |
           export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/30.0.16248370"
