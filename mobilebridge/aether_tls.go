@@ -285,7 +285,7 @@ func aetherTLSResultsForOptions(privateDir string, o tlsshape.Options) string {
 	appendTrials := func(family string, result tlsshape.Result) {
 		lines = append(lines, family)
 		for _, t := range result.Trials {
-			lines = append(lines, fmt.Sprintf("%s · %d/%d · %.0f ms", t.Shape, t.OK, t.Attempts, t.MS))
+			lines = append(lines, fmt.Sprintf("%s · TLS replies %d/%d · %.0f ms (not tunnel proof)", t.Shape, t.OK, t.Attempts, t.MS))
 		}
 	}
 	appendTrials("IPv4 carrier", r)
@@ -314,7 +314,7 @@ func summarizeCalibration(r tlsshape.Result) string {
 		return v
 	}
 	if winner, ok := tlsshape.Winner(&r, currentAetherTLS()); ok {
-		return fmt.Sprintf("Saved measured winner: %s · %d/%d gateway replies · %.0f ms. Real tunnel verification still required.", winner.Shape, winner.OK, winner.Attempts, winner.MS)
+		return fmt.Sprintf("Saved preliminary TLS candidate: %s · %d/%d gateway replies · %.0f ms. Real tunnel verification still required.", winner.Shape, winner.OK, winner.Attempts, winner.MS)
 	}
 	passed := 0
 	for _, t := range r.Trials {

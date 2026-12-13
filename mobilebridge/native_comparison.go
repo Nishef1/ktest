@@ -63,6 +63,49 @@ func nativeComparisonCandidates(profiles []aether.Profile) []aether.Profile {
 	return out
 }
 
+func comparisonSNICandidates(profiles []aether.Profile, sni string) ([]aether.Profile, []string) {
+	if sni == tlsshape.Auto || sni == "" {
+		return nativeComparisonCandidates(profiles), nil
+	}
+	names, err := tlsshape.ParseSNIs(sni)
+	if err != nil {
+		return nil, nil
+	}
+	base := nativeComparisonCandidates(profiles)
+	if len(base) == 0 {
+		return nil, names
+	}
+	if len(names) == 1 {
+		return base, nil
+	}
+	out := make([]aether.Profile, 0, min(3, len(names)))
+	for _, name := range names[:min(3, len(names))] {
+		p := base[0]
+		args := make([]string, 0, len(p.Args))
+		for i := 0; i < len(p.Args); i++ {
+			flag, _, inline := strings.Cut(p.Args[i], "=")
+			if flag == "--masque-sni" {
+				if !inline {
+					i++
+				}
+				continue
+			}
+			args = append(args, p.Args[i])
+		}
+		p.Args = append(args, "--masque-sni", name)
+		out = append(out, p)
+	}
+	return out, names[len(out):]
+}
+
+func comparisonLabel(p aether.Profile) string {
+	name := p.Value("--masque-sni")
+	if name == "" {
+		name = "core default"
+	}
+	return fmt.Sprintf("%s · SNI %s · %s", p.Label, name, tlsshape.ActiveSummary(p))
+}
+
 type nativeComparisonSample struct {
 	profile             aether.Profile
 	successes, attempts int
@@ -158,14 +201,21 @@ func CompareAetherNative(nativeDir, privateDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	profiles = nativeComparisonCandidates(profiles)
+	profiles = eligibleOuterProfiles(profiles, currentOuterIPv6())
+	profiles, untested := comparisonSNICandidates(profiles, currentAetherTLS().SNI)
 	if len(profiles) == 0 || !aether.ReadyIdentity(profiles[0], o.stateDir) {
 		return "", errors.New("a valid existing MASQUE identity is required; connect Aether once first")
 	}
-	var lines []string
+	lines := []string{"Real MASQUE H2 verification (not a TLS-only test)."}
+	if len(untested) > 0 {
+		lines = append(lines, "Not tested in this bounded run: "+strings.Join(untested, ", "))
+	}
 	var best nativeComparisonSample
-	for _, p := range profiles {
+	for i, p := range profiles {
 		if ctx.Err() != nil {
+			for _, remaining := range profiles[i:] {
+				lines = append(lines, "NOT TESTED · "+comparisonLabel(remaining))
+			}
 			break
 		}
 		if nativeTLSHistoryKey(o) != key {
@@ -178,14 +228,14 @@ func CompareAetherNative(nativeDir, privateDir string) (string, error) {
 		core, err := launchNative(attempt, "aether", candidate)
 		if err != nil {
 			stop()
-			lines = append(lines, p.Label+": startup failed")
+			lines = append(lines, "FAILED · "+comparisonLabel(p)+": startup failed: "+err.Error())
 			continue
 		}
-		_, err = waitNative(attempt, "aether", core)
+		checked, err := waitNative(attempt, "aether", core)
 		stop()
 		if err != nil {
 			core.stop()
-			lines = append(lines, p.Label+": HTTPS exit not verified")
+			lines = append(lines, "FAILED · "+comparisonLabel(p)+": HTTPS exit not verified: "+err.Error())
 			continue
 		}
 		sample := nativeComparisonSample{profile: p}
@@ -209,12 +259,16 @@ func CompareAetherNative(nativeDir, privateDir string) (string, error) {
 		select {
 		case <-core.done:
 			core.stop()
-			lines = append(lines, p.Label+": core stopped during sampling")
+			lines = append(lines, "FAILED · "+comparisonLabel(p)+": core stopped during sampling")
 			continue
 		default:
 		}
 		core.stop()
-		lines = append(lines, fmt.Sprintf("%s: %d/%d requests · %d ms · %.0f KiB/s (0 = not measured)", p.Label, sample.successes, sample.attempts, sample.latency.Milliseconds(), sample.bytesPerSecond/1024))
+		verdict := "LIMITED"
+		if sample.successes > 0 {
+			verdict = "VERIFIED"
+		}
+		lines = append(lines, fmt.Sprintf("%s · %s: exit %s · %d/%d requests · %d ms · %.0f KiB/s (0 = not measured)", verdict, comparisonLabel(p), checked.Region, sample.successes, sample.attempts, sample.latency.Milliseconds(), sample.bytesPerSecond/1024))
 		if sample.successes > 0 && (best.successes == 0 || betterNativeSample(sample, best)) {
 			best = sample
 		}
@@ -224,6 +278,9 @@ func CompareAetherNative(nativeDir, privateDir string) (string, error) {
 	}
 	if best.successes == 0 {
 		return strings.Join(lines, "\n") + "\nNo usable native sample; no winner saved.", nil
+	}
+	if strings.Contains(currentAetherTLS().SNI, ",") {
+		return strings.Join(lines, "\n") + "\nVerified candidate: " + comparisonLabel(best.profile) + ". Select that single SNI to require it; no pool-wide winner saved.", nil
 	}
 	if err := saveNativeTLSHistory(privateDir, key+"|measured-v1", measuredNativeProfile(best.profile)); err != nil {
 		return "", fmt.Errorf("native comparison winner could not be saved: %w", err)

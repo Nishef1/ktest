@@ -33,3 +33,19 @@ func TestNativeComparisonCandidatesAreBoundedAndDiverse(t *testing.T) {
 		t.Fatalf("unexpected native comparison inventory: %v", got)
 	}
 }
+
+func TestManualSNIsAreComparedIndependently(t *testing.T) {
+	p := aether.Profile{Label: "H2", Args: []string{"--masque", "--h2", "--masque-sni", "example.com,example.org"}}
+	got, untested := comparisonSNICandidates([]aether.Profile{p}, "microsoft.com,chatgpt.com,example.org,example.net")
+	if len(got) != 3 || len(untested) != 1 || untested[0] != "example.net" {
+		t.Fatalf("unexpected comparison inventory: %+v / %+v", got, untested)
+	}
+	for i, name := range []string{"microsoft.com", "chatgpt.com", "example.org"} {
+		if got[i].Value("--masque-sni") != name {
+			t.Fatal("comparison did not pin", name)
+		}
+	}
+	if p.Value("--masque-sni") != "example.com,example.org" {
+		t.Fatal("comparison mutated original profile")
+	}
+}
