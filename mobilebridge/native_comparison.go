@@ -229,10 +229,10 @@ func betterNativeSample(a, b nativeComparisonSample) bool {
 		return a.attempts < b.attempts
 	}
 	if a.latency > 0 && b.latency > 0 {
-		if a.latency+40*time.Millisecond < b.latency && float64(a.latency) < .8*float64(b.latency) {
+		if a.latency+40*time.Millisecond < b.latency && float64(a.latency) < 0.8*float64(b.latency) {
 			return true
 		}
-		if b.latency+40*time.Millisecond < a.latency && float64(b.latency) < .8*float64(a.latency) {
+		if b.latency+40*time.Millisecond < a.latency && float64(b.latency) < 0.8*float64(a.latency) {
 			return false
 		}
 	}

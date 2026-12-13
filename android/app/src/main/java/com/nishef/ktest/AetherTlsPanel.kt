@@ -290,6 +290,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         }
     }
 
+    var shapingAxis by rememberSaveable { mutableStateOf("fingerprint") }
     Panel {
         SectionLabel(when (section) {
             10 -> "Connection shaping"
@@ -316,6 +317,12 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             "manual" -> "Only explicitly selected TLS, ECH and H3 options are applied. Automatic shaping and local masks are disabled."
             else -> "Measure and reuse compatible network settings. Explicit options keep priority."
         })
+        Hairline()
+        Segmented(listOf("fingerprint" to "Fingerprint", "sni" to "SNI", "fragment" to "Fragment"), shapingAxis, { choice ->
+            shapingAxis = choice
+            if (state.diagnosticMessage) { message = ""; error = "" }
+        }, enabled = !busy)
+        if (shapingAxis == "fingerprint") {
         SectionLabel("Fingerprint · handshake appearance")
         Note("Auto measures compatible options. None uses core defaults. Named profiles primarily change TLS 1.2; QUIC uses a separate TLS 1.3 comparison.")
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -328,7 +335,8 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             }
         }
         if (fingerprint == "none") Note("Core default TLS handshake. No custom fingerprint or automatic fingerprint selection.")
-        Hairline()
+        }
+        if (shapingAxis == "sni") {
         SectionLabel("SNI · server name")
         OutlinedTextField(
             value = sni, onValueChange = { sni = it; message = ""; error = "" }, modifier = Modifier.fillMaxWidth(),
@@ -336,15 +344,17 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             supportingText = { Text(if (echRequired) "Required ECH uses Auto SNI" else "Example: www.cloudflare.com,chatgpt.com,chess.com (no URL or port)") },
             singleLine = true, enabled = canMeasure && !busy && !echRequired && antiDPI != "off", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
         )
-        Hairline()
+        Note("Enter auto or up to 12 comma-separated server names. A fixed single name is never replaced. Applies to MASQUE H2/H3, Gool and MiM. Explicit SNI excludes ECH alternatives; WireGuard, standalone Psiphon and Tor do not use MASQUE SNI.")
+        }
+        if (shapingAxis == "fragment") {
         SectionLabel("Fragmentation · HTTP/2 only")
         OutlinedTextField(
             value = fragment, onValueChange = { fragment = it; message = ""; error = "" }, modifier = Modifier.fillMaxWidth(),
             label = { Text("TLS fragmentation") }, supportingText = { Text("Auto, off, or size/delay (8-16/2-10)") },
             singleLine = true, enabled = canMeasure && !busy && antiDPI != "off", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
         )
-        Note("Enter auto or up to 12 comma-separated server names. The current core uses measured preferences and retries other configured names when eligible. A fixed single name is never replaced. MASQUE SNI applies to H2/H3, Gool and MiM, including compatible WARP chains. A manual SNI excludes MASQUE ECH variants because ECH controls the outer name. WireGuard and standalone Psiphon/Tor have no MASQUE SNI.")
-        Note("Manual TLS fragmentation (including off) takes priority over optional Fast/exit-node H2 shaping. It applies to TCP MASQUE H2 and Xray TLS routes (Balanced/Fast, Serverless A/B), not QUIC/H3. Serverless OOB and ByeDPI keep their independent strategies. The actual website TLS name is never rewritten.")
+        Note("A fixed range or off takes priority over optional H2 shaping. Applies to TCP TLS, not QUIC/H3. The actual website TLS name is never rewritten.")
+        }
         }
         if (section == 11) {
         SectionLabel("Gool exit location")
@@ -477,19 +487,20 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         }, Modifier.fillMaxWidth(), enabled = canMeasure && !busy && state.dirty)
         if (section in 10..18) {
         var depth by rememberSaveable(section) { mutableStateOf("quick") }
-        var transport by rememberSaveable(section) { mutableStateOf(when (section) {
+        var transport by rememberSaveable(section, shapingAxis) { mutableStateOf(when (section) {
             10, 15, 16, 17 -> "masque-h2"
             11 -> "gool-h2"
             12 -> "masque-h3"
             else -> "auto"
         }) }
-        var axis by rememberSaveable(section) { mutableStateOf(when (section) {
-            10 -> "sni"
+        var selectedAxis by rememberSaveable(section) { mutableStateOf(when (section) {
+            10 -> "fingerprint"
             11 -> "nat64"
             12 -> "opener"
             15 -> "mtu"
             else -> "route"
         }) }
+        val axis = if (section == 10) shapingAxis else selectedAxis
         var progress by remember { mutableStateOf("") }
         var expandedResults by rememberSaveable { mutableStateOf(false) }
         val measuring = state.measuring
@@ -553,8 +564,8 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             15 -> listOf("mtu" to "MTU")
             else -> listOf("route" to "Route")
         }
-        if (axes.size > 1) Segmented(axes, axis, { choice ->
-            axis = choice
+        if (section != 10 && axes.size > 1) Segmented(axes, axis, { choice ->
+            selectedAxis = choice
             if (choice == "fragment" && transport.endsWith("-h3")) transport = transport.replace("-h3", "-h2")
         }, enabled = !busy)
         val methods = when (section) {
@@ -576,17 +587,21 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         Segmented(listOf("quick" to "Quick", "deep" to "Deep"), depth,
             { depth = it }, enabled = !busy)
         Note(when {
-            axis == "sni" && depth == "deep" -> "Up to 24 preset names · bounded real HTTPS tunnel tests"
+            axis == "sni" && depth == "deep" -> if (transport.startsWith("gool-") || transport.startsWith("mim-"))
+                "Up to 24 names · 45-minute limit · real HTTPS tunnel tests"
+                else "Up to 24 names · 20-minute limit · real HTTPS tunnel tests"
             axis == "fingerprint" && transport.endsWith("-h3") -> "QUIC TLS 1.3 suite order and GREASE · no TCP fragmentation"
             axis == "fingerprint" && state.savedFingerprint != "auto" -> "Verifies your fixed fingerprint; select Auto to compare alternatives"
-            axis == "sni" -> "Up to 3 preset names · 2 minutes · real HTTPS tunnel tests"
+            axis == "sni" -> if (transport.startsWith("gool-") || transport.startsWith("mim-"))
+                "Up to 2 names · 4-minute limit · real HTTPS tunnel tests"
+                else "Up to 3 names · 2-minute limit · real HTTPS tunnel tests"
             axis == "nat64" && depth == "deep" -> "Up to 6 candidates · 12 minutes · verified tunnel comparison"
             transport.startsWith("gool-") && depth == "deep" -> "Up to 4 candidates · 8 minutes · HTTPS and transfer verification"
             transport.startsWith("gool-") -> "Up to 2 candidates · 4 minutes · HTTPS and transfer verification"
             depth == "deep" -> "Up to 8 candidates · 8 minutes · HTTPS and transfer verification"
             else -> "Up to 3 candidates · 2 minutes · HTTPS and transfer verification"
         })
-        if (depth == "deep" && transport in setOf("masque-h2", "gool-h2")) {
+        if (axis == "route" && depth == "deep" && transport in setOf("masque-h2", "gool-h2")) {
             Note("With MTU set to Auto and a compatible core, completed H2 routes may be compared at alternative tunnel MTUs. A manual MTU is kept unchanged.")
         }
         val canCompare = (!customTLS || axis == "route") && (section != 10 || savedAntiDPI != "off")

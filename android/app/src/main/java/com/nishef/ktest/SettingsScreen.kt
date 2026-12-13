@@ -772,8 +772,19 @@ private fun ManualDnsPanel(saved: String, editable: Boolean, canStart: () -> Boo
                 }
             }
         }
+        Hairline()
         KeyValue("Ad & tracker blocking", if (adBlock) "Enabled · AdGuard DNS" else "Off")
-        Note("Select AdGuard and save to block known advertising and tracking domains. DNS filtering cannot remove all ads, including ads served from the same domain as content.")
+        SecondaryButton(if (adBlock) "Disable blocking · use Auto" else "Enable ad & tracker blocking", {
+            if (canStart()) {
+                val next = if (adBlock) "" else "94.140.14.14:53"
+                runCatching { Mobilebridge.validateDNSOverride(next) }.onSuccess {
+                    onSave(it)
+                    draft = it
+                    error = null
+                }.onFailure { error = it.message ?: "Invalid DNS address" }
+            }
+        }, Modifier.fillMaxWidth(), enabled = editable)
+        Note("DNS filtering blocks known advertising and tracking domains. It cannot remove ads served from the same domain as content or traffic using independent DNS.")
         if (adBlock) Note("No unfiltered DNS fallback for this preset. Serverless requires its own DNS.", Tone.Warn)
         KeyValue("Saved DNS", saved.ifBlank { "Automatic" }, mono = true)
         KField(draft, { draft = it; error = null }, "DNS IP or IP:port (empty = Auto)",
