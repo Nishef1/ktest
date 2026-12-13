@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/android-native-smoke.yml"
+      - ".github/workflows/aether-android-16k.yml"
       - "go.mod"
       - "go.sum"
       - "android/**"
@@ -20,7 +21,10 @@ concurrency:
   group: android-native-smoke-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  aether:
+    uses: ./.github/workflows/aether-android-16k.yml
   compile:
+    needs: aether
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -45,10 +49,19 @@ jobs:
           test -n "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" --install "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0" "ndk;30.0.16248370"
-      - name: Verify and pin PattNG Xray before compiling Go JNI
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: aether-android-*.tar.gz
+          path: aether-dist
+          merge-multiple: true
+      - name: Verify and pin Aether 2.5.1 and PattNG Xray before compiling Go JNI
         shell: bash
         run: |
           set -euo pipefail
+          python3 android/scripts/update-aether-release.py --version v2.5.1 --android-only --local-archives aether-dist --source-commit 8e95ace78b912605618f415367723e8ce71f9a99 --write
+          cache=dist/android-native-cache/ktest/aether-android-v2.5.1-16k
+          mkdir -p "$cache"
+          cp aether-dist/*.tar.gz "$cache/"
           python3 android/scripts/prepare-native-cores.py --abis arm64-v8a
       - name: Compile actual Go JNI bridge for arm64
         shell: bash

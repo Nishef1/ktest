@@ -232,6 +232,10 @@ def main():
     parser.add_argument("--verify-only", action="store_true")
     parser.add_argument("--verify-apk", type=Path, help="check an existing APK; never build one")
     args = parser.parse_args()
+    if not args.verify_only or args.verify_apk:
+        aether = json.loads(MANIFESTS[0].read_text())
+        if aether.get("version") != "v2.5.1":
+            parser.error("Android packaging requires a verified Aether v2.5.1 lock; derive it with update-aether-release.py before preparing native cores")
     if args.verify_apk:
         with zipfile.ZipFile(args.verify_apk) as apk:
             for path in MANIFESTS:

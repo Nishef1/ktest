@@ -332,7 +332,7 @@ func AetherTLSResultsForRouteOptions(privateDir, fingerprint, sni, fragment, han
 func aetherTLSResultsForOptions(privateDir string, o tlsshape.Options) string {
 	var lines []string
 	key := nativeTLSHistoryKeyForSettings(nativeOptions{privateDir: privateDir}, o)
-	for _, method := range []string{"auto", "masque-h2", "masque-h3", "wireguard"} {
+	for _, method := range []string{"auto", "masque-h2", "masque-h3", "wireguard", "gool-h2", "gool-h3"} {
 		hint, ok := freshNativeHint(privateDir, nativeMeasuredKey(key, method))
 		if key == "" || !ok {
 			continue

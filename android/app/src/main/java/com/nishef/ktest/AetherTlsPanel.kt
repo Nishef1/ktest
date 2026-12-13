@@ -382,8 +382,13 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             SecondaryButton("Cancel TLS measurement", { Mobilebridge.cancelAetherTLSCalibration() }, Modifier.fillMaxWidth())
         }
         SectionLabel("Transport comparison")
-        Segmented(listOf("auto" to "Auto", "masque-h2" to "H2", "masque-h3" to "H3", "wireguard" to "WG"), transport,
-            { transport = it }, enabled = !busy)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("auto" to "Auto", "masque-h2" to "H2", "masque-h3" to "H3", "wireguard" to "WG",
+                "gool-h2" to "Gool H2", "gool-h3" to "Gool H3").forEach { (value, label) ->
+                FilterChip(selected = transport == value, onClick = { transport = value },
+                    label = { Text(label) }, enabled = !busy)
+            }
+        }
         Segmented(listOf("quick" to "Quick", "deep" to "Deep"), depth,
             { depth = it }, enabled = !busy)
         Note(if (depth == "deep") "Up to 8 candidates · 8 minutes · HTTPS and transfer verification"
@@ -423,7 +428,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 Mobilebridge.cancelAetherNativeComparison()
             }, Modifier.fillMaxWidth())
         }
-        Note("Auto compares eligible H2, H3 and WireGuard routes. Deep includes compatible anti-DPI variants. Existing identities only; the verified winner is reused on compatible connections.")
+        Note("Auto compares H2, H3 and WireGuard. Select Gool H2 or Gool H3 to test the saved country and NAT64 policy. Deep includes compatible anti-DPI variants. Existing identities only; saved winners are reused on compatible connections.")
         SecondaryButton("Check core TLS capabilities", {
             if (!busy) {
                 busy = true

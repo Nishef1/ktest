@@ -245,7 +245,7 @@ func CompareAetherNativeDepth(nativeDir, privateDir string, deep bool) (string, 
 
 func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep bool) (string, error) {
 	switch method {
-	case "auto", "masque-h2", "masque-h3", "wireguard":
+	case "auto", "masque-h2", "masque-h3", "wireguard", "gool-h2", "gool-h3":
 	default:
 		return "", errors.New("unsupported comparison transport")
 	}
