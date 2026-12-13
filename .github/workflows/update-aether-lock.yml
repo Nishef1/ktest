@@ -1,10 +1,14 @@
 name: Update Aether Android lock
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/update-aether-lock.yml
   workflow_dispatch:
     inputs:
       version:
-        description: "Reviewed upstream stable tag, e.g. v2.3.3"
+        description: "Reviewed upstream stable tag, e.g. v2.5.1"
         required: true
         type: string
 
@@ -13,7 +17,7 @@ permissions:
 
 jobs:
   pin-android:
-    if: github.ref != 'refs/heads/main' && startsWith(github.ref, 'refs/heads/')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Pin Patterniha Aether v2.5.1 from verified release assets')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -22,16 +26,16 @@ jobs:
           persist-credentials: true
       - name: Derive and pin native hashes from published release
         env:
-          REQUESTED_VERSION: ${{ inputs.version }}
+          REQUESTED_VERSION: ${{ inputs.version || 'v2.5.1' }}
         shell: bash
         run: |
           set -euo pipefail
           python3 android/scripts/update-aether-release.py --version "$REQUESTED_VERSION" --write
           python3 -m py_compile android/scripts/update-aether-release.py
           git diff --check
-      - name: Commit the reviewed lock on the feature branch
+      - name: Commit the verified lock on main
         env:
-          REQUESTED_VERSION: ${{ inputs.version }}
+          REQUESTED_VERSION: ${{ inputs.version || 'v2.5.1' }}
         shell: bash
         run: |
           set -euo pipefail
