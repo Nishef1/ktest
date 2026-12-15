@@ -234,24 +234,25 @@ internal fun SettingsScreen(
                     } }
                     SecondaryButton("Clear search", { search = "" }, Modifier.fillMaxWidth())
                 } else {
+                SectionLabel("Connection")
+                Panel {
+                    val essential = aetherDestinations.filter { it.id in 10..12 || it.id == 18 }
+                    essential.forEach { item ->
+                        SettingsDestinationRow(item) { navigate(item.id) }
+                        Hairline()
+                    }
+                    SettingsDestinationRow(destinations.first { it.id == 1 }) { navigate(1) }
+                }
                 SectionLabel("Network")
                 Panel { destinations.take(4).forEachIndexed { index, item ->
                     SettingsDestinationRow(item) { navigate(item.id) }
                     if (index < 3) Hairline()
                 } }
-                SectionLabel("Connection engines")
+                SectionLabel("Connection tools")
                 Panel { destinations.subList(5, 7).forEachIndexed { index, item ->
                     SettingsDestinationRow(item) { navigate(item.id) }
                     if (index < 1) Hairline()
                 } }
-                SectionLabel("Aether · connection")
-                Panel {
-                    val essential = aetherDestinations.filter { it.id in 10..12 || it.id == 18 }
-                    essential.forEachIndexed { index, item ->
-                        SettingsDestinationRow(item) { navigate(item.id) }
-                        if (index < essential.lastIndex) Hairline()
-                    }
-                }
                 SectionLabel("Aether · advanced")
                 Panel {
                     val advanced = aetherDestinations.filter { it.id in 13..17 }

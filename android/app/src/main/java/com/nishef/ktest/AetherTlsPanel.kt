@@ -291,6 +291,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
     }
 
     var shapingAxis by rememberSaveable(shapingEntry) { mutableStateOf(shapingEntry) }
+    LaunchedEffect(shapingEntry) { shapingAxis = shapingEntry }
     Panel {
         SectionLabel(when (section) {
             10 -> "Connection shaping"
