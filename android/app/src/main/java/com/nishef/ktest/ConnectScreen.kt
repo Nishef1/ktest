@@ -37,7 +37,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,7 +110,7 @@ internal fun ConnectScreen(
         // on compact phones so the user need not scroll before connecting.
         val verifiedExit = remember(exitReport) { runCatching { JSONObject(exitReport) }.getOrNull() }
         val exitConfirmed = state == LinkState.Active && !verifiedExit?.optString("ip").isNullOrBlank()
-        Hero(activeMode, state, status, upstream, coverage, vpnActive, exitConfirmed, exitBusy, exitError, error != null, connectBlocked, routePlan.manualBusy, servicePhase, connectedAt, onPower)
+        Hero(activeMode, state, coverage, vpnActive, exitConfirmed, exitBusy, exitError, error != null, connectBlocked, routePlan.manualBusy, servicePhase, connectedAt, onPower)
         AnimatedVisibility(error != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             Banner(error.orEmpty(), Tone.Danger, onDismissError)
         }
@@ -239,11 +238,10 @@ internal fun ActivePacketDetails(report: JSONObject, ipv6RouteInstalled: Boolean
 
 @Composable
 private fun Hero(
-    mode: ConnectionMode, state: LinkState, status: JSONObject, upstream: String,
+    mode: ConnectionMode, state: LinkState,
     coverage: String, vpnActive: Boolean, exitConfirmed: Boolean, exitBusy: Boolean, exitError: String, failed: Boolean, connectBlocked: Boolean, manualTesting: Boolean,
     servicePhase: String, connectedAt: Long, onPower: () -> Unit
 ) {
-    val phase = status.optString("phase")
     Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         val coverageHealthy = coverage == "proxy" || vpnActive
         val verifying = state == LinkState.Active && !exitConfirmed && exitBusy
@@ -270,80 +268,28 @@ private fun Hero(
             textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite }
         )
-        Spacer(Modifier.height(6.dp))
-        when (state) {
-            LinkState.Active -> {
-                if (!verifying && !verificationFailed) Uptime(connectedAt)
-                // Only explain when something is wrong; a healthy connection
-                // needs no sentence under the timer.
-                val vpnMissing = coverage != "proxy" && !vpnActive
-                if (!exitConfirmed || vpnMissing) {
-                    Text(when {
-                        verifying -> "Tunnel started; checking HTTPS and the public exit. You can cancel now."
-                        verificationFailed -> "Public exit check failed. Retry the IP check below or disconnect and try another method."
-                        vpnMissing -> "Apps configured for the local proxy can use it, but device-wide VPN is not active. Check Settings for the packet-adapter error."
-                        else -> "The local packet/proxy path is ready, but public HTTPS exit verification has not succeeded. Internet access is not confirmed."
+        when {
+            state == LinkState.Active && exitConfirmed && coverageHealthy && connectedAt > 0L -> {
+                Spacer(Modifier.height(6.dp))
+                Uptime(connectedAt)
+            }
+            state == LinkState.Unavailable -> {
+                Spacer(Modifier.height(6.dp))
+                Text(mode.limitation.ifBlank { "This desktop core has not been ported." },
+                    color = K.amber, fontSize = 13.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 24.dp))
+            }
+            state == LinkState.Idle -> {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (manualTesting) "Offline manual test · no VPN started"
+                    else "${mode.title} · " + when (coverage) {
+                        "vpn" -> "VPN coverage"
+                        "both" -> "VPN + local proxy"
+                        else -> "proxy apps only"
                     },
-                        color = if (orbFailed) K.red else K.amber, fontSize = 12.sp, textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 22.dp))
-                }
-            }
-            LinkState.Connecting -> Text(
-                if (servicePhase == "recovering") "Restoring the selected connection after a network or core change"
-                else if (servicePhase == "verifying") "Checking public HTTPS access before VPN activation"
-                else if (servicePhase == "activating_vpn") "Activating VPN and attaching packet forwarding"
-                else when (phase) {
-                    "starting_core" -> status.optString("detail").takeIf { it.isNotBlank() && it != "Preparing connection" }
-                        ?: "Starting ${mode.title}…"
-                    "verifying_upstream" -> "Waiting for the tunnel and a working exit"
-                    "calibrating" -> "Calibrating routes before connection"
-                    else -> "Preparing routes and listeners"
-                }, color = K.muted, fontSize = 13.sp, textAlign = TextAlign.Center
-            )
-            LinkState.Disconnecting -> Text(
-                "Stopping the tunnel and releasing network resources",
-                color = K.muted, fontSize = 13.sp, textAlign = TextAlign.Center
-            )
-            LinkState.Unavailable -> Text(mode.limitation.ifBlank { "This desktop core has not been ported." },
-                color = K.amber, fontSize = 13.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 24.dp))
-            LinkState.Idle -> Text(
-                if (manualTesting) "Offline manual test · no VPN started"
-                else "${mode.title} · " + when (coverage) { "vpn" -> "VPN coverage"; "both" -> "VPN + local proxy"; else -> "proxy apps only" },
-                color = K.muted, fontSize = 13.sp, textAlign = TextAlign.Center
-            )
-        }
-        if (state == LinkState.Connecting && servicePhase != "recovering") {
-            val native = mode.id in nativeModes && (mode.id != "aether" || upstream.isBlank())
-            // At most three steps: start, verify, activate VPN.
-            val steps = buildList {
-                add(if (native) "starting_core" to "Start core" else "preparing" to "Prepare")
-                add("verifying" to "Verify")
-                if (coverage != "proxy") add("activating_vpn" to "Activate VPN")
-            }
-            if (steps.size > 1) {
-                Spacer(Modifier.height(16.dp))
-                val current = when (val c = servicePhase.takeIf { it == "verifying" || it == "activating_vpn" } ?: phase) {
-                    "preparing" -> if (native) "starting_core" else "preparing"
-                    "verifying_upstream", "calibrating" -> "verifying"
-                    else -> c
-                }
-                PhaseSteps(steps, current)
-            }
-        }
-        if (state == LinkState.Active) {
-            Spacer(Modifier.height(12.dp))
-            @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
-                Tag(mode.title, if (exitConfirmed && coverageHealthy) K.mint else K.amber)
-                if (coverage != "proxy") Tag(if (vpnActive) "Packet VPN active" else "VPN inactive", if (vpnActive) K.cyan else K.amber)
-                status.optString("method").takeIf { it.isNotBlank() }?.let { Tag(it, K.cyan) }
-                // Public exit location is shown in the fixed top IP panel.
-            }
-            status.optString("tls_summary").takeIf { it.isNotBlank() }?.let {
-                Text("Active TLS options: $it", color = K.muted, fontSize = 12.sp,
-                    textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp))
+                    color = K.muted, fontSize = 13.sp, textAlign = TextAlign.Center
+                )
             }
         }
     }
@@ -361,38 +307,6 @@ private fun Uptime(since: Long) {
         if (since > 0) formatDuration(((now - since) / 1000).coerceAtLeast(0)) else "Local proxy active",
         color = K.mint, fontSize = 15.sp, fontFamily = K.mono, fontWeight = FontWeight.Medium
     )
-}
-
-@Composable
-private fun PhaseSteps(steps: List<Pair<String, String>>, phase: String) {
-    val current = steps.indexOfFirst { it.first == phase }.coerceAtLeast(0)
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        steps.forEachIndexed { index, (_, label) ->
-            val done = index < current
-            val active = index == current
-            Column(Modifier.weight(1f).semantics {
-                stateDescription = when { done -> "Complete"; active -> "In progress"; else -> "Pending" }
-            }, horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    Modifier.size(22.dp).clip(CircleShape)
-                        .background(when { done -> K.mint; active -> K.cyan.copy(alpha = .18f); else -> K.surfaceHigh })
-                        .border(1.5.dp, when { done -> K.mint; active -> K.cyan; else -> K.stroke }, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (done) Icon(KIcons.Check, null, tint = K.bg, modifier = Modifier.size(14.dp))
-                    else Text("${index + 1}", color = if (active) K.cyan else K.faint, fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.height(5.dp))
-                Text(label, fontSize = 12.sp, textAlign = TextAlign.Center,
-                    color = when { done -> K.mint; active -> K.text; else -> K.faint })
-            }
-            if (index < steps.lastIndex) {
-                Box(Modifier.width(12.dp).padding(bottom = 18.dp).height(2.dp)
-                    .clip(CircleShape).background(if (done) K.mint else K.stroke))
-            }
-        }
-    }
 }
 
 @Composable
