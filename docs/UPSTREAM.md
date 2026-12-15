@@ -17,6 +17,12 @@ Official release pages and pinned SHA-256 digests were checked before selection.
 | Zapret2 | **v1.0.5.2** | 2026-09-15 | Reference only; `nfqws2` profile-matching optimization | https://github.com/bol-van/zapret2/releases |
 | SNI-Spoofing-Go | **v0.7.2** | 2026-06-01 | Reference only; active fake ClientHello approach | https://github.com/aleskxyz/SNI-Spoofing-Go/releases |
 
+## Upstream reference check — 2026-12-15
+
+PattNG [2.4.6-P83](https://github.com/patterniha/PattNG/releases/tag/2.4.6-P83) was published on December 14 and PattN [8.0.5-P49](https://github.com/patterniha/PattN/releases/tag/8.0.5-P49) on December 15. These are reference application releases, not evidence that the standalone native archives in KTest were updated. The CluvexStudio Aether [2.5.0](https://github.com/CluvexStudio/Aether/releases/tag/v2.5.0) release is distinct from the Patterniha 2.5.1 packaging target. Keep the current pins until the corresponding upstream archives and hashes can be independently verified.
+
+Manual transfer samples are bounded to 2 MiB combined upload and download payload per comparison, excluding HTTPS reachability checks and protocol overhead. No automatic 12 MB transfer test is planned. An unavailable measurement provider does not establish a failed tunnel, and successful small transfers do not establish sustained throughput.
+
 ## Integration gates
 
 - Revalidate tags and changelogs before any future binary integration; verify official checksums/signatures and inspect elevated software before execution.
