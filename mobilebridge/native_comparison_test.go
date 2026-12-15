@@ -21,6 +21,29 @@ func TestNativeComparisonPrioritizesApplicationSuccess(t *testing.T) {
 	}
 }
 
+func TestNativeComparisonRequiresBothTransferDirections(t *testing.T) {
+	httpsOnly := nativeComparisonSample{successes: 8, attempts: 8, latency: time.Millisecond, bytesPerSecond: 1 << 20}
+	complete := nativeComparisonSample{successes: 8, attempts: 8, latency: 200 * time.Millisecond, bytesPerSecond: 128 << 10, uploadPerSecond: 64 << 10}
+	if httpsOnly.transferMeasured() || !complete.transferMeasured() {
+		t.Fatal("incomplete transfer treated as measured")
+	}
+	if !betterNativeSample(complete, httpsOnly) || betterNativeSample(httpsOnly, complete) {
+		t.Fatal("incomplete transfer outranks a bidirectional sample")
+	}
+	fasterDownload := complete
+	fasterDownload.bytesPerSecond = 1 << 20
+	fasterDownload.uploadPerSecond = 1024
+	fasterDownload.latency = time.Millisecond
+	if !betterNativeSample(complete, fasterDownload) || betterNativeSample(fasterDownload, complete) {
+		t.Fatal("download and latency hid an upload bottleneck")
+	}
+	noHTTPS := complete
+	noHTTPS.successes = 0
+	if noHTTPS.transferMeasured() {
+		t.Fatal("transfer without successful application requests qualified")
+	}
+}
+
 func TestNativeComparisonCandidatesAreBoundedAndDiverse(t *testing.T) {
 	profiles := []aether.Profile{
 		{Label: "v4", Args: []string{"--masque", "--h2"}},
