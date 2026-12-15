@@ -20,6 +20,20 @@ Balanced and Fast connect without a representative website sweep or periodic web
 
 **Psiphon/Tor through WARP, Aether first (2026-10-23).** Oblivion's Psiphon mode is `--cfon` in warp-plus: Psiphon runs inside the WARP tunnel. Aether v2.3.5 does the same natively (`--psiphon`), and KTest now uses it on Android and in the terminal. Tor inside WARP was tried the same way and removed: with WARP up, Tor stalled at 15% fetching its directory (as did Tor alone), so Tor mode stays standalone. Checked from an Iranian address with no VPN: standalone Psiphon CDN (built-in lists, KTest's verified edges, and ShirOKhorshid's community IP+SNI list) never came up in 3 minutes (CDN requests got 403/409 or resets), while Psiphon inside WARP was ready 3 s after WARP and `ktest connect -mode psiphon` reported a verified exit (Germany) after 15.6 s; HTTPS fetches through it returned that exit's country and YouTube returned 200. In Psiphon mode the chains are tried first, then the standalone profiles (CDN-fronted only for Psiphon Auto; plain Psiphon stays an explicit method). Android has the same order with a "Connect Aether first" switch and a country picker (`--psiphon-region`); the terminal has `-psiphon-country`. Balanced also gets the chains as exits. The historical field sample used Aether v2.3.5; the reviewed current core is v2.4.0. In that sample WARP geolocated to Iran, so a chained verified foreign exit was needed.
 
+### SNI-Spoofing and VPN bootstrap — 2026-12-15
+
+SNI-Spoofing is a transport/access technique, not an exit identity. Keep two independently selectable capabilities in the connection model:
+
+| Scope | Expected behavior | Current status |
+| --- | --- | --- |
+| Standalone local access | No remote exit; public ISP IP remains visible. | Existing desktop `access` command is a narrow, opt-in external-engine adapter; it is not the new SniMirage integration. |
+| Optional outer connection helper | The chosen VPN remains responsible for public egress and coverage. | Existing Aether H2 upstream setting accepts a separate HTTP/SOCKS5 proxy; compatibility with the new helper is unverified. |
+| Native SniMirage | Expose only on platforms with a verified compatible native core. | Patterniha Xray PR #7 was merged on December 12 and PattNG P82 announced support on December 14. KTest's packaged Xray pin predates that change. |
+
+Do not advertise a working SniMirage toggle until the exact native archive, platform support, lifecycle and routing behavior have been verified. Keep optional helper selection separate from the connection mode, TLS server identity, exit-country policy and coverage. Do not infer UDP/H3 support from a TCP-only helper, automatically elevate privileges, or install a CA. A failed helper must not silently change the selected exit or coverage. Preserve the current Aether/Psiphon cores, bypass and DNS policies, and the low-volume diagnostic budget.
+
+Acceptance requires independent evidence for application connectivity, observed public IP, selected route ownership, cancellation/cleanup and unsupported-platform behavior. See [upstream PR](https://github.com/patterniha/Xray-core/pull/7) and [PattNG releases](https://github.com/patterniha/PattNG/releases).
+
 CLI policy options:
 
 For TCP-based Aether transports, Fast/Balanced can use an independent private
