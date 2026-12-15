@@ -31,7 +31,9 @@ type aetherMeasurement struct {
 	Attempts       int        `json:"attempts"`
 	Successes      int        `json:"successes"`
 	LatencyMS      float64    `json:"latency_ms,omitempty"`
-	BytesPerSecond float64    `json:"bytes_per_second,omitempty"`
+	BytesPerSecond    float64    `json:"bytes_per_second,omitempty"`
+	UploadPerSecond   float64    `json:"upload_per_second,omitempty"`
+	TransferAttempted bool       `json:"transfer_attempted,omitempty"`
 	SpeedChecked   *time.Time `json:"speed_checked,omitempty"`
 	ExitIP         string     `json:"exit_ip,omitempty"`
 	Country        string     `json:"country,omitempty"`
@@ -132,7 +134,7 @@ func saveMeasurement(key, core string, result aetherMeasurement) error {
 		p = networkProfile{Core: core, Results: map[string]aetherMeasurement{}}
 	}
 	now := time.Now()
-	if result.BytesPerSecond > 0 {
+	if result.BytesPerSecond > 0 || result.UploadPerSecond > 0 {
 		at := result.Checked
 		result.SpeedChecked = &at
 	}
@@ -144,10 +146,11 @@ func saveMeasurement(key, core string, result aetherMeasurement) error {
 		if previous.SpeedChecked != nil {
 			at = *previous.SpeedChecked
 		}
-		if result.BytesPerSecond == 0 && previous.BytesPerSecond > 0 &&
+		if !result.TransferAttempted && result.BytesPerSecond == 0 && result.UploadPerSecond == 0 && (previous.BytesPerSecond > 0 || previous.UploadPerSecond > 0) &&
 			(result.State == "verified" || result.State == "carrier") && previous.State == result.State &&
 			now.Sub(at) <= networkCacheTTL && time.Until(at) <= time.Minute {
-			result.BytesPerSecond, result.SpeedChecked = previous.BytesPerSecond, &at
+			result.BytesPerSecond, result.UploadPerSecond, result.SpeedChecked = previous.BytesPerSecond, previous.UploadPerSecond, &at
+			result.TransferAttempted = previous.TransferAttempted
 		}
 	}
 	p.Updated = now
@@ -198,8 +201,8 @@ func measurementScore(r aetherMeasurement, mode ConnectionMode) float64 {
 	if r.SpeedChecked != nil {
 		speedAt = *r.SpeedChecked
 	}
-	if carrierAllowed && r.BytesPerSecond > 0 && time.Since(speedAt) <= networkCacheTTL && time.Until(speedAt) <= time.Minute {
-		latency /= 1 + min(0.25, r.BytesPerSecond/(8<<20))
+	if carrierAllowed && r.BytesPerSecond > 0 && r.UploadPerSecond > 0 && time.Since(speedAt) <= networkCacheTTL && time.Until(speedAt) <= time.Minute {
+		latency /= 1 + min(0.25, min(r.BytesPerSecond, r.UploadPerSecond)/(8<<20))
 	}
 	return latency + penalty*weight
 }
@@ -305,8 +308,10 @@ func (r aetherMeasurement) detail() string {
 	if r.State == "carrier" {
 		s += " · country IR is Cloudflare's report, not the exit location"
 	}
-	if r.BytesPerSecond > 0 {
-		s += fmt.Sprintf(" · %.0f KiB/s small-transfer sample", r.BytesPerSecond/1024)
+	if r.BytesPerSecond > 0 && r.UploadPerSecond > 0 {
+		s += fmt.Sprintf(" · down %.0f / up %.0f KiB/s sampled", r.BytesPerSecond/1024, r.UploadPerSecond/1024)
+	} else if r.TransferAttempted || r.BytesPerSecond > 0 || r.UploadPerSecond > 0 {
+		s += " · bidirectional transfer unmeasured"
 	}
 	return s
 }
