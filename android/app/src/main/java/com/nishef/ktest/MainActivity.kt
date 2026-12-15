@@ -617,7 +617,8 @@ private fun KTestApp(appState: KTestActivityState) {
                                 fromConnectTuning = true
                                 settingsCategory = 10
                                 tab = 2
-                            }
+                            },
+                            canEditAether = canStartOffline
                         )
                         1 -> ToolsScreen(tools, scope, copy, offlineAllowed = offline,
                             scanAllowed = offline && routeStatusReady && !routeTargets.busy,

@@ -103,7 +103,7 @@ internal fun ConnectScreen(
     coverage: String, vpnActive: Boolean, vpnReport: JSONObject, ipv6RouteInstalled: Boolean, onCoverage: (String) -> Unit,
     destinationFamily: String, onDestinationFamily: (String) -> Unit,
     onMode: (String) -> Unit, onPower: () -> Unit, onCopy: (String) -> Unit,
-    shaping: AetherTlsState, onShaping: (String) -> Unit
+    shaping: AetherTlsState, onShaping: (String) -> Unit, canEditAether: () -> Boolean
 ) {
     val locked = state == LinkState.Active || state == LinkState.Connecting || state == LinkState.Disconnecting || routePlan.busy || connectBlocked
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -121,11 +121,14 @@ internal fun ConnectScreen(
         var nativeDetailsOpen by rememberSaveable(activeMode.id) { mutableStateOf(false) }
         if (!active) {
             ModeCard(activeMode, !locked, onMode)
-            if (activeMode.available && activeMode.id in setOf("aether", "psiphon", "balanced", "fast")) {
+            if (activeMode.available && activeMode.id in setOf("psiphon", "balanced", "fast")) {
                 ShapingShortcuts(shaping, !locked, onShaping)
             }
             if (activeMode.id in nativeModes) {
-                NativeMethodPanel(activeMode.id, nativeMethod, onNativeMethod, !locked, state)
+                NativeMethodPanel(activeMode.id, nativeMethod, onNativeMethod, !locked, state,
+                    tuning = if (activeMode.id == "aether" && activeMode.available) {
+                        { AetherQuickEditor(nativeMethod, shaping, !locked, canEditAether, onShaping) }
+                    } else null)
             }
             if (activeMode.id == "sni-spoof") {
                 Panel {
@@ -808,7 +811,10 @@ private fun ConnectionCountryControl(mode: String, method: String, enabled: Bool
 }
 
 @Composable
-private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -> Unit, enabled: Boolean, state: LinkState) {
+private fun NativeMethodPanel(
+    mode: String, method: String, onMethod: (String) -> Unit, enabled: Boolean, state: LinkState,
+    tuning: (@Composable () -> Unit)? = null
+) {
     val choices = remember(mode) {
         runCatching {
             val catalog = JSONObject(Mobilebridge.aetherProfileCatalog(mode, "auto"))
@@ -825,7 +831,7 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
             IconTile(KIcons.Bolt, K.cyan)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text("Connection method", color = K.muted, fontSize = 12.sp)
+                Text(if (mode == "aether") "Aether method" else "Connection method", color = K.muted, fontSize = 12.sp)
                 Box {
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
@@ -851,11 +857,18 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
                 }
             }
         }
+        tuning?.invoke()
         if (state != LinkState.Active) {
             ConnectionCountryControl(mode, method, enabled)
         }
+        var aetherDetails by rememberSaveable { mutableStateOf(false) }
+        if (tuning != null) {
+            SecondaryButton(if (aetherDetails) "Hide Aether details" else "Aether details",
+                { aetherDetails = !aetherDetails }, Modifier.fillMaxWidth())
+        }
+        val showDetails = tuning == null || aetherDetails
         val needsWARP = mode == "aether" || (mode == "psiphon" && method == "psiphon-warp")
-        if (needsWARP && state != LinkState.Active) {
+        if (needsWARP && state != LinkState.Active && showDetails) {
             val privateDir = androidx.compose.ui.platform.LocalContext.current.filesDir.absolutePath
             var identityStatus by remember(privateDir) { mutableStateOf<JSONObject?>(null) }
             LaunchedEffect(privateDir, method) {
@@ -874,7 +887,7 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
         } else if (choices.none { it.first == method }) {
             Note("The saved method is no longer compatible with this mode. Select a supported method before connecting.", Tone.Warn)
         }
-        if (mode == "aether") {
+        if (mode == "aether" && showDetails) {
             Note("Aether is a WARP connection, not a switch that enables Psiphon or Tor. H2, H3 and WireGuard require a saved WARP key; missing keys are registered before the first scan.")
             val prefs = androidx.compose.ui.platform.LocalContext.current
                 .getSharedPreferences("ktest_android", android.content.Context.MODE_PRIVATE)
