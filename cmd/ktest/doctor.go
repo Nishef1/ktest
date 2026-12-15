@@ -15,7 +15,7 @@ import (
 
 	"github.com/Nishef1/ktest/internal/dnscheck"
 	"github.com/Nishef1/ktest/internal/quickcheck"
-	"github.com/Nishef1/ktest/internal/revive"
+	"github.com/Nishef1/ktest/internal/localxray"
 	"github.com/Nishef1/ktest/internal/smartproxy"
 )
 
@@ -80,12 +80,10 @@ func runDoctorMode(ctx context.Context, u *term, base string, noNet bool, mode C
 	// 1. Package contents.
 	section("Package")
 	xray := filepath.Join(cores, exeName("xray"))
-	profile := filepath.Join(base, "profiles", "Serverless-for-Iran.json")
 	needs := []struct{ name, path string }{
 		{"Xray core", xray},
 		{"Xray geoip.dat", filepath.Join(cores, "geoip.dat")},
 		{"Xray geosite.dat", filepath.Join(cores, "geosite.dat")},
-		{"Serverless profile", profile},
 		{"ByeDPI core", byeDPIBinary(base)},
 	}
 	if mode == ModeWindscribe {
@@ -121,24 +119,10 @@ func runDoctorMode(ctx context.Context, u *term, base string, noNet bool, mode C
 		case err != nil:
 			line(toneWarn, "Xray version", fmt.Sprintf("cannot run %s: %v; Xray paths unavailable", xray, err))
 		default:
-			if err := revive.CheckVersion(string(out)); err != nil {
+			if err := localxray.CheckVersion(string(out)); err != nil {
 				line(toneWarn, "Xray version", err.Error())
 			} else {
 				line(toneOK, "Xray version", "26.6.27 or newer")
-			}
-		}
-	}
-	if fileOK(profile) && mode != ModeWindscribe && !mode.exitOnly() {
-		data, err := os.ReadFile(profile)
-		if err != nil {
-			line(toneWarn, "Profile", err.Error())
-		} else {
-			for _, variant := range []string{"A", "B"} {
-				if _, err := revive.SelectProfile(data, variant); err != nil {
-					line(toneWarn, "Profile fragment "+variant, err.Error())
-				} else {
-					line(toneOK, "Profile fragment "+variant, u.Dim("parses, one loopback inbound"))
-				}
 			}
 		}
 	}

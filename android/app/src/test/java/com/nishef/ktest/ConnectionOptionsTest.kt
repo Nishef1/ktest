@@ -19,24 +19,6 @@ class ConnectionOptionsTest {
         assertTrue(runCatching { vpnAppPolicy("invalid", setOf(app), self) }.isFailure)
     }
 
-    @Test fun defaultsKeepAetherDirectAndNativeFastOptional() {
-        val options = ConnectionOptions.from(emptyMap<String, Any>())
-        assertEquals("auto", options.fingerprint)
-        assertEquals("auto", options.sni)
-        assertEquals("auto", options.fragmentation)
-        assertEquals(ConnectionOptions.DEFAULT_DNS, options.dns)
-        assertEquals("", options.forMode("serverless").dns)
-        assertEquals(ConnectionOptions.DEFAULT_DNS, options.forMode("aether").dns)
-        assertEquals("", ConnectionOptions.from(mapOf("dns_override" to "")).dns)
-        assertEquals("", options.psiphonRegion)
-        assertEquals(10808, options.socksPort)
-        assertEquals(10809, options.httpPort)
-        assertFalse(options.fronting)
-        assertFalse(options.viaFast("aether"))
-        assertTrue(options.viaFast("psiphon"))
-        assertTrue(options.viaFast("tor"))
-        assertFalse(options.viaFast("serverless"))
-    }
 
     @Test fun snapshotIsIndependentOfSubsequentPreferenceEdits() {
         val saved = mutableMapOf<String, Any>(

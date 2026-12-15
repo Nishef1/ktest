@@ -72,9 +72,6 @@ var menuSections = []struct {
 		connectItem("4", connectionpolicy.Title(string(ModeTor)), "Tor", ModeTor),
 		{key: "5", name: connectionpolicy.Title(string(ModeWindscribe)), desc: "Local bridge / through Aether", mode: ModeWindscribe, action: func(t *terminal, base string, in *input) bool { return t.windscribeMenu(base, in) }},
 		connectItem("6", connectionpolicy.Title(string(ModePsiphon)), "Psiphon", ModePsiphon),
-		{key: "7", name: connectionpolicy.Title("serverless"), desc: "Fragment A / B / OOB · ISP IP, proxy only", action: func(t *terminal, base string, in *input) bool {
-			return t.serverlessMenu(base, in)
-		}},
 	}},
 	{"Coverage", []menuItem{
 		{key: "8", name: "Coverage", action: func(t *terminal, _ string, in *input) bool { return t.chooseCoverage(in) }},
@@ -135,16 +132,11 @@ func (t *terminal) mainMenu(base string) {
 	if t.settings.Connect["mode"] != "" {
 		previous = "Last: "
 	}
-	serverlessLast := t.settings.LastConnection == "serverless" && validServerlessVariant(t.settings.ServerlessVariant)
 	coverage := "Proxy apps only"
-	if t.options.tun && !serverlessLast {
+	if t.options.tun {
 		coverage = "Whole PC (beta)"
 	}
 	lastMode := policyName(t.options.mode)
-	if serverlessLast {
-		previous = "Last: "
-		lastMode = "Serverless " + t.settings.ServerlessVariant
-	}
 	statusText := "Disconnected · " + previous + lastMode + " · " + coverage
 	requiredRows := 24 + max(len(wrapText(statusText, max(u.width()-4, 1)))-1, 0)
 	if u.width() < 100 {
@@ -167,10 +159,7 @@ func (t *terminal) mainMenu(base string) {
 			if it.key == "10" {
 				desc = t.setupDescription(base)
 			}
-			if !serverlessLast && it.mode != "" && (it.mode == t.options.mode || (it.mode == ModeWindscribe && t.options.mode.isWindscribe())) && t.settings.Connect["mode"] != "" {
-				desc += " · " + u.Cyan("Last used")
-			}
-			if it.key == "7" && serverlessLast {
+			if it.mode != "" && (it.mode == t.options.mode || (it.mode == ModeWindscribe && t.options.mode.isWindscribe())) && t.settings.Connect["mode"] != "" {
 				desc += " · " + u.Cyan("Last used")
 			}
 			if it.key == "8" {
@@ -566,12 +555,7 @@ func (t *terminal) menuConnectOptions(base string, mode ConnectionMode) connectO
 	return o
 }
 
-// connectLastSelection replays the saved Serverless profile without routing
-// it through the ordinary CLI mode or saved Windows whole-PC coverage.
 func (t *terminal) connectLastSelection(base string, in *input) bool {
-	if t.settings.LastConnection == "serverless" {
-		return t.startServerless(base, in, t.settings.ServerlessVariant)
-	}
 	return t.connectFromMenu(base, in, t.options.mode)
 }
 
@@ -580,7 +564,6 @@ func (t *terminal) connectLastSelection(base string, in *input) bool {
 func (t *terminal) connectFromMenu(base string, in *input, mode ConnectionMode) bool {
 	t.ui.leaveMenu()
 	t.options.mode = mode
-	t.settings.LastConnection = ""
 	t.rememberConnect("mode", string(mode))
 	o := t.menuConnectOptions(base, mode)
 	return t.connectWithOptions(in, o)

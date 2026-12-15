@@ -26,7 +26,7 @@ import (
 	"github.com/Nishef1/ktest/internal/edges"
 	"github.com/Nishef1/ktest/internal/egresscheck"
 	"github.com/Nishef1/ktest/internal/front"
-	"github.com/Nishef1/ktest/internal/revive"
+	"github.com/Nishef1/ktest/internal/localxray"
 	"github.com/Nishef1/ktest/internal/smartproxy"
 	"github.com/Nishef1/ktest/internal/splitpreset"
 	"github.com/Nishef1/ktest/internal/systemtun"
@@ -55,23 +55,6 @@ type pathCore struct {
 	localBypass bool // explicit ktest-managed, IP-preserving packet shaping
 }
 
-func xrayLauncher(base, variant string, port int, out io.Writer) (launcher, error) {
-	core := filepath.Join(base, "cores")
-	bin := filepath.Join(core, "xray")
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
-	}
-	profile := filepath.Join(base, "profiles", "Serverless-for-Iran.json")
-	for _, f := range []string{bin, profile} {
-		if !fileOK(f) {
-			return nil, fmt.Errorf("missing %s", f)
-		}
-	}
-	return func(ctx context.Context, dns *dnscheck.Result) error {
-		return revive.Run(ctx, revive.Config{XrayBinary: bin, Profile: profile, Variant: variant, AssetDir: core, Port: port, Output: out, DNS: dns})
-	}, nil
-}
-
 func localXrayLauncher(base, variant string, port int, out io.Writer) (launcher, error) {
 	core := filepath.Join(base, "cores")
 	bin := filepath.Join(core, "xray")
@@ -82,7 +65,7 @@ func localXrayLauncher(base, variant string, port int, out io.Writer) (launcher,
 		return nil, fmt.Errorf("missing %s", bin)
 	}
 	return func(ctx context.Context, _ *dnscheck.Result) error {
-		return revive.RunLocalTCP(ctx, revive.Config{XrayBinary: bin, Variant: variant, AssetDir: core, Port: port, Output: out})
+		return localxray.RunLocalTCP(ctx, localxray.Config{XrayBinary: bin, Variant: variant, AssetDir: core, Port: port, Output: out})
 	}, nil
 }
 
@@ -767,20 +750,12 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		cores = append(cores, c)
 	}
 	if !o.noXray && o.mode.allowsXray() {
-		// Imported Xray profiles may contain foreign outbound proxies. Do
-		// not trust a filename containing "fragment" as identity-preserving.
 		for _, x := range []struct {
 			variant string
 			port    int
 		}{{"B", connectXrayBPort}, {"A", connectXrayAPort}} {
 			x := x
-			if o.mode == ModeWindscribe {
-				// Only our generated freedom/fragment configuration is trusted.
-				// Imported subscription profiles remain prohibited in this mode.
-				add("Xray local TCP fragment "+x.variant, x.port, true, true, func(w io.Writer) (launcher, error) { return localXrayLauncher(o.base, x.variant, x.port, w) })
-			} else {
-				add("Xray fragment "+x.variant, x.port, true, false, func(w io.Writer) (launcher, error) { return xrayLauncher(o.base, x.variant, x.port, w) })
-			}
+			add("Xray local TCP fragment "+x.variant, x.port, true, true, func(w io.Writer) (launcher, error) { return localXrayLauncher(o.base, x.variant, x.port, w) })
 		}
 	}
 	if o.strategies > 0 && (!o.mode.exitOnly() || o.mode == ModeAether || carried) {

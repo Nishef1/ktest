@@ -88,7 +88,7 @@ var vpnPacketSelection string
 
 type vpnFallbackKey struct {
 	network, mode, family string
-	split                          bool
+	split                 bool
 }
 
 var vpnRecentFallbacks = map[vpnFallbackKey]time.Time{}

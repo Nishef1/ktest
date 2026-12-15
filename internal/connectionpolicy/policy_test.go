@@ -70,7 +70,7 @@ func TestExitModesStartWithoutUpstreams(t *testing.T) {
 }
 
 func TestLocalProfilesNeverBecomeForeignExits(t *testing.T) {
-	for _, id := range []string{"serverless", "sni-spoof"} {
+	for _, id := range []string{"sni-spoof"} {
 		var cfg smartproxy.Config
 		Configure(id, &cfg)
 		if !cfg.LocalOnly || !cfg.RejectExits || cfg.ExitOnly != nil || cfg.ExitRequired != nil {

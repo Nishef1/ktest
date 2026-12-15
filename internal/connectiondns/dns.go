@@ -36,29 +36,9 @@ func filteringDNS(raw string) bool {
 
 func MobileResolversPolicy(mode, exitSOCKS, customDNS string, encryptedOnly bool) (smartproxy.Resolver, smartproxy.Resolver, error) {
 	strict := mode == "aether" || mode == "psiphon" || mode == "tor"
-	serverless := mode == "serverless"
 	exitSOCKS = strings.TrimSpace(exitSOCKS)
-	if serverless && exitSOCKS == "" {
-		return nil, nil, errors.New("Serverless DNS requires its local Xray SOCKS route")
-	}
-	if serverless && strings.TrimSpace(customDNS) != "" {
-		return nil, nil, errors.New("Serverless refuses an unrelated custom DNS override")
-	}
 	if strict && exitSOCKS == "" {
 		return nil, nil, errors.New("strict exit-only DNS requires an external verified SOCKS5 path")
-	}
-	if serverless {
-		dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return smartproxy.DialVia(ctx, exitSOCKS, "1.1.1.1", "53", 8*time.Second)
-		}
-		resolver, err := resolverForServer("1.1.1.1", "tcp", dial)
-		if err != nil {
-			return nil, nil, err
-		}
-		options := smartproxy.TrustedOptions{System: resolver.LookupIP}
-		a := smartproxy.NewTrusted(options)
-		options.IPv6 = true
-		return a, smartproxy.NewTrusted(options), nil
 	}
 	var dial smartproxy.DialFunc
 	if exitSOCKS != "" {
@@ -126,12 +106,6 @@ func MobilePacketDNS(mode, exitSOCKS string) (func(context.Context, []byte) ([]b
 func MobilePacketDNSWithCustom(mode, exitSOCKS, customDNS string) (func(context.Context, []byte) ([]byte, error), func(), error) {
 	strict := mode == "aether" || mode == "psiphon" || mode == "tor"
 	exitSOCKS = strings.TrimSpace(exitSOCKS)
-	if mode == "serverless" && strings.TrimSpace(exitSOCKS) == "" {
-		return nil, nil, errors.New("Serverless packet DNS requires its local Xray SOCKS route")
-	}
-	if mode == "serverless" && strings.TrimSpace(customDNS) != "" {
-		return nil, nil, errors.New("Serverless packet DNS refuses a custom plaintext override")
-	}
 	if strict && exitSOCKS == "" {
 		return nil, nil, errors.New("strict packet DNS requires a verified exit")
 	}
@@ -144,13 +118,6 @@ func MobilePacketDNSWithCustom(mode, exitSOCKS, customDNS string) (func(context.
 			}
 			return smartproxy.DialVia(ctx, exitSOCKS, host, port, 8*time.Second)
 		}
-	}
-	if mode == "serverless" {
-		exchange, err := NewCustomWireDNS("1.1.1.1", dial)
-		if err != nil {
-			return nil, nil, err
-		}
-		return exchange, func() {}, nil
 	}
 	exchange, closeIdle := smartproxy.NewWireDoH(PacketEndpoints(!strict && exitSOCKS == ""), dial, nil)
 	if strings.TrimSpace(customDNS) == "" {

@@ -162,46 +162,14 @@ jobs:
           } finally {
             Pop-Location
           }
-      - name: Pin the offline profile and ship licenses
+      - name: Ship licenses and strategies
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $rev = "9b62ddf9e8bc83432d4b0bcf8be4c963bc8cb300"
-          $url = "https://raw.githubusercontent.com/patterniha/Serverless-for-Iran/$rev/Subscription/Serverless-for-Iran.json"
-          Invoke-WebRequest -Uri $url -OutFile portable/ktest/profiles/Serverless-for-Iran.json
-          $blob = (git hash-object portable/ktest/profiles/Serverless-for-Iran.json).Trim()
-          if ($LASTEXITCODE -ne 0 -or $blob -ne "eac9ad0260d0c886b2118cf8590f866e862bfe82") {
-            throw "Upstream profile content does not match pinned Git blob"
-          }
-          $profile = Get-Content -LiteralPath portable/ktest/profiles/Serverless-for-Iran.json -Raw | ConvertFrom-Json
-          foreach ($v in @("A","B","OOB")) {
-            $selected = "build/selected-$v.json"
-            & ./portable/ktest/ktest.exe profile-preview -profile portable/ktest/profiles/Serverless-for-Iran.json $v |
-              Set-Content -LiteralPath $selected -Encoding utf8
-            if ($LASTEXITCODE -ne 0) { throw "Profile $v generation failed" }
-            $env:XRAY_LOCATION_ASSET = (Resolve-Path portable/ktest/cores).Path
-            & ./portable/ktest/cores/xray.exe run -test -c $selected
-            if ($LASTEXITCODE -ne 0) { throw "Xray rejected ktest patched Fragment $v" }
-            foreach ($dnsTransport in @("udp","tcp")) {
-              $selectedDNS = "build/selected-$v-$dnsTransport.json"
-              & ./portable/ktest/ktest.exe profile-preview -profile portable/ktest/profiles/Serverless-for-Iran.json $v $dnsTransport |
-                Set-Content -LiteralPath $selectedDNS -Encoding utf8
-              if ($LASTEXITCODE -ne 0) { throw "Profile $v with $dnsTransport failed generation" }
-              & ./portable/ktest/cores/xray.exe run -test -c $selectedDNS
-              if ($LASTEXITCODE -ne 0) { throw "Xray rejected profile $v with $dnsTransport DNS" }
-            }
-          }
-          if (@($profile).Count -ne 3 -or
-              (@($profile | Where-Object { $_.remarks -like '*fragA' })).Count -ne 1 -or
-              (@($profile | Where-Object { $_.remarks -like '*fragB' })).Count -ne 1 -or
-              (@($profile | Where-Object { $_.remarks -like '*-oob' })).Count -ne 1) {
-            throw "Unexpected serverless profile structure"
-          }
           & ./portable/ktest/ktest.exe strategies -write
           if ($LASTEXITCODE -ne 0) { throw "Could not write the editable ByeDPI strategy list" }
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/patterniha/Xray-core/v26.12.15/LICENSE" -OutFile portable/ktest/THIRD_PARTY/Xray-MPL-2.0.txt
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/hufrea/byedpi/v0.17.3/LICENSE" -OutFile portable/ktest/THIRD_PARTY/ByeDPI-MIT.txt
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/patterniha/Serverless-for-Iran/$rev/LICENSE" -OutFile portable/ktest/THIRD_PARTY/Serverless-GPL-3.0.txt
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/SagerNet/sing-box/v1.14.8/LICENSE" -OutFile portable/ktest/THIRD_PARTY/sing-box-GPL-3.0.txt
           Copy-Item docs/THIRD_PARTY_NOTICES.md portable/ktest/THIRD_PARTY/NOTICES.md
       - name: Verify every shipped ByeDPI strategy against the official Windows core
@@ -256,15 +224,6 @@ jobs:
             throw "Bundled sing-box failed native Windows version check"
           }
           $env:XRAY_LOCATION_ASSET = (Resolve-Path portable/ktest/cores).Path
-          foreach ($family in @("ipv4", "ipv6")) {
-            foreach ($variant in @("A", "B", "OOB")) {
-              $profile = "build/serverless-$variant-$family.json"
-              & ./portable/ktest/ktest.exe serverless-family-preview $variant $family | Set-Content -Encoding utf8 $profile
-              if ($LASTEXITCODE -ne 0) { throw "Serverless $variant $family generator failed" }
-              & ./portable/ktest/cores/xray.exe run -test -c $profile
-              if ($LASTEXITCODE -ne 0) { throw "Xray rejected Serverless $variant $family profile" }
-            }
-          }
           foreach ($family in @("both", "ipv4", "ipv6")) {
             & ./portable/ktest/ktest.exe tun-system-preview $family | Set-Content -Encoding utf8 "build/tun-system-$family.json"
             if ($LASTEXITCODE -ne 0) { throw "Production TUN $family generator failed" }

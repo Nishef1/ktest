@@ -1,4 +1,4 @@
-package revive
+package localxray
 
 import (
 	"bytes"
@@ -12,48 +12,6 @@ import (
 	"testing"
 	"time"
 )
-
-const sample = `[
-{"remarks":"Serverless-v52-fragA","inbounds":[{"protocol":"mixed","port":10808}],"outbounds":[{"protocol":"freedom"}]},
-{"remarks":"Serverless-v52-fragB","inbounds":[{"protocol":"mixed","port":9999,"listen":"0.0.0.0"}],"outbounds":[{"protocol":"freedom"}]}
-]`
-
-func TestSelectBOfflineAndLoopback(t *testing.T) {
-	b, err := SelectProfile([]byte(sample), "B")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var root struct {
-		Remarks  string `json:"remarks"`
-		Inbounds []struct {
-			Listen string `json:"listen"`
-			Port   int    `json:"port"`
-		} `json:"inbounds"`
-	}
-	if err := json.Unmarshal(b, &root); err != nil {
-		t.Fatal(err)
-	}
-	if root.Remarks != "Serverless-v52-fragB" || len(root.Inbounds) != 1 ||
-		root.Inbounds[0].Listen != "127.0.0.1" || root.Inbounds[0].Port != 10808 {
-		t.Fatalf("unsafe or wrong profile: %+v", root)
-	}
-}
-
-func TestRejectWrongProfileAndUnexpectedInbound(t *testing.T) {
-	if _, err := SelectProfile([]byte(sample), "C"); err == nil {
-		t.Fatal("unknown variant accepted")
-	}
-	if _, err := SelectProfile([]byte(`{"remarks":"fragB","inbounds":[{"protocol":"socks"}]}`), "B"); err == nil {
-		t.Fatal("unexpected inbound accepted")
-	}
-	if _, err := SelectProfile([]byte(`{"remarks":"fragB","inbounds":[{"protocol":"mixed"},{"protocol":"mixed"}]}`), "B"); err == nil {
-		t.Fatal("multiple listeners accepted")
-	}
-	if _, err := SelectProfile([]byte(`// comment
-{"remarks":"fragB"}`), "B"); err == nil {
-		t.Fatal("invalid JSON accepted")
-	}
-}
 
 func TestVersionGate(t *testing.T) {
 	if err := CheckVersion("Xray 26.10.1 (Xray, Penetrates Everything.)"); err != nil {
@@ -120,8 +78,8 @@ func TestLocalTCPProfilesCannotImportRemoteRoutesOrRequireTLS(t *testing.T) {
 	if _, err := LocalTCPProfile(11808, "imported"); err == nil {
 		t.Fatal("accepted unknown fragment profile")
 	}
-	if err := RunLocalTCP(context.Background(), Config{XrayBinary: "unused", Profile: "untrusted.json", Variant: "A"}); err == nil {
-		t.Fatal("local launcher accepted an imported profile")
+	if err := RunLocalTCP(context.Background(), Config{Variant: "A"}); err == nil {
+		t.Fatal("local launcher accepted a missing binary")
 	}
 }
 
@@ -207,53 +165,3 @@ func TestLocalTCPNativeXrayPreservesOpaqueStream(t *testing.T) {
 	}
 }
 
-func TestSelectOfflineOOBOnLoopback(t *testing.T) {
-	bundle := []byte(`[
-		{"remarks":"Serverless-v65-fragA","version":{"min":"26.11.23"},"inbounds":[{"protocol":"mixed","listen":"0.0.0.0","port":10808}]},
-		{"remarks":"Serverless-v65-oob","version":{"min":"26.11.23"},"inbounds":[{"protocol":"mixed","listen":"0.0.0.0","port":10808}]}
-	]`)
-	selected, err := SelectProfileOnPort(bundle, "oob", "", 11808)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var v struct {
-		Remarks string `json:"remarks"`
-		Version struct {
-			Min string `json:"min"`
-		} `json:"version"`
-		Inbounds []struct {
-			Listen string `json:"listen"`
-			Port   int    `json:"port"`
-		} `json:"inbounds"`
-	}
-	if err := json.Unmarshal(selected, &v); err != nil {
-		t.Fatal(err)
-	}
-	if v.Remarks != "Serverless-v65-oob" || v.Version.Min != "26.11.23" ||
-		len(v.Inbounds) != 1 || v.Inbounds[0].Listen != "127.0.0.1" || v.Inbounds[0].Port != 11808 {
-		t.Fatalf("unsafe OOB selection: %+v", v)
-	}
-	if _, err := SelectProfile(bundle, "C"); err == nil {
-		t.Fatal("unknown serverless variant accepted")
-	}
-}
-
-func TestServerlessRequiredXrayVersion(t *testing.T) {
-	profile := []byte(`{"version":{"min":"26.11.23"}}`)
-	for _, version := range []string{"Xray 26.11.22", "Xray 26.10.99", "Xray 25.12.31"} {
-		if err := CheckProfileMinimum(version, profile); err == nil {
-			t.Fatalf("accepted unsupported core %s", version)
-		}
-	}
-	for _, version := range []string{"Xray 26.11.23", "Xray 26.12.1", "Xray 27.1.0"} {
-		if err := CheckProfileMinimum(version, profile); err != nil {
-			t.Fatalf("rejected supported core %s: %v", version, err)
-		}
-	}
-	if err := CheckProfileMinimum("Xray 26.10.1", []byte(`{}`)); err != nil {
-		t.Fatalf("old profiles should remain supported: %v", err)
-	}
-	if err := CheckProfileMinimum("Xray 26.11.23", []byte(`{"version":{"min":"26.11.23-suffix"}}`)); err == nil {
-		t.Fatal("accepted invalid upstream version")
-	}
-}

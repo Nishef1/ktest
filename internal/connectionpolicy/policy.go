@@ -36,9 +36,6 @@ func allModes() []Mode {
 		{"windscribe", "Windscribe", "Local-only anti-DPI bridge", false,
 			"The desktop WStunnel, Xray and ByeDPI orchestration is not ported.",
 			"OpenVPN TCP re-wrapped in Windscribe WStunnel (chosen SNI, optional own Cloudflare hostname) plus IP-preserving local anti-DPI (Xray TCP fragmentation, ByeDPI, TLS ClientHello desync). Psiphon, Aether, WARP, Tor, plain and remote exits OFF. Windscribe controls public VPN IP."},
-		{"serverless", "Serverless", "Direct ISP · Fragment A/B or OOB (not a foreign VPN)", true,
-			"Your public IP is unchanged. Android supports device VPN coverage; Windows uses a local proxy.",
-			"PattNG Serverless v65: Fragment A, Fragment B or OOB through pinned Xray. Direct ISP IP, NOT a verified foreign exit. Android VPN or local proxy; Windows local proxy."},
 		{"sni-spoof", "SNI Spoof", "Standalone TCP access · original ISP IP", true,
 			"Requires compatible Android Xray and kernel. UDP/QUIC are not supported by this method.",
 			"Local SNI helper only; no remote VPN exit, no Aether, Psiphon or Tor fallback. Enter a helper hostname before connecting."},
@@ -102,7 +99,7 @@ func Configure(id string, cfg *smartproxy.Config) {
 		if id == "fast" {
 			cfg.Stagger = 125 * time.Millisecond
 		}
-	case "serverless", "sni-spoof":
+	case "sni-spoof":
 		// A pinned loopback-only Xray, never a remote SOCKS substitute.
 		cfg.LocalOnly = true
 		cfg.RejectExits = true

@@ -208,78 +208,15 @@ func TestInvalidSettingsArePreservedAndRemovedFlagsCannotDisableProtection(t *te
 	}
 }
 
-func TestServerlessIsRestoredWithoutChangingCLIModeOrWholePCCoverage(t *testing.T) {
-	t.Setenv("KTEST_SETTINGS_FILE", filepath.Join(t.TempDir(), "settings.json"))
-	s, path, _, err := loadPreferences("package")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Connect["mode"], s.Connect["tun"] = "fast", "true"
-	s.LastConnection, s.ServerlessVariant = "serverless", "OOB"
-	if err := saveSettings(path, s); err != nil {
-		t.Fatal(err)
-	}
-	loaded, _, restored, err := loadPreferences("package")
-	if err != nil || loaded.LastConnection != "serverless" || loaded.ServerlessVariant != "OOB" ||
-		restored.mode != ModeFast || !restored.tun {
-		t.Fatalf("Serverless changed normal mode/coverage: %+v %+v %v", loaded, restored, err)
-	}
-	var out bytes.Buffer
-	menu := &terminal{ui: plainTerm(&out), settings: loaded, settingsFile: path, options: restored}
-	menu.mainMenu("package")
-	if !strings.Contains(out.String(), "Connect with Serverless OOB") ||
-		!strings.Contains(out.String(), "Proxy apps only") {
-		t.Fatal("Serverless was not restored as Enter selection:", out.String())
-	}
-	// An ordinary menu selection clears the Serverless marker.
-	menu.settings.LastConnection = ""
-	menu.settings.Connect["mode"] = "balanced"
-	if err := saveSettings(path, menu.settings); err != nil {
-		t.Fatal(err)
-	}
-	s, _, _, err = loadPreferences("package")
-	if err != nil || s.LastConnection != "" {
-		t.Fatalf("normal selection did not supersede Serverless: %+v %v", s, err)
-	}
-}
-
-func TestCorruptedServerlessPreferencePreservesSavedFile(t *testing.T) {
+func TestRetiredConnectionPreferenceKeepsOrdinarySettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	t.Setenv("KTEST_SETTINGS_FILE", path)
-	data := []byte(`{"last_connection":"serverless","serverless_variant":"unexpected"}`)
-	if err := os.WriteFile(path, data, 0600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"last_connection":"serverless","serverless_variant":"B","connect":{"mode":"fast"}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	_, writable, _, err := loadPreferences("package")
-	if err == nil || writable != "" {
-		t.Fatalf("invalid Serverless method was accepted: %v", err)
-	}
-	got, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(got, data) {
-		t.Fatal("invalid settings were overwritten", err)
-	}
-}
-
-func TestInteractiveServerlessChoiceAndEnterResume(t *testing.T) {
-	t.Setenv("KTEST_SETTINGS_FILE", filepath.Join(t.TempDir(), "settings.json"))
-	base := t.TempDir()
-	var first bytes.Buffer
-	if code := runInteractive(strings.NewReader("7\n2\n0\n"), &first, base); code != 0 {
-		t.Fatal(code)
-	}
-	settings, _, options, err := loadPreferences(base)
-	if err != nil || settings.LastConnection != "serverless" || settings.ServerlessVariant != "B" ||
-		options.mode != ModeBalanced {
-		t.Fatalf("menu choice not restored independently: %+v %+v %v", settings, options, err)
-	}
-	var resumed bytes.Buffer
-	if code := runInteractive(strings.NewReader("\n0\n"), &resumed, base); code != 0 {
-		t.Fatal(code)
-	}
-	if !strings.Contains(resumed.String(), "Connect with Serverless B") ||
-		!strings.Contains(resumed.String(), "Bundled Xray is missing") ||
-		strings.Contains(resumed.String(), "Policy: balanced") {
-		t.Fatal("Enter did not replay the Serverless selection:", resumed.String())
+	s, _, options, err := loadPreferences(t.TempDir())
+	if err != nil || options.mode != ModeFast || s.Connect["mode"] != "fast" {
+		t.Fatalf("retired mode changed saved policy: %+v %v", s, err)
 	}
 }
 
