@@ -14,7 +14,22 @@ import (
 	"github.com/Nishef1/ktest/internal/smartproxy"
 )
 
+func TransferSampleSize(deep bool, candidates int) int {
+	if candidates <= 0 {
+		return 0
+	}
+	size := 128 << 10
+	if deep {
+		size = 512 << 10
+	}
+	return min(size, (1<<20)/candidates)
+}
+
 func SampleTransfer(ctx context.Context, socks string, deep bool) (download, upload float64) {
+	return SampleTransferBudget(ctx, socks, deep, 1)
+}
+
+func SampleTransferBudget(ctx context.Context, socks string, deep bool, candidates int) (download, upload float64) {
 	if socks == "" || ctx.Err() != nil {
 		return 0, 0
 	}
@@ -29,9 +44,8 @@ func SampleTransfer(ctx context.Context, socks string, deep bool) (download, upl
 	defer tr.CloseIdleConnections()
 	client := &http.Client{Transport: tr, Timeout: 6 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	size := 128 << 10
+	size := TransferSampleSize(deep, candidates)
 	if deep {
-		size = 512 << 10
 		client.Timeout = 12 * time.Second
 	}
 	return sampleTransfer(ctx, client, "https://speed.cloudflare.com", size)
