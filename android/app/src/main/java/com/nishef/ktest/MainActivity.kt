@@ -129,11 +129,16 @@ private fun KTestApp(appState: KTestActivityState) {
     val scope = appState.viewModelScope
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var settingsCategory by rememberSaveable { mutableIntStateOf(-1) }
+    var shapingEntry by rememberSaveable { mutableStateOf("sni") }
+    var fromConnectTuning by rememberSaveable { mutableStateOf(false) }
     fun selectTab(next: Int) {
-        if (next == 2 && tab == 2) settingsCategory = -1
+        if (fromConnectTuning || (next == 2 && tab == 2)) {
+            settingsCategory = -1
+            fromConnectTuning = false
+        }
         tab = next
     }
-    BackHandler(enabled = tab != 0) { tab = 0 }
+    BackHandler(enabled = tab != 0) { selectTab(0) }
     val scrolls = listOf(rememberScrollState(), rememberScrollState(), rememberScrollState())
     val pageState = rememberSaveableStateHolder()
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -605,7 +610,14 @@ private fun KTestApp(appState: KTestActivityState) {
                                     }
                                 }
                             },
-                            onCopy = copy
+                            onCopy = copy,
+                            shaping = settings.tls,
+                            onShaping = { axis ->
+                                shapingEntry = axis
+                                fromConnectTuning = true
+                                settingsCategory = 10
+                                tab = 2
+                            }
                         )
                         1 -> ToolsScreen(tools, scope, copy, offlineAllowed = offline,
                             scanAllowed = offline && routeStatusReady && !routeTargets.busy,
@@ -632,7 +644,15 @@ private fun KTestApp(appState: KTestActivityState) {
                             vpnError = vpnSnapshot.lastError,
                             openUrl = openUrl,
                             category = settingsCategory,
-                            onCategoryChange = { settingsCategory = it }
+                            shapingEntry = shapingEntry,
+                            fromConnectTuning = fromConnectTuning,
+                            onCategoryChange = { next ->
+                                if (next == -1 && fromConnectTuning) selectTab(0)
+                                else {
+                                    if (next == 10 && settingsCategory != 10) shapingEntry = "sni"
+                                    settingsCategory = next
+                                }
+                            }
                         )
                     }
                 }

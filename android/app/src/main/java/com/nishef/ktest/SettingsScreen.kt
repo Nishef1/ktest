@@ -86,7 +86,7 @@ internal fun SettingsScreen(
     onRefreshCore: () -> Unit,
     vpn: JSONObject, vpnServiceState: String, ipv6RouteInstalled: Boolean, vpnError: String?,
     openUrl: (String) -> Unit,
-    category: Int, onCategoryChange: (Int) -> Unit
+    category: Int, shapingEntry: String, fromConnectTuning: Boolean, onCategoryChange: (Int) -> Unit
 ) {
     val context = LocalContext.current.applicationContext
     val privateDir = remember(context) { context.filesDir.canonicalPath }
@@ -170,7 +170,7 @@ internal fun SettingsScreen(
             SettingsDestination(3, "About & updates", "Version, privacy and licenses", KIcons.Info)
         )
         val aetherDestinations = listOf(
-            SettingsDestination(10, "Connection shaping", "Off / Auto / Manual · fingerprint, SNI and fragmentation", KIcons.Lock),
+            SettingsDestination(10, "SNI, fingerprint & fragmentation", "Connection shaping · Off / Auto / Manual", KIcons.Lock),
             SettingsDestination(11, "Gool location", "Exit country and NAT64", KIcons.Globe),
             SettingsDestination(12, "HTTP/3", "Handshake helper and opener", KIcons.Route),
             SettingsDestination(13, "Exit policies", "Country by transport and recheck interval", KIcons.Globe),
@@ -269,7 +269,7 @@ internal fun SettingsScreen(
             }
         } else {
             val destination = (destinations + aetherDestinations).firstOrNull { it.id == category }
-            SettingsBack(if (fromSearch) "Search results" else "Settings") { back() }
+            SettingsBack(if (fromConnectTuning) "Connect" else if (fromSearch) "Search results" else "Settings") { back() }
             ScreenTitle(destination?.title ?: "Settings", destination?.detail.orEmpty())
             if (!targetsEditable && category != 3 && category != 6 && category != 9) {
                 Note("Disconnect before changing connection settings.")
@@ -364,7 +364,7 @@ internal fun SettingsScreen(
 
         }
         if (category in 10..18) categoryState.SaveableStateProvider(category) {
-            AetherTlsPanel(s.tls, scope, preferences, privateDir, targetsEditable && !manualTesting, canStart, category)
+            AetherTlsPanel(s.tls, scope, preferences, privateDir, targetsEditable && !manualTesting, canStart, category, shapingEntry)
         }
         if (category == 7) categoryState.SaveableStateProvider(7) {
             RouteTargetsPanel(routeTargets, scope, privateDir, targetsEditable, canStart,

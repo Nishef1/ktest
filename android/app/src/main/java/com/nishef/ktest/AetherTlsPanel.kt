@@ -225,7 +225,7 @@ internal class AetherTlsState(preferences: SharedPreferences) {
 // value is used as given. Read by ProxyService at each start.
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, preferences: SharedPreferences, privateDir: String, canMeasure: Boolean, canStart: () -> Boolean, section: Int) {
+internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, preferences: SharedPreferences, privateDir: String, canMeasure: Boolean, canStart: () -> Boolean, section: Int, shapingEntry: String = "sni") {
     val context = LocalContext.current.applicationContext
     var fingerprint by state::fingerprint
     var sni by state::sni
@@ -290,7 +290,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         }
     }
 
-    var shapingAxis by rememberSaveable { mutableStateOf("fingerprint") }
+    var shapingAxis by rememberSaveable(shapingEntry) { mutableStateOf(shapingEntry) }
     Panel {
         SectionLabel(when (section) {
             10 -> "Connection shaping"
@@ -317,6 +317,49 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             "manual" -> "Only explicitly selected TLS, ECH and H3 options are applied. Automatic shaping and local masks are disabled."
             else -> "Measure and reuse compatible network settings. Explicit options keep priority."
         })
+        Hairline()
+        Segmented(listOf("sni" to "SNI", "fingerprint" to "Fingerprint", "fragment" to "Fragment"), shapingAxis, { choice ->
+            shapingAxis = choice
+            if (state.diagnosticMessage) { message = ""; error = "" }
+        }, enabled = !busy)
+        if (shapingAxis == "fingerprint") {
+        SectionLabel("Fingerprint · handshake appearance")
+        Note("Auto measures compatible options. None uses core defaults. Named profiles primarily change TLS 1.2; QUIC uses a separate TLS 1.3 comparison.")
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            aetherFingerprints.forEach { fp ->
+                FilterChip(selected = fingerprint == fp, onClick = {
+                    fingerprint = fp
+                    message = ""
+                    error = ""
+                }, label = { Text(if (fp == "none") "None" else fp) }, enabled = canMeasure && !busy && antiDPI != "off")
+            }
+        }
+        if (fingerprint == "none") Note("Core default TLS handshake. No custom fingerprint or automatic fingerprint selection.")
+        }
+        if (shapingAxis == "sni") {
+        SectionLabel("SNI · server name")
+        OutlinedTextField(
+            value = sni, onValueChange = { sni = it; message = ""; error = "" }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("MASQUE SNI") },
+            supportingText = { Text(if (echRequired) "Required ECH uses Auto SNI" else "Example: www.cloudflare.com,chatgpt.com,chess.com (no URL or port)") },
+            singleLine = true, enabled = canMeasure && !busy && !echRequired && antiDPI != "off", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+        )
+        Note("Enter auto or up to 12 comma-separated server names. A fixed single name is never replaced. Applies to MASQUE H2/H3, Gool and MiM. Explicit SNI excludes ECH alternatives; WireGuard, standalone Psiphon and Tor do not use MASQUE SNI.")
+        }
+        if (shapingAxis == "fragment") {
+        SectionLabel("Fragmentation · HTTP/2 only")
+        OutlinedTextField(
+            value = fragment, onValueChange = { fragment = it; message = ""; error = "" }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("TLS fragmentation") }, supportingText = { Text("Auto, off, or size/delay (8-16/2-10)") },
+            singleLine = true, enabled = canMeasure && !busy && antiDPI != "off", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
+        )
+        Note("A fixed range or off takes priority over optional H2 shaping. Applies to TCP TLS, not QUIC/H3. The actual website TLS name is never rewritten.")
+        }
+        var helperExpanded by rememberSaveable { mutableStateOf(false) }
+        Hairline()
+        SecondaryButton(if (helperExpanded) "Hide optional SNI helper" else "Optional SNI helper",
+            { helperExpanded = !helperExpanded }, Modifier.fillMaxWidth())
+        if (helperExpanded) {
         Hairline()
         SectionLabel("Optional SNI helper · Android")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -359,43 +402,6 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             enabled = canMeasure && !busy && routeValues != null && antiDPI != "off"
         )
         Note("Experimental. Local helper does not change public IP. Actual VPN egress is verified separately.")
-        Hairline()
-        Segmented(listOf("fingerprint" to "Fingerprint", "sni" to "SNI", "fragment" to "Fragment"), shapingAxis, { choice ->
-            shapingAxis = choice
-            if (state.diagnosticMessage) { message = ""; error = "" }
-        }, enabled = !busy)
-        if (shapingAxis == "fingerprint") {
-        SectionLabel("Fingerprint · handshake appearance")
-        Note("Auto measures compatible options. None uses core defaults. Named profiles primarily change TLS 1.2; QUIC uses a separate TLS 1.3 comparison.")
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            aetherFingerprints.forEach { fp ->
-                FilterChip(selected = fingerprint == fp, onClick = {
-                    fingerprint = fp
-                    message = ""
-                    error = ""
-                }, label = { Text(if (fp == "none") "None" else fp) }, enabled = canMeasure && !busy && antiDPI != "off")
-            }
-        }
-        if (fingerprint == "none") Note("Core default TLS handshake. No custom fingerprint or automatic fingerprint selection.")
-        }
-        if (shapingAxis == "sni") {
-        SectionLabel("SNI · server name")
-        OutlinedTextField(
-            value = sni, onValueChange = { sni = it; message = ""; error = "" }, modifier = Modifier.fillMaxWidth(),
-            label = { Text("MASQUE SNI") },
-            supportingText = { Text(if (echRequired) "Required ECH uses Auto SNI" else "Example: www.cloudflare.com,chatgpt.com,chess.com (no URL or port)") },
-            singleLine = true, enabled = canMeasure && !busy && !echRequired && antiDPI != "off", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
-        )
-        Note("Enter auto or up to 12 comma-separated server names. A fixed single name is never replaced. Applies to MASQUE H2/H3, Gool and MiM. Explicit SNI excludes ECH alternatives; WireGuard, standalone Psiphon and Tor do not use MASQUE SNI.")
-        }
-        if (shapingAxis == "fragment") {
-        SectionLabel("Fragmentation · HTTP/2 only")
-        OutlinedTextField(
-            value = fragment, onValueChange = { fragment = it; message = ""; error = "" }, modifier = Modifier.fillMaxWidth(),
-            label = { Text("TLS fragmentation") }, supportingText = { Text("Auto, off, or size/delay (8-16/2-10)") },
-            singleLine = true, enabled = canMeasure && !busy && antiDPI != "off", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii)
-        )
-        Note("A fixed range or off takes priority over optional H2 shaping. Applies to TCP TLS, not QUIC/H3. The actual website TLS name is never rewritten.")
         }
         }
         if (section == 11) {

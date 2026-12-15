@@ -102,7 +102,8 @@ internal fun ConnectScreen(
     routeReport: JSONObject?, checkingRoute: Boolean, onCheckRoute: () -> Unit,
     coverage: String, vpnActive: Boolean, vpnReport: JSONObject, ipv6RouteInstalled: Boolean, onCoverage: (String) -> Unit,
     destinationFamily: String, onDestinationFamily: (String) -> Unit,
-    onMode: (String) -> Unit, onPower: () -> Unit, onCopy: (String) -> Unit
+    onMode: (String) -> Unit, onPower: () -> Unit, onCopy: (String) -> Unit,
+    shaping: AetherTlsState, onShaping: (String) -> Unit
 ) {
     val locked = state == LinkState.Active || state == LinkState.Connecting || state == LinkState.Disconnecting || routePlan.busy || connectBlocked
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -110,7 +111,7 @@ internal fun ConnectScreen(
         // on compact phones so the user need not scroll before connecting.
         val verifiedExit = remember(exitReport) { runCatching { JSONObject(exitReport) }.getOrNull() }
         val exitConfirmed = state == LinkState.Active && !verifiedExit?.optString("ip").isNullOrBlank()
-        Hero(activeMode, state, status.optString("method"), coverage, vpnActive, exitConfirmed, exitBusy, exitError, error != null, connectBlocked, routePlan.manualBusy, servicePhase, connectedAt, onPower)
+        Hero(activeMode, state, status.optString("method"), verifiedExit?.optString("country").orEmpty(), coverage, vpnActive, exitConfirmed, exitBusy, exitError, error != null, connectBlocked, routePlan.manualBusy, servicePhase, connectedAt, onPower)
         AnimatedVisibility(error != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             Banner(error.orEmpty(), Tone.Danger, onDismissError)
         }
@@ -120,6 +121,9 @@ internal fun ConnectScreen(
         var nativeDetailsOpen by rememberSaveable(activeMode.id) { mutableStateOf(false) }
         if (!active) {
             ModeCard(activeMode, !locked, onMode)
+            if (activeMode.available && activeMode.id in setOf("aether", "psiphon", "balanced", "fast")) {
+                ShapingShortcuts(shaping, !locked, onShaping)
+            }
             if (activeMode.id in nativeModes) {
                 NativeMethodPanel(activeMode.id, nativeMethod, onNativeMethod, !locked, state)
             }
@@ -238,7 +242,7 @@ internal fun ActivePacketDetails(report: JSONObject, ipv6RouteInstalled: Boolean
 
 @Composable
 private fun Hero(
-    mode: ConnectionMode, state: LinkState, method: String,
+    mode: ConnectionMode, state: LinkState, method: String, country: String,
     coverage: String, vpnActive: Boolean, exitConfirmed: Boolean, exitBusy: Boolean, exitError: String, failed: Boolean, connectBlocked: Boolean, manualTesting: Boolean,
     servicePhase: String, connectedAt: Long, onPower: () -> Unit
 ) {
@@ -300,9 +304,34 @@ private fun Hero(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.padding(horizontal = 16.dp)
             ) {
-                Tag(mode.title, K.mint)
+                val code = country.trim().uppercase()
+                val flag = code.takeIf { it.length == 2 && it.all { ch -> ch in 'A'..'Z' } }?.let(::flagOf)
+                Tag(if (flag == null) mode.title else "$flag ${mode.title}", K.mint)
                 Tag(if (coverage == "proxy") "Local proxy" else "Packet VPN active", K.cyan)
                 if (method.isNotBlank()) Tag(method, K.cyan)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ShapingShortcuts(shaping: AetherTlsState, enabled: Boolean, onOpen: (String) -> Unit) {
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Connection tuning", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f))
+            if (shaping.dirty) Text("Unsaved", color = K.amber, fontSize = 12.sp)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(
+                "sni" to "SNI",
+                "fingerprint" to "Fingerprint",
+                "fragment" to "Fragment"
+            ).forEach { (axis, title) ->
+                AssistChip(onClick = { onOpen(axis) }, label = { Text(title) }, enabled = enabled,
+                    trailingIcon = { Icon(KIcons.ChevronRight, null, modifier = Modifier.size(14.dp)) })
             }
         }
     }
