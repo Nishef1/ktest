@@ -110,7 +110,7 @@ internal fun ConnectScreen(
         // on compact phones so the user need not scroll before connecting.
         val verifiedExit = remember(exitReport) { runCatching { JSONObject(exitReport) }.getOrNull() }
         val exitConfirmed = state == LinkState.Active && !verifiedExit?.optString("ip").isNullOrBlank()
-        Hero(activeMode, state, coverage, vpnActive, exitConfirmed, exitBusy, exitError, error != null, connectBlocked, routePlan.manualBusy, servicePhase, connectedAt, onPower)
+        Hero(activeMode, state, status.optString("method"), coverage, vpnActive, exitConfirmed, exitBusy, exitError, error != null, connectBlocked, routePlan.manualBusy, servicePhase, connectedAt, onPower)
         AnimatedVisibility(error != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             Banner(error.orEmpty(), Tone.Danger, onDismissError)
         }
@@ -238,7 +238,7 @@ internal fun ActivePacketDetails(report: JSONObject, ipv6RouteInstalled: Boolean
 
 @Composable
 private fun Hero(
-    mode: ConnectionMode, state: LinkState,
+    mode: ConnectionMode, state: LinkState, method: String,
     coverage: String, vpnActive: Boolean, exitConfirmed: Boolean, exitBusy: Boolean, exitError: String, failed: Boolean, connectBlocked: Boolean, manualTesting: Boolean,
     servicePhase: String, connectedAt: Long, onPower: () -> Unit
 ) {
@@ -290,6 +290,19 @@ private fun Hero(
                     },
                     color = K.muted, fontSize = 13.sp, textAlign = TextAlign.Center
                 )
+            }
+        }
+        if (state == LinkState.Active && exitConfirmed && coverageHealthy) {
+            Spacer(Modifier.height(12.dp))
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(horizontal = 16.dp)
+            ) {
+                Tag(mode.title, K.mint)
+                Tag(if (coverage == "proxy") "Local proxy" else "Packet VPN active", K.cyan)
+                if (method.isNotBlank()) Tag(method, K.cyan)
             }
         }
     }
