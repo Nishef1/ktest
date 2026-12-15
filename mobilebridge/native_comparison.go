@@ -1,12 +1,15 @@
 package mobilebridge
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -215,18 +218,31 @@ type nativeComparisonSample struct {
 	successes, attempts int
 	latency             time.Duration
 	bytesPerSecond      float64
+	uploadPerSecond     float64
 	gateway             *nativeGatewayMemory
 	ring                gatewayRing
 }
 
-// Only a validated HTTPS exit plus successful application requests qualifies.
-// Speed is optional evidence; one blocked speed endpoint cannot veto a tunnel.
+func (s nativeComparisonSample) transferMeasured() bool {
+	return s.successes > 0 && s.bytesPerSecond > 0 && s.uploadPerSecond > 0
+}
+
 func betterNativeSample(a, b nativeComparisonSample) bool {
+	if a.transferMeasured() != b.transferMeasured() {
+		return a.transferMeasured()
+	}
 	if a.successes != b.successes {
 		return a.successes > b.successes
 	}
 	if a.attempts != b.attempts {
 		return a.attempts < b.attempts
+	}
+	if a.transferMeasured() && b.transferMeasured() {
+		aRate := min(a.bytesPerSecond, a.uploadPerSecond)
+		bRate := min(b.bytesPerSecond, b.uploadPerSecond)
+		if aRate != bRate {
+			return aRate > bRate
+		}
 	}
 	if a.latency > 0 && b.latency > 0 {
 		if a.latency+40*time.Millisecond < b.latency && float64(a.latency) < 0.8*float64(b.latency) {
@@ -242,7 +258,7 @@ func betterNativeSample(a, b nativeComparisonSample) bool {
 	return a.latency < b.latency
 }
 
-func nativeTransfer(ctx context.Context, socks string) float64 {
+func nativeTransfer(ctx context.Context, socks string, deep bool) (download, upload float64) {
 	tr := &http.Transport{Proxy: nil, DisableKeepAlives: true, MaxResponseHeaderBytes: 32 << 10,
 		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(addr)
@@ -254,21 +270,61 @@ func nativeTransfer(ctx context.Context, socks string) float64 {
 	defer tr.CloseIdleConnections()
 	client := &http.Client{Transport: tr, Timeout: 6 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://speed.cloudflare.com/__down?bytes=131072", nil)
-	if err != nil {
-		return 0
+	size := 128 << 10
+	if deep {
+		size = 512 << 10
+		client.Timeout = 12 * time.Second
 	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("https://speed.cloudflare.com/__down?bytes=%d", size), nil)
+	if err != nil {
+		return 0, 0
+	}
+	req.Header.Set("Accept-Encoding", "identity")
 	started := time.Now()
+	if resp, err := client.Do(req); err == nil {
+		n, readErr := io.Copy(io.Discard, io.LimitReader(resp.Body, int64(size)+1))
+		resp.Body.Close()
+		if readErr == nil && resp.StatusCode == http.StatusOK && n == int64(size) {
+			download = float64(n) / time.Since(started).Seconds()
+		}
+	}
+	if ctx.Err() != nil {
+		return download, 0
+	}
+	payload := make([]byte, size)
+	if _, err := rand.Read(payload); err != nil {
+		return download, 0
+	}
+	written := make(chan error, 1)
+	trace := &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) {
+		select {
+		case written <- info.Err:
+		default:
+		}
+	}}
+	req, err = http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodPost, "https://speed.cloudflare.com/__up", bytes.NewReader(payload))
+	if err != nil {
+		return download, 0
+	}
+	req.Header.Set("Content-Type", "application/octet-stream")
+	started = time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0
+		return download, 0
 	}
 	defer resp.Body.Close()
-	n, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 131073))
-	if err != nil || resp.StatusCode != 200 || n != 131072 {
-		return 0
+	n, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 4097))
+	if err != nil || n > 4096 || resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return download, 0
 	}
-	return float64(n) / time.Since(started).Seconds()
+	select {
+	case err := <-written:
+		if err == nil {
+			upload = float64(size) / time.Since(started).Seconds()
+		}
+	default:
+	}
+	return download, upload
 }
 
 // CompareAetherNative is an explicit offline diagnostic. It starts at most
@@ -642,7 +698,7 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 		if len(timings) > 0 && ctx.Err() == nil {
 			sort.Slice(timings, func(i, j int) bool { return timings[i] < timings[j] })
 			sample.latency = timings[len(timings)/2]
-			sample.bytesPerSecond = nativeTransfer(ctx, core.address)
+			sample.bytesPerSecond, sample.uploadPerSecond = nativeTransfer(ctx, core.address, deep)
 		}
 		stopOnCancel()
 		select {
@@ -663,23 +719,21 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 			continue
 		}
 		verdict := "LIMITED"
-		if sample.successes > 0 {
-			verdict = "VERIFIED"
+		if sample.transferMeasured() {
+			verdict = "TRANSFER SAMPLED"
+		} else if sample.successes > 0 {
+			verdict = "HTTPS ONLY"
 		}
-		lines = append(lines, fmt.Sprintf("%s · %s: exit %s · %d/%d requests · HTTPS median %d ms · %.0f KiB/s (0 = not measured)", verdict, comparisonLabel(p), checked.Region, sample.successes, sample.attempts, sample.latency.Milliseconds(), sample.bytesPerSecond/1024))
-		if !testingMTU && p.MTU == "" && sample.successes > 0 &&
+		lines = append(lines, fmt.Sprintf("%s · %s: exit %s · %d/%d requests · HTTPS median %d ms · down %.0f / up %.0f KiB/s (0 = unmeasured)", verdict, comparisonLabel(p), checked.Region, sample.successes, sample.attempts, sample.latency.Milliseconds(), sample.bytesPerSecond/1024, sample.uploadPerSecond/1024))
+		if !testingMTU && p.MTU == "" && sample.transferMeasured() &&
 			(bestBaseline.successes == 0 || betterNativeSample(sample, bestBaseline)) {
 			bestBaseline = sample
 		}
 		better := best.successes == 0 || betterNativeSample(sample, best)
-		if testingMTU && best.successes > 0 && sample.successes == best.successes && sample.attempts == best.attempts {
-			if sample.bytesPerSecond > 0 && best.bytesPerSecond > 0 {
-				better = sample.bytesPerSecond >= 1.15*best.bytesPerSecond
-			} else {
-				better = float64(sample.latency) <= 0.85*float64(best.latency)
-			}
+		if testingMTU && sample.transferMeasured() && best.transferMeasured() && sample.successes == best.successes && sample.attempts == best.attempts {
+			better = min(sample.bytesPerSecond, sample.uploadPerSecond) >= 1.15*min(best.bytesPerSecond, best.uploadPerSecond)
 		}
-		if sample.successes > 0 && better {
+		if sample.transferMeasured() && better {
 			best = sample
 		}
 	}
@@ -689,15 +743,15 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 	if ctx.Err() != nil {
 		lines = append(lines, "Time budget reached; only completed samples qualify.")
 	}
-	if best.successes == 0 {
-		return strings.Join(lines, "\n") + "\nNo usable native sample; no winner saved.", nil
+	if !best.transferMeasured() {
+		return strings.Join(lines, "\n") + "\nNo complete bidirectional transfer sample; previous winner kept.", nil
 	}
 	nativeCompareMu.Lock()
 	if parent.Err() != nil || nativeCompareStopping {
 		nativeCompareMu.Unlock()
 		return strings.Join(lines, "\n") + "\nComparison cancelled; previous winner kept.", nil
 	}
-	nativeCompareStatus = "Saving verified route"
+	nativeCompareStatus = "Saving measured route"
 	err = saveNativeTLSHistory(privateDir, nativeMeasuredKey(key, best.profile.Method()), measuredNativeProfile(best.profile))
 	if err == nil && best.gateway != nil {
 		best.gateway.saveRing(best.ring)
@@ -709,7 +763,7 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 	if err != nil {
 		return "", fmt.Errorf("native comparison winner could not be saved: %w", err)
 	}
-	return strings.Join(lines, "\n") + "\nSaved winner for " + method + ": " + comparisonLabel(best.profile) + ". Revalidated on compatible connection.", nil
+	return strings.Join(lines, "\n") + "\nSaved sampled winner for " + method + ": " + comparisonLabel(best.profile) + ". Revalidation required on connection.", nil
 }
 
 // AetherTLSCapabilities reports the exact APK binary's advertised options.
