@@ -2,7 +2,7 @@
 
 > **Core update, 2026-12-10:** KTest now pins the PattNG lineage:
 > `patterniha/Xray-core v26.11.23` (Windows/Android ARM64),
-> `patterniha/Aether v2.5.1` for current CI APKs, and upstream HEV `2.21.0` as used by
+> `patterniha/Aether v2.5.2` for current CI APKs, and upstream HEV `2.21.0` as used by
 > PattNG (which has no separate HEV fork). Native preparation verifies
 > the pinned Xray release ZIP and writes its executable SHA-256 into
 > the Go manifest **before** `gomobile bind`. Historical version
@@ -93,7 +93,7 @@ Packet DNS failures appear separately in proxy status and the connection screen.
 
 ## Source verification without APK/AAR output
 
-`bash android/scripts/check-sources.sh` generates the actual gomobile Java API, then compiles Kotlin against the unchanged checksum-pinned HEV 2.21.0 AAR and merges its actual manifest in a temporary copy. It requires Linux, Go, JDK 17+, Android platforms 36 and 37.1 and Gradle 9.9.3. It leaves `go.mod`/`go.sum` unchanged and builds **no native libraries, AARs or APKs**; the existing HEV AAR is downloaded and verified, not rebuilt. Go CI includes this source check and formatting of `mobilebridge`.
+`bash android/scripts/check-sources.sh` generates the actual gomobile Java API, then compiles Kotlin against the unchanged checksum-pinned HEV 2.21.0 AAR and merges its actual manifest in a temporary copy. It requires Linux, Go, JDK 17+, Android platforms 36 and 37.1 and Gradle 9.9.4. It leaves `go.mod`/`go.sum` unchanged and builds **no native libraries, AARs or APKs**; the existing HEV AAR is downloaded and verified, not rebuilt. Go CI includes this source check and formatting of `mobilebridge`.
 
 Passing it establishes Java/Kotlin source compatibility, including callback signatures. It does not establish native linkage, JNI loading, rendered UI, device traffic, leaks, battery use or reconnect on a phone. Production release publication remains separate from preview Actions artifacts.
 
@@ -298,6 +298,6 @@ No TUN or global network routing was enabled during these checks. Windscribe
 modes, remaining desktop strategy/tool parity, live native egress, full packet
 routing and final production signing/release remain incomplete.
 
-### Aether Android v2.5.1 packaging
+### Aether Android v2.5.2 packaging
 
-The Android APK CI builds unmodified Patterniha Aether source at commit `8e95ace78b912605618f415367723e8ce71f9a99` with Android NDK 28.2 and 16 KB linker alignment. The same-run archives are checked, hashed, and embedded in the Go mobile manifest before compilation; APK native files are checked again after signing. Cache entries use the exact source commit, ABI, NDK and build-workflow hash. The checked-in v2.4.0 lock is retained solely for historical artifact verification until the exact 2.5.1 executable hashes can be derived. Both APK and native smoke workflows generate the verified 2.5.1 manifest before compiling Go JNI. Local packaging now requires a verified 2.5.1 manifest as well; the old lock cannot silently package an older core. No component release or expiring cross-run artifact is required to build the CI APK.
+The Android APK CI builds unmodified Patterniha Aether source at commit `3834cfa5d74a01fee14f8bbd1c301f1663073e30` with Android NDK 28.2 and 16 KB linker alignment. The same-run archives are checked, hashed, and embedded in the Go mobile manifest before compilation; APK native files are checked again after signing. Cache entries use the exact source commit, ABI, NDK and build-workflow hash. The checked-in v2.4.0 lock is retained solely for historical artifact verification until the exact 2.5.2 executable hashes can be derived. Both APK and native smoke workflows generate the verified 2.5.2 manifest before compiling Go JNI. Local packaging now requires a verified 2.5.2 manifest as well; the old lock cannot silently package an older core. No component release or expiring cross-run artifact is required to build the CI APK.

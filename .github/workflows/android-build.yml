@@ -86,9 +86,9 @@ jobs:
           test -n "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" --install "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0" "ndk;30.0.16248370"
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
         with:
-          gradle-version: '9.9.3'
+          gradle-version: '9.9.4'
           cache-provider: basic
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
@@ -99,19 +99,19 @@ jobs:
           pattern: aether-android-*.tar.gz
           path: aether-dist
           merge-multiple: true
-      - name: Pin verified Aether 2.5.1 archives for this APK
+      - name: Pin verified Aether 2.5.2 archives for this APK
         run: |
           set -euo pipefail
-          python3 android/scripts/update-aether-release.py --version v2.5.1 --android-only --local-archives aether-dist --source-commit 8e95ace78b912605618f415367723e8ce71f9a99 --write
-          cache=dist/android-native-cache/ktest/aether-android-v2.5.1-16k
+          python3 android/scripts/update-aether-release.py --version v2.5.2 --android-only --local-archives aether-dist --source-commit 3834cfa5d74a01fee14f8bbd1c301f1663073e30 --write
+          cache=dist/android-native-cache/ktest/aether-android-v2.5.2-16k
           mkdir -p "$cache"
           cp aether-dist/*.tar.gz "$cache/"
           python3 android/scripts/prepare-native-cores.py --abis arm64-v8a
           python3 - <<'PY'
           import json, pathlib
           manifest = json.loads(pathlib.Path("internal/aether/android-cores.json").read_text())
-          assert manifest["version"] == "v2.5.1"
-          assert manifest["source_commit"] == "8e95ace78b912605618f415367723e8ce71f9a99"
+          assert manifest["version"] == "v2.5.2"
+          assert manifest["source_commit"] == "3834cfa5d74a01fee14f8bbd1c301f1663073e30"
           assert manifest["abis"]["arm64-v8a"]["min_load_alignment"] == 16384
           print("APK Aether:", manifest["version"], manifest["source_commit"])
           PY

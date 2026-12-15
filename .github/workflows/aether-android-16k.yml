@@ -8,12 +8,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: aether-android-v2.5.1-16k-${{ github.run_id }}
+  group: aether-android-v2.5.2-16k-${{ github.run_id }}
   cancel-in-progress: false
 
 env:
-  AETHER_VERSION: v2.5.1
-  AETHER_COMMIT: 8e95ace78b912605618f415367723e8ce71f9a99
+  AETHER_VERSION: v2.5.2
+  AETHER_COMMIT: 3834cfa5d74a01fee14f8bbd1c301f1663073e30
   NDK_VERSION: 28.2.13676358
 
 jobs:
