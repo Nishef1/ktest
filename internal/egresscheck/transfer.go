@@ -38,7 +38,7 @@ func SampleTransfer(ctx context.Context, socks string, deep bool) (download, upl
 }
 
 func sampleTransfer(ctx context.Context, client *http.Client, base string, size int) (download, upload float64) {
-	if size <= 0 || size > 512<<10 || ctx.Err() != nil {
+	if client == nil || size <= 0 || size > 512<<10 || ctx.Err() != nil {
 		return 0, 0
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/__down?bytes=%d", base, size), nil)
@@ -48,9 +48,13 @@ func sampleTransfer(ctx context.Context, client *http.Client, base string, size 
 	req.Header.Set("Accept-Encoding", "identity")
 	started := time.Now()
 	if resp, err := client.Do(req); err == nil {
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			return 0, 0
+		}
 		n, readErr := io.Copy(io.Discard, io.LimitReader(resp.Body, int64(size)+1))
 		resp.Body.Close()
-		if readErr == nil && resp.StatusCode == http.StatusOK && n == int64(size) {
+		if readErr == nil && n == int64(size) {
 			download = float64(n) / time.Since(started).Seconds()
 		}
 	}
@@ -80,7 +84,7 @@ func sampleTransfer(ctx context.Context, client *http.Client, base string, size 
 	}
 	defer resp.Body.Close()
 	n, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 4097))
-	if err != nil || n > 4096 || resp.StatusCode != http.StatusOK {
+	if err != nil || n > 4096 || resp.StatusCode != http.StatusOK || ctx.Err() != nil {
 		return download, 0
 	}
 	select {
