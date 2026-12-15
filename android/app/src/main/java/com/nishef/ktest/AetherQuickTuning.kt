@@ -17,3 +17,20 @@ internal data class AetherQuickValues(val sni: String, val opener: String) {
 
 internal fun refreshAetherQuickDraft(draft: String, previous: String, saved: String): String =
     if (draft == previous) saved else draft
+
+internal fun pendingAetherQuickValues(
+    saved: AetherQuickValues, method: String, sni: String?, opener: String?,
+    shaping: Boolean, echRequired: Boolean, modern: Boolean
+): AetherQuickValues {
+    val controls = aetherQuickControls(method)
+    return saved.withEdits(
+        sni.takeIf { controls.serverName && shaping && !echRequired },
+        opener.takeIf { controls.opener && shaping && modern }
+    )
+}
+
+internal fun startWithSavedAetherOptions(save: () -> Boolean, start: () -> Unit): Boolean {
+    if (!save()) return false
+    start()
+    return true
+}

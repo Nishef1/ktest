@@ -5,9 +5,18 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.DropdownMenu
@@ -22,10 +31,12 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
@@ -136,6 +147,8 @@ internal fun SettingsScreen(
     var search by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var fromSearch by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val categoryState = rememberSaveableStateHolder()
+    val currentCategory by rememberUpdatedState(category)
+    val layoutSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     var savedValues by remember(preferences) { mutableStateOf(preferences.all) }
     val saved = ConnectionOptions.from(savedValues)
     LaunchedEffect(saved.goolExitLoc, saved.aetherRoutes) {
@@ -156,7 +169,20 @@ internal fun SettingsScreen(
     var portError by s::portError
     var portSaved by s::portSaved
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    AnimatedContent(
+        targetState = category, modifier = Modifier.fillMaxSize(), label = "settings destination",
+        transitionSpec = {
+            val direction = if (settingsDepth(targetState) >= settingsDepth(initialState)) layoutSign else -layoutSign
+            (fadeIn(tween(180)) + slideInHorizontally(tween(210)) { direction * it / 12 }) togetherWith
+                (fadeOut(tween(130)) + slideOutHorizontally(tween(170)) { -direction * it / 16 })
+        }
+    ) { visibleCategory ->
+    categoryState.SaveableStateProvider("scroll-$visibleCategory") {
+    val category = visibleCategory
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
         val destinations = listOf(
             SettingsDestination(0, "DNS", saved.dns.ifBlank { "Automatic resolver" }, KIcons.Globe),
             SettingsDestination(4, "Split tunneling", "Apps, domains, IP rules and Iran routing", KIcons.Route),
@@ -181,16 +207,17 @@ internal fun SettingsScreen(
             SettingsDestination(18, "Connection optimization", if (s.tls.busy) "Test in progress · open to view" else "Quick / deep scans and saved routes", KIcons.Wrench)
         )
         fun navigate(next: Int, searchResult: Boolean = false) {
+            if (category != currentCategory) return
             fromSearch = searchResult
             onCategoryChange(next)
         }
         fun back() {
             if (category == -1) search = ""
-            else navigate(-1)
+            else navigate(settingsParent(category, fromSearch, fromConnectTuning))
         }
         if (category == -1 || category == 1) {
             if (category == 1) {
-                SettingsBack(if (fromSearch) "Search results" else "Settings") { back() }
+                SettingsBack(if (search.isNotBlank()) "Search results" else "Settings") { back() }
                 ScreenTitle("Aether", "Connection quality and transport preferences")
                 val policy = aetherRouteValues(s.tls.savedRoutes)?.optString("anti_dpi").orEmpty().ifBlank { "auto" }
                 Panel {
@@ -198,7 +225,6 @@ internal fun SettingsScreen(
                     KeyValue("Packaged core", Mobilebridge.aetherCoreVersion())
                     KeyValue("Saved shaping policy", policy.replaceFirstChar { it.uppercase() })
                     if (s.tls.dirty) Note("Unsaved changes · open a setting to save or discard.", Tone.Warn)
-                    SettingsDestinationRow(aetherDestinations.first { it.id == 18 }) { navigate(18) }
                 }
                 Panel {
                     SectionLabel("Connection essentials")
@@ -216,61 +242,43 @@ internal fun SettingsScreen(
                         if (index < advanced.lastIndex) Hairline()
                     }
                 }
+                SettingsDestinationGroup("Identity & testing", listOf(
+                    destinations.first { it.id == 2 }, aetherDestinations.first { it.id == 18 })) { navigate(it) }
             } else {
                 ScreenTitle("Settings", "Connection preferences and app information")
                 KField(search, { search = it }, "Find a setting")
                 if (search.isNotBlank()) {
                     val terms = search.trim().split(Regex("\\s+"))
                     val matches = (destinations + aetherDestinations).filter { item ->
-                        val searchable = item.title + " " + item.detail + if (item.id >= 10) " Aether" else ""
+                        val searchable = item.title + " " + item.detail + if (item.id in 10..18 || item.id == 2) " Aether" else ""
                         terms.all { searchable.contains(it, ignoreCase = true) }
                     }
                     if (matches.isEmpty()) Note("No matching settings. Try DNS, SNI, MTU, or split tunneling.")
                     else Panel { matches.forEachIndexed { index, item ->
-                        SettingsDestinationRow(item.copy(detail = (if (item.id >= 10) "Aether · " else "") + item.detail)) {
+                        SettingsDestinationRow(item.copy(detail = (if (item.id in 10..18 || item.id == 2) "Aether · " else "") + item.detail)) {
                             navigate(item.id, searchResult = true)
                         }
                         if (index < matches.lastIndex) Hairline()
                     } }
                     SecondaryButton("Clear search", { search = "" }, Modifier.fillMaxWidth())
                 } else {
-                SectionLabel("Connection")
-                Panel {
-                    val essential = aetherDestinations.filter { it.id in 10..12 || it.id == 18 }
-                    essential.forEach { item ->
-                        SettingsDestinationRow(item) { navigate(item.id) }
-                        Hairline()
-                    }
-                    SettingsDestinationRow(destinations.first { it.id == 1 }) { navigate(1) }
-                }
-                SectionLabel("Network")
-                Panel { destinations.take(4).forEachIndexed { index, item ->
-                    SettingsDestinationRow(item) { navigate(item.id) }
-                    if (index < 3) Hairline()
-                } }
-                SectionLabel("Connection tools")
-                Panel { destinations.subList(5, 7).forEachIndexed { index, item ->
-                    SettingsDestinationRow(item) { navigate(item.id) }
-                    if (index < 1) Hairline()
-                } }
-                SectionLabel("Aether · advanced")
-                Panel {
-                    val advanced = aetherDestinations.filter { it.id in 13..17 }
-                    advanced.forEachIndexed { index, item ->
-                        SettingsDestinationRow(item) { navigate(item.id) }
-                        if (index < advanced.lastIndex) Hairline()
-                    }
-                }
-                SectionLabel("Maintenance")
-                Panel { destinations.drop(7).forEachIndexed { index, item ->
-                    SettingsDestinationRow(item) { navigate(item.id) }
-                    if (index < 2) Hairline()
-                } }
+                    fun items(vararg ids: Int) = ids.map { id -> destinations.first { it.id == id } }
+                    SettingsDestinationGroup("Connection", items(1, 0, 4, 5, 8)) { navigate(it) }
+                    SettingsDestinationGroup("Status & diagnostics", items(6, 7, 9)) { navigate(it) }
+                    SettingsDestinationGroup("App", items(3)) { navigate(it) }
                 }
             }
         } else {
             val destination = (destinations + aetherDestinations).firstOrNull { it.id == category }
-            SettingsBack(if (fromConnectTuning) "Connect" else if (fromSearch) "Search results" else "Settings") { back() }
+            val inAether = category in 10..18 || category == 2
+            val parent = when {
+                fromConnectTuning -> "Connect"
+                fromSearch -> "Search results"
+                inAether -> "Aether"
+                else -> "Settings"
+            }
+            SettingsBack(parent) { back() }
+            if (inAether) Text("Settings / Aether", color = K.cyan, fontSize = 12.sp)
             ScreenTitle(destination?.title ?: "Settings", destination?.detail.orEmpty())
             if (!targetsEditable && category != 3 && category != 6 && category != 9) {
                 Note("Disconnect before changing connection settings.")
@@ -605,6 +613,8 @@ internal fun SettingsScreen(
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
+    }
+    }
 }
 
 @Composable
@@ -623,21 +633,12 @@ private fun ActiveSettingsPanel(
         val differs = active != null && (saved != session || savedMode != active.mode ||
             savedMethod != active.requestedMethod || savedFamily != active.family ||
             savedCoverage != active.requestedCoverage)
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .clickable(role = Role.Button) { expanded = !expanded },
-            verticalAlignment = Alignment.CenterVertically) {
-            IconTile(KIcons.Route, K.cyan)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Session and saved settings", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (active == null) "Next connection · $savedMode" else "Session · ${active.mode}",
-                    color = K.muted, fontSize = 12.sp)
-            }
-            Icon(KIcons.ExpandMore, null, tint = K.muted,
-                modifier = Modifier.rotate(if (expanded) 180f else 0f))
+        MenuDisclosureHeader("Session and saved settings", expanded,
+            if (active == null) "Next connection · $savedMode" else "Session · ${active.mode}") {
+            expanded = !expanded
         }
         if (differs) Note("Saved preferences differ from the session inputs. They will be used on the next manual connection.", Tone.Warn)
-        if (expanded) {
+        MenuDisclosureBody(expanded) {
         KeyValue("Saved mode", savedMode)
         KeyValue("Saved method", savedMethod)
         KeyValue("Saved coverage", when (savedCoverage) { "proxy" -> "Local proxy"; "both" -> "VPN + proxy"; else -> "System-wide VPN" })
@@ -816,6 +817,17 @@ private fun ManualDnsPanel(saved: String, editable: Boolean, canStart: () -> Boo
 }
 
 private data class SettingsDestination(val id: Int, val title: String, val detail: String, val icon: ImageVector)
+
+@Composable
+private fun SettingsDestinationGroup(title: String, items: List<SettingsDestination>, onOpen: (Int) -> Unit) {
+    Panel {
+        SectionLabel(title)
+        items.forEachIndexed { index, item ->
+            SettingsDestinationRow(item) { onOpen(item.id) }
+            if (index < items.lastIndex) Hairline()
+        }
+    }
+}
 
 @Composable
 private fun SettingsDestinationRow(item: SettingsDestination, onClick: () -> Unit) {

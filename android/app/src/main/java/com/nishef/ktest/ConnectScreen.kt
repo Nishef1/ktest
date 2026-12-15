@@ -103,7 +103,7 @@ internal fun ConnectScreen(
     coverage: String, vpnActive: Boolean, vpnReport: JSONObject, ipv6RouteInstalled: Boolean, onCoverage: (String) -> Unit,
     destinationFamily: String, onDestinationFamily: (String) -> Unit,
     onMode: (String) -> Unit, onPower: () -> Unit, onCopy: (String) -> Unit,
-    shaping: AetherTlsState, onShaping: (String) -> Unit, canEditAether: () -> Boolean
+    shaping: AetherTlsState, onShaping: (String) -> Unit, onSaveAether: () -> Unit
 ) {
     val locked = state == LinkState.Active || state == LinkState.Connecting || state == LinkState.Disconnecting || routePlan.busy || connectBlocked
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -111,7 +111,8 @@ internal fun ConnectScreen(
         // on compact phones so the user need not scroll before connecting.
         val verifiedExit = remember(exitReport) { runCatching { JSONObject(exitReport) }.getOrNull() }
         val exitConfirmed = state == LinkState.Active && !verifiedExit?.optString("ip").isNullOrBlank()
-        Hero(activeMode, state, status.optString("method"), verifiedExit?.optString("country").orEmpty(), coverage, vpnActive, exitConfirmed, exitBusy, exitError, error != null, connectBlocked, routePlan.manualBusy, servicePhase, connectedAt, onPower)
+        Hero(activeMode, state, status.optString("method"), verifiedExit?.optString("country").orEmpty(), coverage, vpnActive, exitConfirmed, exitBusy, exitError, error != null, connectBlocked, routePlan.manualBusy, servicePhase, connectedAt,
+            activeMode.id == "aether" && shaping.quickDirty(nativeMethod), onPower)
         AnimatedVisibility(error != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             Banner(error.orEmpty(), Tone.Danger, onDismissError)
         }
@@ -127,7 +128,7 @@ internal fun ConnectScreen(
             if (activeMode.id in nativeModes) {
                 NativeMethodPanel(activeMode.id, nativeMethod, onNativeMethod, !locked, state,
                     tuning = if (activeMode.id == "aether" && activeMode.available) {
-                        { AetherQuickEditor(nativeMethod, shaping, !locked, canEditAether, onShaping) }
+                        { AetherQuickEditor(nativeMethod, shaping, !locked, onSaveAether, onShaping) }
                     } else null)
             }
             if (activeMode.id == "sni-spoof") {
@@ -140,11 +141,8 @@ internal fun ConnectScreen(
                         supportingText = { Text("Leave empty to use the built-in default. Local TCP access; no remote VPN exit.") })
                 }
             }
-            ConnectionOptionsSummary(coverage, destinationFamily, locked, connectionOptionsOpen) {
-                connectionOptionsOpen = !connectionOptionsOpen
-            }
-            if (connectionOptionsOpen) ConnectionOptionsControls(
-                coverage, destinationFamily, locked, onCoverage, onDestinationFamily)
+            ConnectionOptionsMenu(coverage, destinationFamily, locked, connectionOptionsOpen,
+                { connectionOptionsOpen = !connectionOptionsOpen }, onCoverage, onDestinationFamily)
             if (activeMode.available && activeMode.id in listOf("balanced", "aether")) {
                 UpstreamPanel(activeMode.id, upstream, onUpstream, !locked)
             }
@@ -186,15 +184,17 @@ internal fun ConnectScreen(
                 }
             }
             EndpointsPanel(status, routeReport, checkingRoute, onCheckRoute, onCopy)
-            ConnectionOptionsSummary(coverage, destinationFamily, true, connectionOptionsOpen) {
-                connectionOptionsOpen = !connectionOptionsOpen
-            }
-            if (connectionOptionsOpen) ConnectionOptionsControls(
-                coverage, destinationFamily, true, onCoverage, onDestinationFamily)
+            ConnectionOptionsMenu(coverage, destinationFamily, true, connectionOptionsOpen,
+                { connectionOptionsOpen = !connectionOptionsOpen }, onCoverage, onDestinationFamily)
             if (activeMode.id in nativeModes) {
-                SecondaryButton(if (nativeDetailsOpen) "Hide native method and diagnostics" else "Native method and diagnostics",
-                    { nativeDetailsOpen = !nativeDetailsOpen }, Modifier.fillMaxWidth())
-                if (nativeDetailsOpen) NativeMethodPanel(activeMode.id, nativeMethod, onNativeMethod, false, state)
+                Panel {
+                    MenuDisclosureHeader("Native method & diagnostics", nativeDetailsOpen) {
+                        nativeDetailsOpen = !nativeDetailsOpen
+                    }
+                    MenuDisclosureBody(nativeDetailsOpen) {
+                        NativeMethodPanel(activeMode.id, nativeMethod, onNativeMethod, false, state)
+                    }
+                }
             }
             if (activeMode.available && activeMode.id in listOf("balanced", "aether") && connectionOptionsOpen) {
                 UpstreamPanel(activeMode.id, upstream, onUpstream, false)
@@ -247,7 +247,7 @@ internal fun ActivePacketDetails(report: JSONObject, ipv6RouteInstalled: Boolean
 private fun Hero(
     mode: ConnectionMode, state: LinkState, method: String, country: String,
     coverage: String, vpnActive: Boolean, exitConfirmed: Boolean, exitBusy: Boolean, exitError: String, failed: Boolean, connectBlocked: Boolean, manualTesting: Boolean,
-    servicePhase: String, connectedAt: Long, onPower: () -> Unit
+    servicePhase: String, connectedAt: Long, aetherQuickDirty: Boolean, onPower: () -> Unit
 ) {
     Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         val coverageHealthy = coverage == "proxy" || vpnActive
@@ -269,7 +269,7 @@ private fun Hero(
                 LinkState.Connecting -> if (servicePhase == "recovering") "Recovering…" else "Connecting…"
                 LinkState.Disconnecting -> "Disconnecting…"
                 LinkState.Unavailable -> "Not available yet"
-                LinkState.Idle -> if (manualTesting) "Testing routes…" else if (connectBlocked) "Connection paused" else if (orbFailed) "Connection failed" else "Tap to connect"
+                LinkState.Idle -> if (manualTesting) "Testing routes…" else if (connectBlocked) "Connection paused" else if (orbFailed) "Connection failed" else if (aetherQuickDirty) "Save & connect" else "Tap to connect"
             },
             color = K.text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp,
             textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp)
@@ -441,61 +441,59 @@ private fun PowerOrb(state: LinkState, exitConfirmed: Boolean, verifying: Boolea
 }
 
 @Composable
-private fun ConnectionOptionsSummary(coverage: String, destinationFamily: String, locked: Boolean,
-                                     expanded: Boolean, onToggle: () -> Unit) {
-    Panel(onClick = onToggle) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(KIcons.Route, K.cyan)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Connection options", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text((when (coverage) { "proxy" -> "Proxy"; "both" -> "VPN + proxy"; else -> "VPN" }) + " · " +
-                    when (destinationFamily) { "ipv4" -> "IPv4 only"; "ipv6" -> "IPv6 only"; else -> "IPv4 + IPv6" } +
-                    if (locked) " · Locked" else "", color = K.muted, fontSize = 12.sp)
-            }
-            Icon(KIcons.ExpandMore, null, tint = K.muted,
-                modifier = Modifier.rotate(if (expanded) 180f else 0f))
-        }
+private fun ConnectionOptionsMenu(
+    coverage: String, destinationFamily: String, locked: Boolean, expanded: Boolean, onToggle: () -> Unit,
+    onCoverage: (String) -> Unit, onDestinationFamily: (String) -> Unit
+) {
+    val coverageLabel = when (coverage) {
+        "proxy" -> "Proxy"
+        "both" -> "VPN + proxy"
+        else -> "VPN"
     }
-}
-
-@Composable
-private fun ConnectionOptionsControls(coverage: String, destinationFamily: String, locked: Boolean,
-                                      onCoverage: (String) -> Unit, onDestinationFamily: (String) -> Unit) {
-    CoverageCard(coverage, onCoverage, !locked)
+    val family = when (destinationFamily) {
+        "ipv4" -> "IPv4 only"
+        "ipv6" -> "IPv6 only"
+        else -> "IPv4 + IPv6"
+    }
     Panel {
-        SectionLabel("Destination IP family")
-        Segmented(listOf("ipv4" to "IPv4 only", "both" to "Both", "ipv6" to "IPv6 only"),
-            destinationFamily, onDestinationFamily, enabled = !locked)
-        Text("Enforced for KTest-managed TCP and UDP destinations. DNS uses the selected address family; incompatible destinations fail instead of falling back. The native carrier and DNS infrastructure may use a different family. TLS fronting is disabled in single-family modes.",
-            color = K.muted, fontSize = 12.sp, lineHeight = 17.sp)
-        if (locked) Text("Disconnect to change the destination family.", color = K.faint, fontSize = 11.sp)
+        MenuDisclosureHeader("Connection options", expanded,
+            "$coverageLabel · $family" + if (locked) " · Locked" else "", onToggle)
+        MenuDisclosureBody(expanded) {
+            CoverageCard(coverage, onCoverage, !locked)
+            Hairline()
+            SectionLabel("Destination IP family")
+            Segmented(listOf("ipv4" to "IPv4 only", "both" to "Both", "ipv6" to "IPv6 only"),
+                destinationFamily, onDestinationFamily, enabled = !locked)
+            Text("Controls destinations inside the tunnel, not the IP family Aether uses to reach its server.",
+                color = K.muted, fontSize = 12.sp, lineHeight = 17.sp)
+            Text("Incompatible destinations fail instead of falling back. TLS fronting requires Both.",
+                color = K.muted, fontSize = 12.sp, lineHeight = 17.sp)
+            if (locked) Text("Disconnect to change the destination family.", color = K.faint, fontSize = 11.sp)
+        }
     }
 }
 
 @Composable
 private fun CoverageCard(coverage: String, onCoverage: (String) -> Unit, enabled: Boolean) {
     val vpn = coverage != "proxy"
-    Panel {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(if (vpn) KIcons.Shield else KIcons.Phone, if (vpn) K.cyan else K.muted)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Coverage", color = K.muted, fontSize = 12.sp)
-                Text(when (coverage) { "vpn" -> "VPN · selected apps"; "both" -> "VPN + proxy"; else -> "Proxy apps only" },
-                    color = K.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconTile(if (vpn) KIcons.Shield else KIcons.Phone, if (vpn) K.cyan else K.muted)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Coverage", color = K.muted, fontSize = 12.sp)
+            Text(when (coverage) { "vpn" -> "VPN · selected apps"; "both" -> "VPN + proxy"; else -> "Proxy apps only" },
+                color = K.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         }
-        Segmented(listOf("vpn" to "VPN", "proxy" to "Proxy"), normalizeCoverage(coverage), onCoverage, enabled = enabled)
-        Text(
-            when (coverage) {
-                "vpn" -> "Android routes apps according to your split-app settings, excluding KTest itself. Local SOCKS5/HTTP listeners remain available. VPN permission is requested on first use. Unsupported UDP flows are blocked, not sent directly."
-                "both" -> "Android routes other apps through the VPN (excluding KTest itself), while SOCKS5/HTTP remain available to apps you explicitly configure."
-                else -> "Only apps you point at the local SOCKS5 or HTTP address use KTest."
-            },
-            color = K.muted, fontSize = 12.sp, lineHeight = 17.sp
-        )
     }
+    Segmented(listOf("vpn" to "VPN", "proxy" to "Proxy"), normalizeCoverage(coverage), onCoverage, enabled = enabled)
+    Text(
+        when (coverage) {
+            "vpn" -> "Android routes apps according to your split-app settings, excluding KTest itself. Local SOCKS5/HTTP listeners remain available. VPN permission is requested on first use. Unsupported UDP flows are blocked, not sent directly."
+            "both" -> "Android routes other apps through the VPN (excluding KTest itself), while SOCKS5/HTTP remain available to apps you explicitly configure."
+            else -> "Only apps you point at the local SOCKS5 or HTTP address use KTest."
+        },
+        color = K.muted, fontSize = 12.sp, lineHeight = 17.sp
+    )
 }
 
 /** Regional-indicator emoji for an ISO country code, e.g. "GB" -> 🇬🇧. */
@@ -863,10 +861,12 @@ private fun NativeMethodPanel(
         }
         var aetherDetails by rememberSaveable { mutableStateOf(false) }
         if (tuning != null) {
-            SecondaryButton(if (aetherDetails) "Hide Aether details" else "Aether details",
-                { aetherDetails = !aetherDetails }, Modifier.fillMaxWidth())
+            MenuDisclosureHeader("Aether details", aetherDetails, "WARP identity and optional H2 carrier") {
+                aetherDetails = !aetherDetails
+            }
         }
         val showDetails = tuning == null || aetherDetails
+        MenuDisclosureBody(showDetails) {
         val needsWARP = mode == "aether" || (mode == "psiphon" && method == "psiphon-warp")
         if (needsWARP && state != LinkState.Active && showDetails) {
             val privateDir = androidx.compose.ui.platform.LocalContext.current.filesDir.absolutePath
@@ -934,6 +934,7 @@ private fun NativeMethodPanel(
                 Note("Fast is inactive because saved TLS fragmentation is $savedFragment. Set fragmentation to auto in Settings to enable the carrier.", Tone.Warn)
             }
         }
+        }
         if (mode == "psiphon") {
             val prefs = androidx.compose.ui.platform.LocalContext.current
                 .getSharedPreferences("ktest_android", android.content.Context.MODE_PRIVATE)
@@ -980,10 +981,9 @@ private fun NativeMethodPanel(
         }
         var coreLog by remember(mode) { mutableStateOf("") }
         var logsOpen by rememberSaveable(mode) { mutableStateOf(false) }
-        SecondaryButton(if (logsOpen) "Hide core diagnostics" else "Show core diagnostics",
-            { logsOpen = !logsOpen }, Modifier.fillMaxWidth())
-        if (logsOpen) {
-        key(mode, state) {
+        MenuDisclosureHeader("Core diagnostics", logsOpen) { logsOpen = !logsOpen }
+        MenuDisclosureBody(logsOpen) {
+        if (logsOpen) key(mode, state) {
             WhileVisible {
                 do {
                     coreLog = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

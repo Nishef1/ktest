@@ -462,11 +462,12 @@ private fun KTestApp(appState: KTestActivityState) {
                 pageState.SaveableStateProvider(page) {
                 BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 val gutter = if (maxWidth < 360.dp) 12.dp else 20.dp
-                val detailScroll = key(settingsCategory) { rememberScrollState() }
-                val pageScroll = if (page == 2 && settingsCategory != -1) detailScroll else scrolls[page]
                 Column(
-                    Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(pageScroll)
-                        .padding(horizontal = gutter).padding(top = 8.dp, bottom = 24.dp)
+                    Modifier.widthIn(max = 720.dp).fillMaxSize().then(
+                        if (page == 2) Modifier.padding(horizontal = gutter)
+                        else Modifier.verticalScroll(scrolls[page]).padding(horizontal = gutter)
+                            .padding(top = 8.dp, bottom = 24.dp)
+                    )
                 ) {
                     when (page) {
                         0 -> ConnectScreen(
@@ -476,7 +477,14 @@ private fun KTestApp(appState: KTestActivityState) {
                             upstream = proxySnapshot.activeSettings?.requestedUpstream ?: connectionUpstream(activeMode.id, upstream),
                             onUpstream = { if (offline) { upstream = it; prefs.edit().putString("upstream_$modeId", it).apply() } },
                             nativeMethod = proxySnapshot.activeSettings?.requestedMethod ?: nativeMethod,
-                            onNativeMethod = { if (offline) { nativeMethod = it; prefs.edit().putString("method_$modeId", it).apply() } },
+                            onNativeMethod = {
+                                if (offline) {
+                                    nativeMethod = it
+                                    prefs.edit().putString("method_$modeId", it).apply()
+                                    settings.tls.quickError = ""
+                                    settings.tls.quickMessage = ""
+                                }
+                            },
                             error = error, onDismissError = { error = null; ProxyService.lastError = null },
                             routePlan = routePlan, connectBlocked = connectBlocked, scanBusy = scanBusy,
                             canTestRoutes = canTestRoutes,
@@ -599,11 +607,17 @@ private fun KTestApp(appState: KTestActivityState) {
                                     LinkState.Disconnecting -> Unit
                                     LinkState.Idle, LinkState.Unavailable -> {
                                         if (activeMode.available && !connectBlocked && canStartOffline()) {
-                                            val consent = if (effectiveCoverage != "proxy") VpnService.prepare(context) else null
-                                            if (consent != null) {
-                                                connectAfterConsent = true
-                                                vpnConsent.launch(consent)
-                                            } else launchConnect()
+                                            val saved = startWithSavedAetherOptions(
+                                                save = { activeMode.id != "aether" || settings.tls.saveQuickOptions(prefs, nativeMethod) },
+                                                start = {
+                                                    val consent = if (effectiveCoverage != "proxy") VpnService.prepare(context) else null
+                                                    if (consent != null) {
+                                                        connectAfterConsent = true
+                                                        vpnConsent.launch(consent)
+                                                    } else launchConnect()
+                                                }
+                                            )
+                                            if (!saved) error = settings.tls.quickError
                                         } else if (connectBlocked) {
                                             error = "Finish the current route task before connecting."
                                         }
@@ -618,7 +632,9 @@ private fun KTestApp(appState: KTestActivityState) {
                                 settingsCategory = 10
                                 tab = 2
                             },
-                            canEditAether = canStartOffline
+                            onSaveAether = {
+                                if (canStartOffline()) settings.tls.saveQuickOptions(prefs, nativeMethod)
+                            }
                         )
                         1 -> ToolsScreen(tools, scope, copy, offlineAllowed = offline,
                             scanAllowed = offline && routeStatusReady && !routeTargets.busy,

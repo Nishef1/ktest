@@ -159,6 +159,10 @@ internal class AetherTlsState(preferences: SharedPreferences) {
     var savedGoolExitLoc by mutableStateOf(goolExitLoc)
     var routes by mutableStateOf(initial.aetherRoutes)
     var savedRoutes by mutableStateOf(routes)
+    var quickSni by mutableStateOf<String?>(null)
+    var quickOpener by mutableStateOf<String?>(null)
+    var quickMessage by mutableStateOf("")
+    var quickError by mutableStateOf("")
     val dirty: Boolean get() = fingerprint != savedFingerprint || sni != savedSni || fragment != savedFragment ||
         handshakeVia != savedHandshakeVia || nat64 != savedNat64 || opener != savedOpener || goolExitLoc != savedGoolExitLoc || routes != savedRoutes
     fun refreshExternalCountrySettings(saved: ConnectionOptions) {
@@ -272,11 +276,13 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             goolExitLoc = country
             state.savedHandshakeVia = helper
             state.savedNat64 = nat
+            if (opening != state.savedOpener) state.quickOpener = null
             state.savedOpener = opening
             handshakeVia = helper
             nat64 = nat
             opener = opening
             state.savedFingerprint = fp
+            if (name != state.savedSni) state.quickSni = null
             state.savedSni = name
             state.savedFragment = frag
             fingerprint = fp
@@ -358,11 +364,10 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         }
         var helperExpanded by rememberSaveable { mutableStateOf(false) }
         Hairline()
-        SecondaryButton(if (helperExpanded) "Hide optional SNI helper" else "Optional SNI helper",
-            { helperExpanded = !helperExpanded }, Modifier.fillMaxWidth())
-        if (helperExpanded) {
-        Hairline()
-        SectionLabel("Optional SNI helper · Android")
+        MenuDisclosureHeader("Optional SNI helper", helperExpanded, "Android only") {
+            helperExpanded = !helperExpanded
+        }
+        MenuDisclosureBody(helperExpanded) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = routeValues?.optString("sni_spoof_domain").isNullOrBlank(),
@@ -507,9 +512,8 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         }
         if (section == 18) {
         var savedExpanded by rememberSaveable { mutableStateOf(false) }
-        SecondaryButton(if (savedExpanded) "Hide saved values" else "Show saved values",
-            { savedExpanded = !savedExpanded }, Modifier.fillMaxWidth())
-        if (savedExpanded) {
+        MenuDisclosureHeader("Saved Aether values", savedExpanded) { savedExpanded = !savedExpanded }
+        MenuDisclosureBody(savedExpanded) {
         KeyValue("Saved Aether shaping", aetherRouteValues(state.savedRoutes)?.optString("anti_dpi").orEmpty().ifBlank { "auto" })
         KeyValue("Saved fingerprint", state.savedFingerprint)
         KeyValue("Saved SNI", state.savedSni, mono = true)
@@ -733,16 +737,17 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 val verified = lines.count { it.startsWith("VERIFIED ·") }
                 val failed = lines.count { it.startsWith("FAILED ·") }
                 if (verified + failed > 0) KeyValue("Verified / failed", "$verified / $failed")
-                SecondaryButton(if (expandedResults) "Hide scan results" else "Show scan results",
-                    { expandedResults = !expandedResults }, Modifier.fillMaxWidth())
-                if (expandedResults) lines.filter { it != winner }.forEach { line ->
-                    Note(line, when {
-                        line.startsWith("VERIFIED ·") -> Tone.Good
-                        line.startsWith("FAILED ·") -> Tone.Danger
-                        line.startsWith("LIMITED ·") || line.contains("preliminary", ignoreCase = true) ||
-                            line.contains("gateway replies", ignoreCase = true) -> Tone.Warn
-                        else -> Tone.Info
-                    })
+                MenuDisclosureHeader("Scan results", expandedResults) { expandedResults = !expandedResults }
+                MenuDisclosureBody(expandedResults) {
+                    lines.filter { it != winner }.forEach { line ->
+                        Note(line, when {
+                            line.startsWith("VERIFIED ·") -> Tone.Good
+                            line.startsWith("FAILED ·") -> Tone.Danger
+                            line.startsWith("LIMITED ·") || line.contains("preliminary", ignoreCase = true) ||
+                                line.contains("gateway replies", ignoreCase = true) -> Tone.Warn
+                            else -> Tone.Info
+                        })
+                    }
                 }
             }
         }
@@ -765,8 +770,10 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                 }
             }
         }, Modifier.fillMaxWidth(), enabled = !busy)
-        if (showDetails) Text(details.ifBlank { "No fresh measurement for these settings and network." },
-            color = K.muted, fontSize = 12.sp, lineHeight = 18.sp)
+        MenuDisclosureBody(showDetails) {
+            Text(details.ifBlank { "No fresh measurement for these settings and network." },
+                color = K.muted, fontSize = 12.sp, lineHeight = 18.sp)
+        }
         }
         if (section != 18 && message.isNotBlank() && !state.diagnosticMessage) Note(message, Tone.Good)
         if (error.isNotBlank()) Note(error, Tone.Danger)
