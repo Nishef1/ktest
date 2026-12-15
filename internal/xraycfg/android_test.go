@@ -300,3 +300,14 @@ func TestSNISpoofConfigIsLoopbackOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestStandaloneSNISpoofDomainUsesUpstreamDefault(t *testing.T) {
+	for _, value := range []string{"", "auto", " Auto "} {
+		if got := StandaloneSNISpoofDomain(value); got != DefaultSNISpoofDomain {
+			t.Fatalf("unexpected default for %q: %q", value, got)
+		}
+	}
+	if got := StandaloneSNISpoofDomain(" EXAMPLE.ORG "); got != "example.org" {
+		t.Fatalf("manual choice was not preserved: %q", got)
+	}
+}

@@ -76,6 +76,16 @@ func ClientConfigWithFragment(port int, size, delay string) ([]byte, error) {
 	return localClientConfig(port, "fragmented-direct", map[string]any{"fragment": map[string]any{"packets": "tlshello", "length": size, "interval": delay}}, map[string]any{"domainStrategy": "UseIP"})
 }
 
+const DefaultSNISpoofDomain = "chatgpt.com"
+
+func StandaloneSNISpoofDomain(domain string) string {
+	domain = strings.ToLower(strings.TrimSpace(domain))
+	if domain == "" || domain == "auto" {
+		return DefaultSNISpoofDomain
+	}
+	return domain
+}
+
 func SNISpoofConfig(port int, domain string) ([]byte, error) {
 	domain = strings.ToLower(strings.TrimSpace(domain))
 	if len(domain) > 253 || !strings.Contains(domain, ".") || net.ParseIP(domain) != nil {

@@ -319,6 +319,31 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         })
         Hairline()
         SectionLabel("Optional SNI helper · Android")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = routeValues?.optString("sni_spoof_domain").isNullOrBlank(),
+                onClick = {
+                    val next = JSONObject(routeValues?.toString() ?: "{}")
+                    next.remove("sni_spoof_domain")
+                    state.routes = next.toString()
+                    message = ""; error = ""
+                },
+                label = { Text("Off") },
+                enabled = canMeasure && !busy && routeValues != null && antiDPI != "off"
+            )
+            val preset = remember { runCatching { Mobilebridge.sniSpoofDefaultDomain() }.getOrDefault("") }
+            FilterChip(
+                selected = preset.isNotBlank() && routeValues?.optString("sni_spoof_domain") == preset,
+                onClick = {
+                    val next = JSONObject(routeValues?.toString() ?: "{}")
+                    next.put("sni_spoof_domain", preset)
+                    state.routes = next.toString()
+                    message = ""; error = ""
+                },
+                label = { Text("Default") },
+                enabled = preset.isNotBlank() && canMeasure && !busy && routeValues != null && antiDPI != "off"
+            )
+        }
         OutlinedTextField(
             value = routeValues?.optString("sni_spoof_domain").orEmpty(),
             onValueChange = { value ->

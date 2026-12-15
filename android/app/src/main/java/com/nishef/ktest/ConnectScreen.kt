@@ -130,7 +130,8 @@ internal fun ConnectScreen(
                     OutlinedTextField(value = nativeMethod, onValueChange = onNativeMethod,
                         modifier = Modifier.fillMaxWidth(), label = { Text("Helper hostname") },
                         singleLine = true, enabled = !locked,
-                        supportingText = { Text("Required. Local TCP access; no remote VPN exit.") })
+                        placeholder = { Text("Upstream default") },
+                        supportingText = { Text("Leave empty to use the built-in default. Local TCP access; no remote VPN exit.") })
                 }
             }
             ConnectionOptionsSummary(coverage, destinationFamily, locked, connectionOptionsOpen) {

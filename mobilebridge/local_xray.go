@@ -114,6 +114,9 @@ func attachAndroidXrayProfile(ctx context.Context, set *localCoreSet, nativeDir,
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
 	core := &nativeCore{address: address, method: method, cancel: cancel, done: make(chan struct{})}
+	if spoof != "" {
+		core.tlsSummary = "SNI helper · " + spoof
+	}
 	go func() {
 		defer close(core.done)
 		defer os.Remove(configPath)
@@ -126,6 +129,9 @@ func attachAndroidXrayProfile(ctx context.Context, set *localCoreSet, nativeDir,
 	finish()
 	if !ok || ctx.Err() != nil {
 		core.stop()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		return errors.New("official Xray did not provide a working local SOCKS endpoint")
 	}
 	set.cores = append(set.cores, core)

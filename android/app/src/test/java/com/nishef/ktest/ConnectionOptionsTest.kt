@@ -20,6 +20,23 @@ class ConnectionOptionsTest {
     }
 
 
+    @Test fun defaultsKeepAetherDirectAndNativeFastOptional() {
+        val options = ConnectionOptions.from(emptyMap<String, Any>())
+        assertEquals("auto", options.fingerprint)
+        assertEquals("auto", options.sni)
+        assertEquals("auto", options.fragmentation)
+        assertEquals(ConnectionOptions.DEFAULT_DNS, options.dns)
+        assertEquals("", ConnectionOptions.from(mapOf("dns_override" to "")).dns)
+        assertEquals("", options.psiphonRegion)
+        assertEquals(10808, options.socksPort)
+        assertEquals(10809, options.httpPort)
+        assertFalse(options.fronting)
+        assertFalse(options.viaFast("aether"))
+        assertTrue(options.viaFast("psiphon"))
+        assertTrue(options.viaFast("tor"))
+        assertFalse(options.viaFast("sni-spoof"))
+    }
+
     @Test fun snapshotIsIndependentOfSubsequentPreferenceEdits() {
         val saved = mutableMapOf<String, Any>(
             "dns_override" to "9.9.9.9",

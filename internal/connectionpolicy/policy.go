@@ -38,7 +38,7 @@ func allModes() []Mode {
 			"OpenVPN TCP re-wrapped in Windscribe WStunnel (chosen SNI, optional own Cloudflare hostname) plus IP-preserving local anti-DPI (Xray TCP fragmentation, ByeDPI, TLS ClientHello desync). Psiphon, Aether, WARP, Tor, plain and remote exits OFF. Windscribe controls public VPN IP."},
 		{"sni-spoof", "SNI Spoof", "Standalone TCP access · original ISP IP", true,
 			"Requires compatible Android Xray and kernel. UDP/QUIC are not supported by this method.",
-			"Local SNI helper only; no remote VPN exit, no Aether, Psiphon or Tor fallback. Enter a helper hostname before connecting."},
+			"Local SNI helper only; no remote VPN exit, no Aether, Psiphon or Tor fallback. Uses the upstream default unless a custom helper hostname is supplied."},
 		{"psiphon", "Aether to Psiphon", "Aether first, then Psiphon through it; CDN fronting as a fallback", true,
 			"No WARP needed; CDN mode uses edges this network verified first. No external SOCKS substitution.",
 			"Aether to Psiphon: Psiphon runs inside a verified WARP tunnel first (Aether first), then on its own with CDN fronting through Fast's local anti-DPI; verified foreign exit required, no Tor or direct fallback for managed apps. Android can pick the exit country."},
