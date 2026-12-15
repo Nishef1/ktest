@@ -163,8 +163,8 @@ func currentReportLocked() proxyReport {
 		DNSPolicy:         activeProxy.dnsPolicy,
 		Detail:            "Local proxy listeners are active. Configure a proxy-capable app; VPN is not enabled.",
 	}
-	if activeProxy.mode == "serverless" {
-		report.Detail = "Serverless uses the original ISP IP; Android may route device apps through its local packet VPN. No foreign exit is active."
+	if activeProxy.mode == "sni-spoof" {
+		report.Detail = "Standalone SNI helper uses the original ISP IP; no foreign exit is active. TCP only."
 	}
 	activeProxy.diagnostics.mu.Lock()
 	report.DNSFailures, report.DNSError = activeProxy.diagnostics.dnsFailures, activeProxy.diagnostics.dnsError
@@ -193,12 +193,12 @@ func currentReportLocked() proxyReport {
 	report.XrayError = activeProxy.xrayError
 	if activeProxy.localCores != nil {
 		for _, c := range activeProxy.localCores.cores {
-			if activeProxy.mode == "serverless" {
+			if activeProxy.mode == "sni-spoof" {
 				report.Native, report.Method = true, c.method
 				report.TLSSummary = c.tlsSummary
 				select {
 				case <-c.done:
-					report.XrayError = "Serverless Xray exited; local proxy is no longer usable"
+					report.XrayError = "Standalone Xray exited; local proxy is no longer usable"
 					if c.err != nil {
 						report.XrayError = c.err.Error()
 					}
@@ -298,17 +298,15 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 	if family != "both" && frontDir != "" {
 		return "", errors.New("single-family destination policy cannot use TLS fronting")
 	}
-	serverlessVariant := ""
-	if mode == "serverless" {
-		// The selected variant is not an exit SOCKS address. It launches
-		// exactly one checksum-pinned Xray direct-ISP profile on loopback.
+	spoofDomain := ""
+	if mode == "sni-spoof" {
 		if native != nil || localDir == "" || localStateDir == "" || frontDir != "" || testOnly {
-			return "", errors.New("Serverless requires a standalone app-private Xray session")
+			return "", errors.New("SNI Spoof requires a standalone app-private Xray session")
 		}
-		serverlessVariant, upstream = upstream, ""
-		if serverlessVariant != "A" && serverlessVariant != "B" && serverlessVariant != "OOB" {
-			return "", errors.New("Serverless variant must be A, B or OOB")
-		}
+		spoofDomain, upstream = upstream, ""
+	}
+	if mode == "serverless" {
+		return "", errors.New("Serverless has been retired on Android; select a different mode")
 	}
 	if mode == "fast" && upstream != "" {
 		return "", errors.New("Fast only permits managed Aether exits; use Balanced for an external SOCKS core")
@@ -384,7 +382,7 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 	// Keep cached/manual CDN observations, but do not scan proactively on
 	// every cold network. The actual requested connection drives discovery.
 	switch mode {
-	case "balanced", "fast", "aether", "serverless":
+	case "balanced", "fast", "aether", "sni-spoof":
 	case "psiphon", "tor":
 		if native == nil {
 			return "", errors.New("this mode requires its managed Aether backend")
@@ -475,7 +473,7 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 		}()
 		upstream = managed.address
 	}
-	if mode != "balanced" && mode != "fast" && mode != "serverless" && upstream == "" {
+	if mode != "balanced" && mode != "fast" && mode != "sni-spoof" && upstream == "" {
 		return "", errors.New("a local SOCKS5 upstream is required for this mode")
 	}
 	var upstreams []smartproxy.Upstream
@@ -487,8 +485,8 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 	var xrayError string
 	keepLocal := false
 	if localDir != "" {
-		if mode == "serverless" {
-			localCores, err = launchAndroidServerless(startContext, localDir, localStateDir, serverlessVariant, family)
+		if mode == "sni-spoof" {
+			localCores, err = launchAndroidSNISpoof(startContext, localDir, localStateDir, spoofDomain)
 		} else if localStateDir != "" && androidXrayEnabled(mode) {
 			// Independent local processes can start in parallel. Keep their sets
 			// separate until both workers finish; no shared slice mutations.
@@ -802,10 +800,10 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 				select {
 				case <-ctx.Done():
 				case <-child.done:
-					if mode == "serverless" {
+					if mode == "sni-spoof" {
 						// It is our only active method: a dead Xray cannot leave
 						// a misleading "connected" listener or a stale VPN.
-						failure := "Serverless Xray exited; reconnect to retry the selected profile"
+						failure := "Standalone Xray exited; reconnect to retry the selected profile"
 						if child.err != nil {
 							failure = child.err.Error()
 						}

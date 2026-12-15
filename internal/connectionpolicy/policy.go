@@ -39,6 +39,9 @@ func allModes() []Mode {
 		{"serverless", "Serverless", "Direct ISP · Fragment A/B or OOB (not a foreign VPN)", true,
 			"Your public IP is unchanged. Android supports device VPN coverage; Windows uses a local proxy.",
 			"PattNG Serverless v65: Fragment A, Fragment B or OOB through pinned Xray. Direct ISP IP, NOT a verified foreign exit. Android VPN or local proxy; Windows local proxy."},
+		{"sni-spoof", "SNI Spoof", "Standalone TCP access · original ISP IP", true,
+			"Requires compatible Android Xray and kernel. UDP/QUIC are not supported by this method.",
+			"Local SNI helper only; no remote VPN exit, no Aether, Psiphon or Tor fallback. Enter a helper hostname before connecting."},
 		{"psiphon", "Aether to Psiphon", "Aether first, then Psiphon through it; CDN fronting as a fallback", true,
 			"No WARP needed; CDN mode uses edges this network verified first. No external SOCKS substitution.",
 			"Aether to Psiphon: Psiphon runs inside a verified WARP tunnel first (Aether first), then on its own with CDN fronting through Fast's local anti-DPI; verified foreign exit required, no Tor or direct fallback for managed apps. Android can pick the exit country."},
@@ -53,11 +56,13 @@ func allModes() []Mode {
 // bridge and its own app's cooperation, so it is not listed at all rather
 // than shown as a disabled card.
 func AndroidModes() []Mode {
-	var out []Mode
+	byID := make(map[string]Mode)
 	for _, m := range allModes() {
-		if m.ID != "windscribe" && m.ID != "windscribe-aether" {
-			out = append(out, m)
-		}
+		byID[m.ID] = m
+	}
+	var out []Mode
+	for _, id := range []string{"aether", "psiphon", "sni-spoof", "balanced", "fast", "tor"} {
+		out = append(out, byID[id])
 	}
 	return out
 }
@@ -97,7 +102,7 @@ func Configure(id string, cfg *smartproxy.Config) {
 		if id == "fast" {
 			cfg.Stagger = 125 * time.Millisecond
 		}
-	case "serverless":
+	case "serverless", "sni-spoof":
 		// A pinned loopback-only Xray, never a remote SOCKS substitute.
 		cfg.LocalOnly = true
 		cfg.RejectExits = true

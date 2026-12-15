@@ -31,6 +31,22 @@ func attachAndroidXray(ctx context.Context, set *localCoreSet, nativeDir, privat
 	if spoof == "" && shape.Fragment == "off" {
 		return nil
 	}
+	return attachAndroidXrayProfile(ctx, set, nativeDir, privateDir, spoof, shape.Fragment)
+}
+
+func launchAndroidSNISpoof(ctx context.Context, nativeDir, privateDir, domain string) (*localCoreSet, error) {
+	if _, err := xraycfg.SNISpoofConfig(1, domain); err != nil {
+		return nil, err
+	}
+	set := &localCoreSet{}
+	if err := attachAndroidXrayProfile(ctx, set, nativeDir, privateDir, domain, ""); err != nil {
+		set.stop()
+		return nil, err
+	}
+	return set, nil
+}
+
+func attachAndroidXrayProfile(ctx context.Context, set *localCoreSet, nativeDir, privateDir, spoof, fragment string) error {
 	if set == nil || !filepath.IsAbs(privateDir) || privateDir == string(filepath.Separator) {
 		return errors.New("Xray needs a real absolute Android private directory")
 	}
@@ -49,7 +65,6 @@ func attachAndroidXray(ctx context.Context, set *localCoreSet, nativeDir, privat
 	address := listener.Addr().String()
 	port := listener.Addr().(*net.TCPAddr).Port
 	_ = listener.Close()
-	fragment := shape.Fragment
 	method := "Xray TLS fragment"
 	var payload []byte
 	if spoof != "" {

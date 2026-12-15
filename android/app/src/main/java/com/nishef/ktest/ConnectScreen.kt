@@ -53,7 +53,7 @@ internal data class ConnectionMode(
     val limitation: String, val details: String
 )
 
-internal val nativeModes = setOf("aether", "tor", "psiphon", "serverless")
+internal val nativeModes = setOf("aether", "tor", "psiphon")
 
 // The Go catalog retains stable CLI labels and transport policies.
 // Android uses shorter display labels while preserving exact mode IDs.
@@ -64,7 +64,7 @@ internal val modes: List<ConnectionMode> by lazy {
             val item = values.getJSONObject(i)
             val id = item.getString("id")
             val title = when (id) {
-                "aether" -> "Aether (WARP)"
+                "aether" -> "Aether"
                 "psiphon" -> "Psiphon"
                 "tor" -> "Tor"
                 else -> item.getString("title")
@@ -124,6 +124,15 @@ internal fun ConnectScreen(
             if (activeMode.id in nativeModes) {
                 NativeMethodPanel(activeMode.id, nativeMethod, onNativeMethod, !locked, state)
             }
+            if (activeMode.id == "sni-spoof") {
+                Panel {
+                    SectionLabel("SNI Spoof")
+                    OutlinedTextField(value = nativeMethod, onValueChange = onNativeMethod,
+                        modifier = Modifier.fillMaxWidth(), label = { Text("Helper hostname") },
+                        singleLine = true, enabled = !locked,
+                        supportingText = { Text("Required. Local TCP access; no remote VPN exit.") })
+                }
+            }
             ConnectionOptionsSummary(coverage, destinationFamily, locked, connectionOptionsOpen) {
                 connectionOptionsOpen = !connectionOptionsOpen
             }
@@ -133,9 +142,8 @@ internal fun ConnectScreen(
                 UpstreamPanel(activeMode.id, upstream, onUpstream, !locked)
             }
         }
-        if (activeMode.id == "serverless") {
-            Note("Serverless uses the ISP's public IP. VPN coverage routes device apps through the local Xray core; it does not create a foreign exit.", Tone.Warn)
-            if (destinationFamily != "both") Note("Single-family mode disables FakeDNS and CDN destination rewrites to enforce numeric destinations. Both preserves the native profile.", Tone.Warn)
+        if (activeMode.id == "sni-spoof") {
+            Note("SNI Spoof preserves your ISP IP. Only TCP is supported; apps that require UDP or QUIC may not work.", Tone.Warn)
         }
         PublicIpPanel(active, destinationFamily, !locked || active, verifiedExit, exitBusy, exitError)
         if (active) {
@@ -750,7 +758,7 @@ private fun ModeCard(active: ConnectionMode, enabled: Boolean, onMode: (String) 
             Text("Connection mode", color = K.text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
             Text("Choose the connection profile for your next session.", color = K.muted, fontSize = 13.sp)
             Spacer(Modifier.height(4.dp))
-            modes.sortedByDescending { it.available }.forEach { mode ->
+            modes.forEach { mode ->
                 val selected = mode.id == active.id
                 val shape = RoundedCornerShape(18.dp)
                 Row(

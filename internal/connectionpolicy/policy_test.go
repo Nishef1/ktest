@@ -8,7 +8,7 @@ import (
 )
 
 func TestModeCatalogIsUniqueAndFaithfulToCLI(t *testing.T) {
-	expected := []string{"balanced", "fast", "aether", "tor", "serverless", "psiphon"}
+	expected := []string{"aether", "psiphon", "sni-spoof", "balanced", "fast", "tor"}
 	modes := AndroidModes()
 	if len(modes) != len(expected) {
 		t.Fatalf("expected %d modes, got %d", len(expected), len(modes))
@@ -69,10 +69,12 @@ func TestExitModesStartWithoutUpstreams(t *testing.T) {
 	}
 }
 
-func TestServerlessNeverBecomesForeignExit(t *testing.T) {
-	var cfg smartproxy.Config
-	Configure("serverless", &cfg)
-	if !cfg.LocalOnly || !cfg.RejectExits || cfg.ExitOnly != nil || cfg.ExitRequired != nil {
-		t.Fatalf("serverless escaped its local scope: %+v", cfg)
+func TestLocalProfilesNeverBecomeForeignExits(t *testing.T) {
+	for _, id := range []string{"serverless", "sni-spoof"} {
+		var cfg smartproxy.Config
+		Configure(id, &cfg)
+		if !cfg.LocalOnly || !cfg.RejectExits || cfg.ExitOnly != nil || cfg.ExitRequired != nil {
+			t.Fatalf("%s escaped its local scope: %+v", id, cfg)
+		}
 	}
 }

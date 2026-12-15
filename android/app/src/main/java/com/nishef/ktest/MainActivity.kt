@@ -109,11 +109,11 @@ internal class KTestActivityState(application: android.app.Application) : Androi
 // Falling back to Auto never switches the user to another backend: Go's
 // Aether/Psiphon/Tor mode policies enforce the actual permitted protocols.
 private fun validNativeMethod(mode: String, saved: String): String {
+    if (mode == "sni-spoof") return saved.takeUnless { it == "auto" }.orEmpty()
     if (mode !in nativeModes) return "auto"
-    val fallback = if (mode == "serverless") "B" else "auto"
+    val fallback = "auto"
     return runCatching {
-        val catalog = if (mode == "serverless") Mobilebridge.serverlessMethodCatalog()
-            else Mobilebridge.aetherProfileCatalog(mode, "auto")
+        val catalog = Mobilebridge.aetherProfileCatalog(mode, "auto")
         val methods = JSONObject(catalog).getJSONArray("methods")
         if ((0 until methods.length()).any { methods.getJSONObject(it).optString("id") == saved }) saved
         else fallback
@@ -140,7 +140,12 @@ private fun KTestApp(appState: KTestActivityState) {
     val wideNavigation = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
     // The floating tab bar sits above the system navigation bar (3-button mode
     // is taller than gesture mode), so scrolled content must clear both.
-    var modeId by rememberSaveable { mutableStateOf(prefs.getString("mode", "balanced") ?: "balanced") }
+    var modeId by rememberSaveable { mutableStateOf((prefs.getString("mode", "aether") ?: "aether").let { saved ->
+        if (saved == "serverless") "aether" else saved
+    }) }
+    LaunchedEffect(Unit) {
+        if (prefs.getString("mode", null) == "serverless") prefs.edit().putString("mode", "aether").apply()
+    }
     var upstream by remember { mutableStateOf(prefs.getString("upstream_$modeId", "") ?: "") }
     var nativeMethod by remember { mutableStateOf(validNativeMethod(modeId, prefs.getString("method_$modeId", "auto") ?: "auto")) }
     // Never call Go/JNI status APIs synchronously during composition: the VPN

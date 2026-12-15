@@ -361,7 +361,8 @@ class ProxyService : Service() {
                     return START_NOT_STICKY
                 }
                 if (!automaticRecovery) automaticRecoveryAttempts = 0
-                val mode = intent.getStringExtra(EXTRA_MODE) ?: "balanced"
+                val mode = intent.getStringExtra(EXTRA_MODE) ?: "aether"
+                if (mode == "serverless") return START_NOT_STICKY
                 val options = if (automaticRecovery) activeOptions ?: return START_NOT_STICKY
                     else ConnectionOptions.read(this).forMode(mode)
                 activeOptions = options
@@ -399,12 +400,11 @@ class ProxyService : Service() {
                                 }
                                 options.applyToBridge(family, vpn, mode)
                                 if (!wanted || generation != sessionGeneration) throw CancellationException("Connection canceled before native startup")
-                                if (mode == "serverless") {
+                                if (mode == "sni-spoof") {
                                     val net = getSystemService(ConnectivityManager::class.java).activeNetwork
-                                        ?: error("Underlying network unavailable for Serverless")
+                                        ?: error("Underlying network unavailable for SNI Spoof")
                                     watchBalancedNetwork(net.networkHandle)
-                                    prepareServerlessAssets()
-                                    Mobilebridge.startAndroidServerlessProxy(method,
+                                    Mobilebridge.startAndroidSNISpoofProxy(method,
                                         applicationInfo.nativeLibraryDir, filesDir.canonicalPath)
                                 } else if (mode in listOf("aether", "tor", "psiphon") &&
                                     (mode != "aether" || upstream.isBlank())) {
