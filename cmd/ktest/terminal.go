@@ -539,7 +539,7 @@ func runInteractiveWith(in io.Reader, out io.Writer, base string, interrupts <-c
 		}
 		it, found := findItem(line)
 		if !found {
-			t.notice, t.noticeTone = fmt.Sprintf("Unknown option. Use 1-%d, Enter, or 0.", menuItemCount()), toneWarn
+			t.notice, t.noticeTone = "Unknown option. Use 1-6, 8-12, Enter, or 0.", toneWarn
 			continue
 		}
 		if !it.action(t, base, stdin) {

@@ -44,7 +44,6 @@ The reviewed baseline [`978e0ab`](https://github.com/Nishef1/ktest/commit/978e0a
 - [Direct access](docs/ACCESS.md)
 - [Domain fronting](docs/FRONTING.md)
 - [Experiments](docs/EXPERIMENTS.md)
-- [Revive](docs/REVIVE.md)
 - [Upstream versions](docs/UPSTREAM.md)
 - [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
 - [IP sources](docs/IP_SOURCES.md)

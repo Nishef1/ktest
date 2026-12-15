@@ -14,11 +14,7 @@
   `-no-bypass-lan`, `-strict-dns`. Use `-save` to persist CLI choices.
 - Exact names and `*.example.org` (descendants only) are distinct. CIDR rules
   authorize addresses, not every name associated with them.
-- The default route is still the selected profile. Fast/Balanced remain
-  adaptive local-first; Serverless is ISP-IP anti-DPI, not a foreign exit.
-- Domain/IP/LAN splitting in native Serverless is not supported yet. App
-  splitting remains available. Do not replace its upstream FakeDNS/TUN policy
-  with the generic policy without verifying equivalent functionality.
+- The default route is still the selected profile. Fast/Balanced remain adaptive local-first. Android SNI Spoof uses the ISP IP; the usual split policy and DNS path remain in Go.
 
 ## Threat model
 
@@ -96,5 +92,4 @@ after failures). It downloads only the upstream checksum if unchanged. A
 session-owned timer stops with the connection; no disconnected background
 service, no forced reconnect and no direct HTTP fallback for automatic checks.
 The manual Update Iran domains action remains available while disconnected.
-Serverless retains its own upstream routing; proxy-only mode does not imply
-device coverage.
+Proxy-only mode does not imply device coverage.

@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/Nishef1/ktest/internal/dnscheck"
-	"github.com/Nishef1/ktest/internal/quickcheck"
 	"github.com/Nishef1/ktest/internal/localxray"
+	"github.com/Nishef1/ktest/internal/quickcheck"
 	"github.com/Nishef1/ktest/internal/smartproxy"
 )
 

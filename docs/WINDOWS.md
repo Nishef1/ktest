@@ -4,7 +4,7 @@
 
 > **2026-10-16:** `docs/USAGE.md` is now the entry point. The menu was later reorganised (see USAGE.md, section 8); the Advanced screen described below no longer exists. `ktest auto` was removed (Connect replaces it) and `ktest smart` is now `ktest connect` (the old name still works). Later sections of this file are dated notes written while those features were built; where they differ, USAGE.md is current.
 
-Use the latest successful `windows-portable` GitHub Actions artifact `ktest-windows-portable`; extract both ZIP layers fully. The complete folder includes `ktest.exe`, `cores/xray.exe`, `cores/ciadpi.exe`, `cores/sing-box.exe`, `cores/wintun.dll`, `profiles/Serverless-for-Iran.json`, and third-party license texts. Do not run just the executable extracted from the generic `verify` workflow.
+Use the latest successful `windows-portable` GitHub Actions artifact `ktest-windows-portable`; extract both ZIP layers fully. The complete folder includes `ktest.exe`, `cores/xray.exe`, `cores/ciadpi.exe`, `cores/sing-box.exe`, `cores/wintun.dll`, and third-party license texts. Do not run just the executable extracted from the generic `verify` workflow.
 
 Open Windows Terminal inside the extracted `ktest` directory and enter `.\ktest.exe`. Select using a single number and Enter.
 
@@ -68,7 +68,6 @@ Secondary, dated, per-operator reports; treat them as hypotheses to measure, not
 
 - Fragmentation is reported fully blocked on Hamrah-e Aval (MCI), IPv6 included, so Xray Fragment A/B and our `self:` cutting paths are not expected to help there. Reported alternatives there: CDN routes via ECH or IPv6, and MASQUE over HTTP/2.
 - Irancell is reported to accept fragment + fingerprint for Cloudflare CDN routes, while throttling the ECH domain's upload.
-- Serverless v52 is described as needing IPv6, and only for YouTube-style access. This is why `ktest smart` now includes two IPv6 twins (`self6:`) of the record-splitting families, resolving AAAA records, and races them against the IPv4 paths. The machine used for development has no global IPv6, so these were unit-tested only and could not be exercised live.
 - ECH and Cloudflare-specific tunnel settings from the channel need a TLS-terminating client; a transparent relay like `smart` cannot add them. MITM-DomainFronting is the channel's suggestion for direct YouTube; ktest does not install a CA, so that stays out of scope.
 
 ### Menu item 9: Smart

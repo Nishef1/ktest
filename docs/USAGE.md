@@ -17,7 +17,7 @@ From source: `go run ./cmd/ktest` (see "Where ktest looks for its files").
 
 On Windows, a first launch defaults to **TUN**; other platforms default to Proxy because this TUN integration is Windows-only. Menu option 8 shows `Current Mode: TUN` or `Current Mode: Proxy` and saves a change immediately. Its submenu marks the current choice and confirms a successful save. Closing the window does not lose it. Windscribe always uses its own VPN and does not change the saved coverage of other policies.
 
-The menu keeps keys 1–12 and 0. **Enter connects with the last selected policy or Serverless variant** (Balanced on a first launch). Keys 1–6 choose a connection family; option 7 selects standalone Serverless A/B/OOB. Serverless selection is saved independently from the previous CLI policy and Windows TUN setting; Enter replays the selected A/B/OOB method through the application proxy, not a Whole-PC VPN. Aether and Windscribe open their method submenus first. `Last used` and the disconnected status describe the current process, not a running VPN in another window. Reopening the menu never connects automatically. During a connection, Enter disconnects and returns to the menu. Ctrl+C is never a Back key: one press anywhere quits ktest after the running connection restores the proxy, TUN routes and helper processes (a second press, or cleanup longer than 10 s, ends it at once). Only one connection may run at a time; a second ktest connection is refused. Setup shows configuration details and actionable notices separately from verified network readiness.
+The menu keeps keys 1–6, 8–12 and 0. **Enter connects with the last selected policy** (Balanced on a first launch). Keys 1–6 choose a connection family. Aether and Windscribe open their method submenus first. `Last used` and the disconnected status describe the current process, not a running VPN in another window. Reopening the menu never connects automatically. During a connection, Enter disconnects and returns to the menu. Ctrl+C is never a Back key: one press anywhere quits ktest after the running connection restores the proxy, TUN routes and helper processes (a second press, or cleanup longer than 10 s, ends it at once). Only one connection may run at a time; a second ktest connection is refused. Setup shows configuration details and actionable notices separately from verified network readiness.
 
 Use `0`, `b` or `back` to go back one level. Setup remains open after returning from Certificate or Exit paths. It checks local certificate/key integrity, validity dates, coverage of the current fronting domains and the operating system's trust check each time it is displayed. A healthy certificate is green (`Installed / trusted / up to date`); expiration within 30 days, invalid dates or old domain coverage offer `Renew`. Missing files offer Install; a usable certificate without system trust offers Install trust. Broken/partial files show Repair. The Certificate page always allows explicit renewal of a healthy CA as well. Reading status never installs, renews or deletes certificates.
 
@@ -158,7 +158,6 @@ ktest  Free access toolkit
    4  Aether to Tor       Tor
    5  Windscribe          Bridge for the Windscribe app
    6  Aether to Psiphon   Psiphon
-   7  Serverless          Fragment A/B/OOB (ISP IP; proxy only)
   COVERAGE
    8  Current Mode: TUN
   TOOLS
@@ -222,25 +221,6 @@ The menu uses aligned columns in wider windows and puts descriptions below each 
 
 None are needed. For experiments: `-v` (log every path decision and core output), `-listen`, `-strategies N`, `-no-xray`, `-no-self`, `-no-direct`, `-no-front`, `-front`, `-no-warp`, `-aether-method`, `-aether-fingerprint`, `-masque-sni`, `-aether-fragment`, `-tun`, `-cert`, `-no-doh`, `-stagger`, `-first-byte`, `-ready`, `-base`. Windscribe mode: `-windscribe-wstunnel`, `-windscribe-wstunnel-sni`, `-windscribe-wstunnel-ip`, `-windscribe-cdn`, `-windscribe-cdn-sni`, `-windscribe-cdn-edge`, `-windscribe-auto-reconnect`, `-windscribe-cli` (see [WINDSCRIBE_BOOTSTRAP.md](WINDSCRIBE_BOOTSTRAP.md)).
 
-## Serverless-for-Iran v68 (Windows and Android; opt-in)
+## Android SNI Spoof
 
-The portable ZIP bundles the pinned patterniha Xray-core v26.12.15,
-matching geoip/geosite assets, and a pinned Serverless-for-Iran v68
-subscription with A/B and OOB variants. `ktest revive -variant B` starts
-a **separate loopback-only** mixed HTTP/SOCKS proxy; use `-variant A` or
-`-variant OOB` to select another official profile. The CLI resolves the
-bundled files relative to the executable, not the current directory.
-It enforces the selected profile's minimum Xray version before startup.
-
-Serverless is also available in Windows **Connection methods → 7 Serverless**
-with Fragment A/B/OOB selection. On Android, select **Serverless** in
-Connection mode and **Fragment A**, **Fragment B** or **OOB** in Connection method.
-The Android build includes the original pinned v65 JSON and matching checksum-
-verified Xray GeoIP/GeoSite assets; app-private copies are reverified before
-running a single local Xray core. This mode is always **proxy-only**, does not
-change the saved coverage preference for other modes, and is never injected into
-Balanced/Fast or strict foreign-exit routes.
-
-Serverless works through the original ISP and **does not change the public IP**. On Android, select the IP family once in Connect. The IP panel follows that selection. Choose VPN coverage for device apps (TCP and DNS; other UDP is not currently supported by the shared Serverless path), or Proxy coverage for configured apps. IP verification uses GeoJS, ipapi.co and Cloudflare's ordinary web trace with family validation; failure of an individual provider is not proof that the tunnel is broken.
-IP-blocked destinations and services rejecting that IP can remain unreachable.
-It does not install a CA, trusted network route or system proxy.
+Select SNI Spoof and connect without entering a hostname to use the upstream default. A custom hostname is optional. The standalone mode keeps the ISP public IP and uses TCP only; HTTPS and physical-device acceptance remain separate from local process readiness. DNS, ad blocking, split routing and the normal VPN adapter remain shared.

@@ -164,4 +164,3 @@ func TestLocalTCPNativeXrayPreservesOpaqueStream(t *testing.T) {
 		})
 	}
 }
-

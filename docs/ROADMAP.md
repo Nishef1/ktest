@@ -2,17 +2,11 @@
 
 ## Upstream refresh (2026-12-10)
 
-- **Included:** pinned PattNG Xray-core v26.12.8 for Windows and Android; pinned
-  HEV 2.21.0 AAR matching PattNG P81 submodule; Serverless-for-Iran v68 A/B/OOB
-  on Windows and Android as separately selected, localhost-only direct-IP modes.
+- **Included:** pinned PattNG Xray-core v26.12.15 for Windows and Android and HEV 2.21.0 AAR matching the PattNG P81 submodule.
 - **Routing:** shared Go SmartProxy now periodically challenges an eligible
   alternative on application traffic; no idle phone network sweep. Windows
   retry of TUN startup/loss is bounded and keeps proxy-only fallback.
-- **Explicit Android selection:** Fragment A/B/OOB now run only in standalone
-  Android Serverless mode with SHA-verified original Xray and GeoIP/GeoSite
-  assets. Its routing/DNS config and direct-to-ISP egress are never injected
-  into Balanced/Fast or strict VPN exit modes; this remains proxy-only. Real
-  phone/ISP acceptance and privacy/leak checks are still required.
+- **Explicit Android selection:** standalone SNI Spoof with the upstream default and optional manual hostname. Serverless was retired on both platforms on December 15. Normal DNS, split routing and TUN remain shared.
 - **Release acceptance remains open:** fresh Windows install first-connect,
   Android ARM64 physical-device TLS/UDP/DNS/IPv6/TUN-failover, leak testing,
   Wi-Fi/cellular handover, session latency/throughput and battery benchmarks.
@@ -23,7 +17,7 @@ Current target: finish Android integration of the existing KTest modes and tools
 
 **Current source snapshot:** [2026-10-21 audit](CURRENT_AUDIT_2026-10-21.md). The latest checked commit passes its Go/race/formatting, Android source, Android APK and Windows portable CI jobs; physical-device, current ISP and resource-efficiency acceptance remain open.
 
-This roadmap supersedes the October 13 research-only phase table. Historical experiments remain documented in [RESEARCH.md](RESEARCH.md), [EXPERIMENTS.md](EXPERIMENTS.md), [ACCESS.md](ACCESS.md), [REVIVE.md](REVIVE.md) and [FRONTING.md](FRONTING.md); they do not describe current Android readiness.
+This roadmap supersedes the October 13 research-only phase table. Historical experiments remain documented in [RESEARCH.md](RESEARCH.md), [EXPERIMENTS.md](EXPERIMENTS.md), [ACCESS.md](ACCESS.md) and [FRONTING.md](FRONTING.md); they do not describe current Android readiness.
 
 ## Architecture decision: use the existing cores
 
@@ -123,7 +117,6 @@ The separate **Destination IP family** connection setting now persists Both, IPv
 
 - Managed TCP, SOCKS and non-DNS UDP destinations in single-family mode must resolve to a numeric address of the selected family; an incompatible literal or an empty matching DNS answer fails closed. DNS queries for the excluded record type return NODATA; encrypted DNS infrastructure and native tunnel gateways are not application destinations.
 - Windows production TUN adds an IPv6 fake-IP pool, explicit family rejection and family-aware DNS; Android configures only the selected family in single-family mode without allowing the excluded family. Both mode on Android can reconnect when an IPv6 route becomes independently verified.
-- Single-family Serverless wraps the pinned Xray profile with the enforcing proxy and preserves numeric destinations instead of redirecting to other addresses. TLS fronting and incompatible manual route calibration are not used in strict mode.
 - A verified foreign exit must prove the selected public IP family before authorizing strict traffic. Destination policy is not a forced physical carrier-family policy. Remote exits may translate or lack a family; a working path is not guaranteed. Windows LAN/helper exclusions, Android app-UID exclusions and proxy-only coverage remain; no persistent system kill switch is claimed.
 - Windscribe owns its system VPN and final exit. KTest rejects its single-family connection setting rather than claiming control over another client's routing.
 
@@ -133,18 +126,15 @@ The separate **Destination IP family** connection setting now persists Both, IPv
 - [ ] Windows 11 and Android physical device: verify IPv4-only, IPv6-only and Both using independent HTTPS traces and actual applications; test literal IPs, A/AAAA, TCP, UDP/QUIC, HTTPS/SVCB and private/ULA behavior.
 - [ ] Test IPv4-only underlay with IPv6-capable exit, dual-stack underlay with no working IPv6 proxy, IPv6-only/NAT64 where available, Wi-Fi/mobile handover, and newly available IPv6 during an active connection.
 - [ ] Packet capture on real devices: verify blocked-family traffic and DNS do not bypass the intended managed route while active; check helper/LAN exclusions, cancellation, native crash and restoration of routes. Explicitly report post-disconnect behavior, not a kill-switch guarantee.
-- [ ] Verify Balanced/Fast, each supported Aether transport, Psiphon, Tor, and Serverless A/B/OOB on reachable real networks. A listener or config-parser success is insufficient.
+- [ ] Verify Balanced/Fast, each supported Aether transport, Psiphon, Tor, and Android SNI Spoof on reachable real networks. A listener or config-parser success is insufficient.
 - [ ] Windscribe issue #2: actual client authentication, system tunnel, independent verified public egress, data transfer, route exclusions/loop prevention, reconnect and disconnect. WStunnel/Stealth handshake tests alone are insufficient.
 - [ ] Complete physical-device reconnect, battery/performance, accessibility, signing and third-party notice acceptance from the preceding roadmap.
 
 Track remaining family acceptance in [issue #20](https://github.com/Nishef1/ktest/issues/20). Do not publish a final release based solely on green CI.
 
-### IP-check and Serverless correction (2026-11-23)
+### IP-check and local access
 
-- [x] Remove the sole dependency on the one.one.one.one diagnostic hostname. Shared IP/country measurement tries GeoJS (with documented family-specific hostnames), ipapi.co and ordinary Cloudflare web trace; validate the actual returned family and country, keep TLS verification, no proxy-to-direct fallback.
-- [x] Remove Android's independent IP display selector. The panel follows the persistent connection family.
-- [x] Allow explicit Android VPN coverage for Serverless. The public IP is still the ISP's; Windows remains proxy-only. Run native Xray config preflight and send DNS to the pinned Xray port-53 handler rather than another DoH endpoint that the upstream may block.
-- [ ] Verify availability of each IP-check provider and actual Serverless browsing on Iranian mobile/fixed networks, with both VPN and proxy coverage. Non-DNS UDP remains unsupported in the shared Serverless path. Test Android Private DNS interaction and route cleanup; do not claim a foreign exit or working bypass based only on IP-check success.
+- [ ] Verify actual application HTTPS, IP reporting, DNS and adapter cleanup on physical devices. A local listener is not proof of connectivity.
 
 ### TLS calibration application (2026-11-23)
 

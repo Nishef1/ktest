@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -234,15 +233,19 @@ func TestCtrlCDuringAJobQuitsAfterItsCleanup(t *testing.T) {
 	}
 }
 
-func TestMenuKeysAreUniqueAndContiguous(t *testing.T) {
-	want := 1
-	for _, s := range menuSections {
-		for _, it := range s.items {
-			if it.key != strconv.Itoa(want) || it.action == nil {
-				t.Fatalf("item %q (%s): want key %d with an action", it.key, it.name, want)
+func TestMenuKeysStayStableAfterRetiringMode(t *testing.T) {
+	expected := []string{"1", "2", "3", "4", "5", "6", "8", "9", "10", "11", "12"}
+	var keys []string
+	for _, section := range menuSections {
+		for _, item := range section.items {
+			if item.action == nil {
+				t.Fatalf("missing action for %s", item.key)
 			}
-			want++
+			keys = append(keys, item.key)
 		}
+	}
+	if strings.Join(keys, ",") != strings.Join(expected, ",") {
+		t.Fatalf("unexpected menu keys: %v", keys)
 	}
 }
 
@@ -268,7 +271,7 @@ func TestEnterConnectsWithSavedPolicyWithoutRepeatingSelection(t *testing.T) {
 }
 
 func TestUnknownOptionNamesTheRange(t *testing.T) {
-	if out := menuOutput(t, "42\n0\n"); !strings.Contains(out, "Unknown option. Use 1-12, Enter, or 0.") {
+	if out := menuOutput(t, "42\n0\n"); !strings.Contains(out, "Unknown option. Use 1-6, 8-12, Enter, or 0.") {
 		t.Fatal(out)
 	}
 }
