@@ -85,3 +85,20 @@ func TestTransferSamplingSkipsUploadAfterProviderRejection(t *testing.T) {
 		t.Fatal("provider rejection produced transfer evidence")
 	}
 }
+
+func TestTransferSampleSizeBoundsEntireComparison(t *testing.T) {
+	for _, deep := range []bool{false, true} {
+		for _, n := range []int{1, 3, 8, 64, 256} {
+			size := TransferSampleSize(deep, n)
+			if size <= 0 || size > 512<<10 || size*2*n > 2<<20 {
+				t.Fatalf("invalid budget for %d candidates: %d", n, size)
+			}
+			if !deep && size > 128<<10 {
+				t.Fatal("quick sample exceeds per-direction cap")
+			}
+		}
+	}
+	if TransferSampleSize(true, 0) != 0 || TransferSampleSize(false, -1) != 0 {
+		t.Fatal("invalid candidate count")
+	}
+}
