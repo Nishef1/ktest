@@ -16,6 +16,8 @@ permissions:
 jobs:
   package-windows:
     runs-on: windows-latest
+    env:
+      SING_BOX_VERSION: '1.14.9'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
@@ -54,7 +56,7 @@ jobs:
           $bye = Get-ChildItem -Path build/byedpi -Filter ciadpi.exe -File -Recurse | Select-Object -First 1
           if ($null -eq $bye) { throw "Official ByeDPI zip did not contain ciadpi.exe" }
           Copy-Item $bye.FullName portable/ktest/cores/ciadpi.exe
-          DownloadVerified "https://github.com/SagerNet/sing-box/releases/download/v1.14.9/sing-box-1.14.9-windows-amd64.zip" "build/singbox.zip" "51fe912f6b357aca1863a747e9e521603c922fdc1557eecbef5f1271186c76f1"
+          DownloadVerified "https://github.com/SagerNet/sing-box/releases/download/v$($env:SING_BOX_VERSION)/sing-box-$($env:SING_BOX_VERSION)-windows-amd64.zip" "build/singbox.zip" "51fe912f6b357aca1863a747e9e521603c922fdc1557eecbef5f1271186c76f1"
           Expand-Archive -LiteralPath build/singbox.zip -DestinationPath build/singbox -Force
           $sb = Get-ChildItem -Path build/singbox -Filter sing-box.exe -File -Recurse | Select-Object -First 1
           if ($null -eq $sb) { throw "Official sing-box zip did not contain sing-box.exe" }
@@ -170,7 +172,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Could not write the editable ByeDPI strategy list" }
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/patterniha/Xray-core/v26.12.15/LICENSE" -OutFile portable/ktest/THIRD_PARTY/Xray-MPL-2.0.txt
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/hufrea/byedpi/v0.17.3/LICENSE" -OutFile portable/ktest/THIRD_PARTY/ByeDPI-MIT.txt
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/SagerNet/sing-box/v1.14.9/LICENSE" -OutFile portable/ktest/THIRD_PARTY/sing-box-GPL-3.0.txt
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/SagerNet/sing-box/v$($env:SING_BOX_VERSION)/LICENSE" -OutFile portable/ktest/THIRD_PARTY/sing-box-GPL-3.0.txt
           Copy-Item docs/THIRD_PARTY_NOTICES.md portable/ktest/THIRD_PARTY/NOTICES.md
       - name: Verify every shipped ByeDPI strategy against the official Windows core
         shell: pwsh
@@ -220,8 +222,9 @@ jobs:
             throw "Bundled Xray did not start or returned unexpected version"
           }
           $sb = & ./portable/ktest/cores/sing-box.exe version
-          if ($LASTEXITCODE -ne 0 -or (($sb -join "`n") -notmatch "1\.14\.8")) {
-            throw "Bundled sing-box failed native Windows version check"
+          $expectedSingBox = "(?m)^sing-box version " + [regex]::Escape($env:SING_BOX_VERSION) + "(?:\s|$)"
+          if ($LASTEXITCODE -ne 0 -or (($sb -join "`n") -notmatch $expectedSingBox)) {
+            throw "Bundled sing-box expected $env:SING_BOX_VERSION; got: $($sb -join ' ')"
           }
           $env:XRAY_LOCATION_ASSET = (Resolve-Path portable/ktest/cores).Path
           foreach ($family in @("both", "ipv4", "ipv6")) {
