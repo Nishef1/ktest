@@ -23,8 +23,13 @@ import (
 // trusted CA fronting, route racing, foreign exits and UDP leak prevention.
 // A failing optional Xray core must not disable already working ByeDPI paths.
 func attachAndroidXray(ctx context.Context, set *localCoreSet, nativeDir, privateDir string) error {
-	if currentAetherTLS().Fragment == "off" {
-		return nil // no optional Xray fragmenter when explicitly disabled
+	shape := currentAetherTLS()
+	spoof := shape.Transport.Routes.SNISpoofDomain
+	if shape.Transport.Routes.AntiDPI == "off" {
+		spoof = ""
+	}
+	if spoof == "" && shape.Fragment == "off" {
+		return nil
 	}
 	if set == nil || !filepath.IsAbs(privateDir) || privateDir == string(filepath.Separator) {
 		return errors.New("Xray needs a real absolute Android private directory")
@@ -44,9 +49,13 @@ func attachAndroidXray(ctx context.Context, set *localCoreSet, nativeDir, privat
 	address := listener.Addr().String()
 	port := listener.Addr().(*net.TCPAddr).Port
 	_ = listener.Close()
-	fragment := currentAetherTLS().Fragment
+	fragment := shape.Fragment
+	method := "Xray TLS fragment"
 	var payload []byte
-	if fragment == tlsshape.Auto {
+	if spoof != "" {
+		payload, err = xraycfg.SNISpoofConfig(port, spoof)
+		method = "Xray SNI helper"
+	} else if fragment == tlsshape.Auto {
 		payload, err = xraycfg.ClientConfig(port)
 	} else {
 		size, delay, parseErr := tlsshape.ParseFragment(fragment)
@@ -58,7 +67,7 @@ func attachAndroidXray(ctx context.Context, set *localCoreSet, nativeDir, privat
 	if err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(stateDir, "fragment-*.json")
+	file, err := os.CreateTemp(stateDir, "local-*.json")
 	if err != nil {
 		return err
 	}
@@ -77,8 +86,19 @@ func attachAndroidXray(ctx context.Context, set *localCoreSet, nativeDir, privat
 		_ = os.Remove(configPath)
 		return err
 	}
+	if spoof != "" {
+		checkCtx, cancelCheck := context.WithTimeout(ctx, 5*time.Second)
+		check := coreprocess.Command(checkCtx, bin, "run", "-test", "-c", configPath)
+		check.Stdout, check.Stderr = io.Discard, io.Discard
+		checkErr := coreprocess.Run(check)
+		cancelCheck()
+		if checkErr != nil {
+			_ = os.Remove(configPath)
+			return fmt.Errorf("packaged Xray rejected SNI helper configuration: %w", checkErr)
+		}
+	}
 	runCtx, cancel := context.WithCancel(context.Background())
-	core := &nativeCore{address: address, method: "Xray TLS fragment", cancel: cancel, done: make(chan struct{})}
+	core := &nativeCore{address: address, method: method, cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(core.done)
 		defer os.Remove(configPath)

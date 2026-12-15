@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 //go:embed android-cores.json
@@ -73,6 +74,28 @@ func ClientConfigWithFragment(port int, size, delay string) ([]byte, error) {
 	if size == "" || delay == "" {
 		return nil, errors.New("missing TLS fragmentation range")
 	}
+	return localClientConfig(port, "fragmented-direct", map[string]any{"fragment": map[string]any{"packets": "tlshello", "length": size, "interval": delay}}, map[string]any{"domainStrategy": "UseIP"})
+}
+
+func SNISpoofConfig(port int, domain string) ([]byte, error) {
+	domain = strings.ToLower(strings.TrimSpace(domain))
+	if len(domain) > 253 || !strings.Contains(domain, ".") || net.ParseIP(domain) != nil {
+		return nil, errors.New("SNI helper requires a DNS hostname")
+	}
+	for _, label := range strings.Split(domain, ".") {
+		if len(label) == 0 || len(label) > 63 || strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
+			return nil, errors.New("invalid SNI helper hostname")
+		}
+		for _, ch := range label {
+			if !(ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '-') {
+				return nil, errors.New("invalid SNI helper hostname")
+			}
+		}
+	}
+	return localClientConfig(port, "sni-helper", map[string]any{}, map[string]any{"domainStrategy": "UseIP", "dialMode": "Decoy222.auto." + domain})
+}
+
+func localClientConfig(port int, tag string, settings, sockopt map[string]any) ([]byte, error) {
 	if port < 1 || port > 65535 {
 		return nil, errors.New("invalid Xray loopback port")
 	}
@@ -86,13 +109,8 @@ func ClientConfigWithFragment(port int, size, delay string) ([]byte, error) {
 			"settings": map[string]any{"auth": "noauth", "udp": false},
 		}},
 		"outbounds": []any{map[string]any{
-			"tag": "fragmented-direct", "protocol": "freedom",
-			"settings": map[string]any{
-				"fragment": map[string]any{"packets": "tlshello", "length": size, "interval": delay},
-			},
-			"streamSettings": map[string]any{
-				"sockopt": map[string]any{"domainStrategy": "UseIP"},
-			},
+			"tag": tag, "protocol": "freedom", "settings": settings,
+			"streamSettings": map[string]any{"sockopt": sockopt},
 		}},
 	}
 	return json.Marshal(root)

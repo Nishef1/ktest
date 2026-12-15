@@ -318,6 +318,23 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
             else -> "Measure and reuse compatible network settings. Explicit options keep priority."
         })
         Hairline()
+        SectionLabel("Optional SNI helper · Android")
+        OutlinedTextField(
+            value = routeValues?.optString("sni_spoof_domain").orEmpty(),
+            onValueChange = { value ->
+                val next = JSONObject(routeValues?.toString() ?: "{}")
+                if (value.isBlank()) next.remove("sni_spoof_domain") else next.put("sni_spoof_domain", value)
+                state.routes = next.toString()
+                message = ""; error = ""
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("SNI helper domain") },
+            supportingText = { Text("Blank = disabled. Requires compatible Xray and kernel. For VPN bootstrap, use the existing Fast helper with an eligible TCP transport.") },
+            singleLine = true,
+            enabled = canMeasure && !busy && routeValues != null && antiDPI != "off"
+        )
+        Note("Experimental. Local helper does not change public IP. Actual VPN egress is verified separately.")
+        Hairline()
         Segmented(listOf("fingerprint" to "Fingerprint", "sni" to "SNI", "fragment" to "Fragment"), shapingAxis, { choice ->
             shapingAxis = choice
             if (state.diagnosticMessage) { message = ""; error = "" }

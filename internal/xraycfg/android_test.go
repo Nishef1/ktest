@@ -271,3 +271,32 @@ func TestTunSniffingOnlyWhenItCanChangeDestination(t *testing.T) {
 		}
 	}
 }
+
+func TestSNISpoofConfigIsLoopbackOnly(t *testing.T) {
+	raw, err := SNISpoofConfig(31234, "example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var profile struct {
+		Inbounds []struct {
+			Listen string
+			Settings struct { UDP bool }
+		}
+		Outbounds []struct {
+			Protocol string
+			StreamSettings struct { Sockopt struct { DialMode string } }
+		}
+	}
+	if err := json.Unmarshal(raw, &profile); err != nil {
+		t.Fatal(err)
+	}
+	if len(profile.Inbounds) != 1 || !ValidateListen(profile.Inbounds[0].Listen) || profile.Inbounds[0].Settings.UDP ||
+		len(profile.Outbounds) != 1 || profile.Outbounds[0].Protocol != "freedom" || profile.Outbounds[0].StreamSettings.Sockopt.DialMode != "Decoy222.auto.example.org" {
+		t.Fatalf("unexpected local helper configuration: %s", raw)
+	}
+	for _, name := range []string{"", "https://example.org", "example..org", "127.0.0.1"} {
+		if _, err := SNISpoofConfig(31234, name); err == nil {
+			t.Fatalf("accepted invalid domain %q", name)
+		}
+	}
+}

@@ -46,6 +46,11 @@ func startFastCarrier(ctx context.Context, nativeDir, privateDir string) (_ *fas
 			cores.stop()
 		}
 	}()
+	if currentAetherTLS().Transport.Routes.SNISpoofDomain != "" && currentAetherTLS().Transport.Routes.AntiDPI != "off" {
+		if err := attachAndroidXray(ctx, cores, nativeDir, privateDir); err != nil {
+			return nil, err
+		}
+	}
 	config := smartproxy.Config{
 		Upstreams:        append(append(smartproxy.PlainUpstreams(), smartproxy.DesyncUpstreams()...), cores.upstreams...),
 		RecoverIPHostSNI: true,

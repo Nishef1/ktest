@@ -189,6 +189,7 @@ func NormalizeExitLocation(spec string) (string, error) {
 
 type RouteOptions struct {
 	AntiDPI        string `json:"anti_dpi,omitempty"`
+	SNISpoofDomain string `json:"sni_spoof_domain,omitempty"`
 	H3HelperRegion string `json:"h3_helper_region,omitempty"`
 	MasqueCountry  string `json:"masque_country,omitempty"`
 	WGCountry      string `json:"wg_country,omitempty"`
@@ -239,6 +240,8 @@ func ParseRouteOptions(raw string) (RouteOptions, error) {
 		switch key {
 		case "anti_dpi":
 			dest = &r.AntiDPI
+		case "sni_spoof_domain":
+			dest = &r.SNISpoofDomain
 		case "h3_helper_region":
 			dest = &r.H3HelperRegion
 		case "masque_country":
@@ -332,18 +335,18 @@ func ParseRouteOptions(raw string) (RouteOptions, error) {
 			if value != "" && value != "on" {
 				err = errors.New("TLS verification must be auto or on")
 			}
-		case key == "ech_domain":
+		case key == "ech_domain" || key == "sni_spoof_domain":
 			value = strings.ToLower(value)
 			if value != "" && (!strings.Contains(value, ".") || len(value) > 253 || strings.ContainsAny(value, ":/ @?#")) {
-				err = errors.New("ECH domain must be a DNS hostname")
+				err = errors.New("domain must be a DNS hostname")
 			}
 			for _, label := range strings.Split(value, ".") {
 				if value != "" && (label == "" || len(label) > 63 || strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-")) {
-					err = errors.New("invalid ECH hostname")
+					err = errors.New("invalid DNS hostname")
 				}
 				for _, ch := range label {
 					if !(ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '-') {
-						err = errors.New("invalid ECH hostname")
+						err = errors.New("invalid DNS hostname")
 					}
 				}
 			}
