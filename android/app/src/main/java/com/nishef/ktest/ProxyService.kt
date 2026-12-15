@@ -163,35 +163,12 @@ class ProxyService : Service() {
     }
 
     private fun recoverNewIPv6Route(): Boolean {
-        if (activeRequest?.getStringExtra(EXTRA_MODE) == "serverless") return false
         if (destinationFamily != "both" || activeRequest?.getBooleanExtra(EXTRA_VPN, false) != true ||
             KTestVpnService.state != "tun_running_unverified" || KTestVpnService.ipv6RouteInstalled) return false
         val proven = runCatching {
             JSONObject(verifiedExitReport).optJSONObject("ipv6")?.optString("ip").orEmpty().contains(':')
         }.getOrDefault(false)
         return proven && requestAutomaticRecovery()
-    }
-
-    private fun prepareServerlessAssets(): String {
-        val directory = File(filesDir, "xray-serverless-assets")
-        if (Mobilebridge.serverlessAssetsValid(directory.canonicalPath)) return directory.canonicalPath
-        check(directory.isDirectory || directory.mkdirs()) { "Cannot create private Xray asset directory" }
-        for (name in listOf("geoip.dat", "geosite.dat")) {
-            val output = File(directory, name)
-            val staged = File.createTempFile("xray-", ".tmp", directory)
-            try {
-                assets.open("xray/$name").use { source ->
-                    staged.outputStream().use { destination -> source.copyTo(destination) }
-                }
-                check(staged.renameTo(output)) { "Cannot stage verified Xray data" }
-            } finally {
-                staged.delete()
-            }
-        }
-        check(Mobilebridge.serverlessAssetsValid(directory.canonicalPath)) {
-            "Serverless GeoIP/GeoSite data failed packaged SHA-256 verification"
-        }
-        return directory.canonicalPath
     }
 
     @Synchronized private fun watchBalancedNetwork(expectedHandle: Long) {
@@ -395,7 +372,7 @@ class ProxyService : Service() {
                         mutex.withLock {
                             if (wanted) {
                                 prepareUnderlyingNetwork(this@ProxyService)
-                                if (vpn && options.iranDirect && mode != "serverless") {
+                                if (vpn && options.iranDirect) {
                                     runCatching { Mobilebridge.loadIranRules(filesDir.canonicalPath) }
                                 }
                                 options.applyToBridge(family, vpn, mode)
@@ -481,7 +458,7 @@ class ProxyService : Service() {
                                 mutableSnapshot.update {
                                     it.copy(connectedAt = SystemClock.elapsedRealtime(),
                                         connectionState = if (it.verifiedExitIP.isNotBlank()) "connected" else "limited",
-                                        exitCheckInProgress = mode != "serverless",
+                                        exitCheckInProgress = true,
                                         activeSettings = ActiveConnectionSettings(
                                             options, mode, method, vpn, family, observed, requestedCoverage, upstream))
                                 }
@@ -491,10 +468,10 @@ class ProxyService : Service() {
                                 )
                             }
                             recordStage("session_published")
-                            if (vpn && options.iranDirect && mode != "serverless") {
+                            if (vpn && options.iranDirect) {
                                 Mobilebridge.startIranRulesAuto(filesDir.canonicalPath)
                             }
-                            if (mode != "serverless") launch {
+                            launch {
                                 val probeBegan = SystemClock.elapsedRealtime()
                                 try {
                                     var verified = verifyPublicExit(generation, manual = true)
@@ -875,7 +852,6 @@ class ProxyService : Service() {
                 "Connected" -> "Public HTTPS exit verified"
                 "VPN active" -> "Packet VPN active; proxy HTTPS exit verified"
                 "Unverified" -> "Local route active; public Internet not confirmed"
-                "Serverless ready" -> "ISP route active; check HTTPS endpoints separately"
                 "VPN inactive" -> "Requested device VPN is not active"
                 "Disconnecting" -> "Releasing network resources"
                 "Recovering" -> "Restoring the connection"

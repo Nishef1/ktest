@@ -23,21 +23,21 @@ const networkCacheTTL = 24 * time.Hour
 var networkCacheMu sync.Mutex
 
 type aetherMeasurement struct {
-	ID             string     `json:"id"`
-	Label          string     `json:"label"`
-	Method         string     `json:"method"`
-	Checked        time.Time  `json:"checked"`
-	State          string     `json:"state"`
-	Attempts       int        `json:"attempts"`
-	Successes      int        `json:"successes"`
-	LatencyMS      float64    `json:"latency_ms,omitempty"`
+	ID                string     `json:"id"`
+	Label             string     `json:"label"`
+	Method            string     `json:"method"`
+	Checked           time.Time  `json:"checked"`
+	State             string     `json:"state"`
+	Attempts          int        `json:"attempts"`
+	Successes         int        `json:"successes"`
+	LatencyMS         float64    `json:"latency_ms,omitempty"`
 	BytesPerSecond    float64    `json:"bytes_per_second,omitempty"`
 	UploadPerSecond   float64    `json:"upload_per_second,omitempty"`
 	TransferAttempted bool       `json:"transfer_attempted,omitempty"`
-	SpeedChecked   *time.Time `json:"speed_checked,omitempty"`
-	ExitIP         string     `json:"exit_ip,omitempty"`
-	Country        string     `json:"country,omitempty"`
-	Failure        string     `json:"failure,omitempty"`
+	SpeedChecked      *time.Time `json:"speed_checked,omitempty"`
+	ExitIP            string     `json:"exit_ip,omitempty"`
+	Country           string     `json:"country,omitempty"`
+	Failure           string     `json:"failure,omitempty"`
 }
 
 type networkProfile struct {

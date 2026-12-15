@@ -246,8 +246,8 @@ private fun Hero(
     val phase = status.optString("phase")
     Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         val coverageHealthy = coverage == "proxy" || vpnActive
-        val verifying = state == LinkState.Active && mode.id != "serverless" && !exitConfirmed && exitBusy
-        val verificationFailed = state == LinkState.Active && mode.id != "serverless" && !exitConfirmed && !exitBusy && exitError.isNotBlank()
+        val verifying = state == LinkState.Active && !exitConfirmed && exitBusy
+        val verificationFailed = state == LinkState.Active && !exitConfirmed && !exitBusy && exitError.isNotBlank()
         val orbFailed = verificationFailed || (failed && state in setOf(LinkState.Idle, LinkState.Unavailable)) || (state == LinkState.Active && !coverageHealthy)
         PowerOrb(state, exitConfirmed && coverageHealthy, verifying, orbFailed, connectBlocked, onPower)
         Spacer(Modifier.height(14.dp))
@@ -255,7 +255,6 @@ private fun Hero(
             when (state) {
                 LinkState.Active -> when {
                     !coverageHealthy -> "VPN inactive"
-                    mode.id == "serverless" -> "Serverless ready"
                     verifying -> "Verifying connection…"
                     verificationFailed -> "Exit verification failed"
                     !exitConfirmed -> "Route ready · IP unverified"
@@ -283,7 +282,6 @@ private fun Hero(
                         verifying -> "Tunnel started; checking HTTPS and the public exit. You can cancel now."
                         verificationFailed -> "Public exit check failed. Retry the IP check below or disconnect and try another method."
                         vpnMissing -> "Apps configured for the local proxy can use it, but device-wide VPN is not active. Check Settings for the packet-adapter error."
-                        mode.id == "serverless" -> "Native profile running. Check HTTPS endpoints to measure site access; public IP is a separate optional check."
                         else -> "The local packet/proxy path is ready, but public HTTPS exit verification has not succeeded. Internet access is not confirmed."
                     },
                         color = if (orbFailed) K.red else K.amber, fontSize = 12.sp, textAlign = TextAlign.Center,
@@ -320,7 +318,7 @@ private fun Hero(
             // At most three steps: start, verify, activate VPN.
             val steps = buildList {
                 add(if (native) "starting_core" to "Start core" else "preparing" to "Prepare")
-                if (mode.id != "serverless") add("verifying" to "Verify")
+                add("verifying" to "Verify")
                 if (coverage != "proxy") add("activating_vpn" to "Activate VPN")
             }
             if (steps.size > 1) {
@@ -857,8 +855,7 @@ private fun ConnectionCountryControl(mode: String, method: String, enabled: Bool
 private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -> Unit, enabled: Boolean, state: LinkState) {
     val choices = remember(mode) {
         runCatching {
-            val catalog = JSONObject(if (mode == "serverless") Mobilebridge.serverlessMethodCatalog()
-                else Mobilebridge.aetherProfileCatalog(mode, "auto"))
+            val catalog = JSONObject(Mobilebridge.aetherProfileCatalog(mode, "auto"))
             val methods = catalog.getJSONArray("methods")
             (0 until methods.length()).map { i ->
                 val item = methods.getJSONObject(i)
@@ -917,13 +914,9 @@ private fun NativeMethodPanel(mode: String, method: String, onMethod: (String) -
             }
         }
         if (choices.isEmpty()) {
-            Note(if (mode == "serverless") "Serverless profiles unavailable. Check the pinned Xray bundle."
-                else "Native method catalog unavailable. Check the packaged Aether core before starting.", Tone.Warn)
+            Note("Native method catalog unavailable. Check the packaged Aether core before starting.", Tone.Warn)
         } else if (choices.none { it.first == method }) {
             Note("The saved method is no longer compatible with this mode. Select a supported method before connecting.", Tone.Warn)
-        }
-        if (mode == "serverless") {
-            Note("Choose Fragment A, Fragment B or OOB (v65). The method uses the network's own IP and DNS policy. No WARP or Psiphon key is needed. Protected services may still reject your ISP address.")
         }
         if (mode == "aether") {
             Note("Aether is a WARP connection, not a switch that enables Psiphon or Tor. H2, H3 and WireGuard require a saved WARP key; missing keys are registered before the first scan.")

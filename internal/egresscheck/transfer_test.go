@@ -13,11 +13,11 @@ import (
 func TestTransferSampling(t *testing.T) {
 	const size = 4096
 	for _, tc := range []struct {
-		name string
-		status int
-		short bool
+		name         string
+		status       int
+		short        bool
 		wantDownload bool
-		wantUpload bool
+		wantUpload   bool
 	}{
 		{"complete", http.StatusOK, false, true, true},
 		{"authorization required", http.StatusUnauthorized, false, true, false},

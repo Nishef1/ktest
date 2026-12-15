@@ -279,12 +279,12 @@ func TestSNISpoofConfigIsLoopbackOnly(t *testing.T) {
 	}
 	var profile struct {
 		Inbounds []struct {
-			Listen string
-			Settings struct { UDP bool }
+			Listen   string
+			Settings struct{ UDP bool }
 		}
 		Outbounds []struct {
-			Protocol string
-			StreamSettings struct { Sockopt struct { DialMode string } }
+			Protocol       string
+			StreamSettings struct{ Sockopt struct{ DialMode string } }
 		}
 	}
 	if err := json.Unmarshal(raw, &profile); err != nil {
