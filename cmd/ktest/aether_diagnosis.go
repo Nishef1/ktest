@@ -6,9 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -139,16 +137,6 @@ func benchmarkAetherRoute(ctx context.Context, socks string, speed bool, country
 	}
 	r.Successes = 1
 	latencies := []float64{float64(time.Since(began)) / float64(time.Millisecond)}
-	tr := &http.Transport{MaxResponseHeaderBytes: 32 << 10, Proxy: nil, DisableKeepAlives: true, TLSHandshakeTimeout: 4 * time.Second, ResponseHeaderTimeout: 4 * time.Second,
-		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, err
-			}
-			return smartproxy.DialVia(ctx, socks, host, port, 4*time.Second)
-		}}
-	defer tr.CloseIdleConnections()
-	client := &http.Client{Transport: tr, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	_, portText, _ := net.SplitHostPort(socks)
 	port, portErr := strconv.Atoi(portText)
 	if portErr != nil {
@@ -173,15 +161,8 @@ func benchmarkAetherRoute(ctx context.Context, socks string, speed bool, country
 		r.Failure = "carrier works; Cloudflare reports country IR (WARP shows the client country, not the exit location)"
 	}
 	if speed && ctx.Err() == nil {
-		started := time.Now()
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://speed.cloudflare.com/__down?bytes=131072", nil)
-		if resp, err := client.Do(req); err == nil {
-			n, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 131073))
-			resp.Body.Close()
-			if err == nil && resp.StatusCode == 200 && n == 131072 {
-				r.BytesPerSecond = float64(n) / time.Since(started).Seconds()
-			}
-		}
+		r.TransferAttempted = true
+		r.BytesPerSecond, r.UploadPerSecond = egresscheck.SampleTransfer(ctx, socks, false)
 	}
 	return r
 }
@@ -217,7 +198,7 @@ func (m *warpManager) compare(ctx context.Context, limit int, speed bool, indice
 	}
 	var workers sync.WaitGroup
 	var speedSlots atomic.Int32
-	speedSlots.Store(16) // at most 2 MiB of optional download payload per comparison
+	speedSlots.Store(8)
 	count := m.probeWorkers()
 	if limit == 1 && m.o.mode != ModeBalanced && m.o.mode != ModeFast {
 		history, _ := cachedNetwork(m.network, m.core)
