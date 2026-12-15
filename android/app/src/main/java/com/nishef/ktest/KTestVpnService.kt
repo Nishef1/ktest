@@ -119,7 +119,6 @@ class KTestVpnService : VpnService() {
                         val plan = JSONObject(Mobilebridge.vpnTunPlan())
                         val family = ProxyService.destinationFamily
                         require(family in setOf("ipv4", "both", "ipv6")) { "Invalid destination family" }
-                        val serverless = intent.getStringExtra(ProxyService.EXTRA_MODE) == "serverless"
                         val split = vpnAppPolicy(intent.getStringExtra(EXTRA_SPLIT_MODE) ?: "all",
                             intent.getStringArrayListExtra(EXTRA_SPLIT_PACKAGES).orEmpty().toSet(), packageName)
                         fun builderFor(ipv6: Boolean): Builder {
@@ -141,17 +140,9 @@ class KTestVpnService : VpnService() {
                             }
                             return builder
                         }
-                        var enableIPv6 = shouldInstallIpv6(family, serverless, verifiedProxyIPv6())
-                        val tunDevice = try {
-                            builderFor(enableIPv6).establish()
-                                ?: error("Android did not establish the TUN interface")
-                        } catch (e: Exception) {
-                            if (!serverless || family != "both" || !enableIPv6 ||
-                                e is SecurityException || e is CancellationException) throw e
-                            enableIPv6 = false
-                            builderFor(false).establish()
-                                ?: error("Android did not establish the IPv4 fallback TUN")
-                        }
+                        val enableIPv6 = shouldInstallIpv6(family, verifiedProxyIPv6())
+                        val tunDevice = builderFor(enableIPv6).establish()
+                            ?: error("Android did not establish the TUN interface")
                         tun = tunDevice
                         ipv6RouteInstalled = enableIPv6
                         Mobilebridge.attachVpnTun(tunDevice.fd.toLong())

@@ -67,8 +67,6 @@ private val notices = listOf(
         "https://github.com/hufrea/byedpi/tree/v0.17.3"),
     Notice("Xray v26.12.15", "patterniha / PattNG fork · ARMv8 TUN and TLS fragmentation", "MPL-2.0",
         "https://github.com/patterniha/Xray-core/releases/tag/v26.12.15"),
-    Notice("Serverless-for-Iran v68", "patterniha · Fragment A/B/OOB · optional direct ISP proxy", "GPL-3.0",
-        "https://github.com/patterniha/Serverless-for-Iran"),
     Notice("Aether ${Mobilebridge.aetherCoreVersion()}", "patterniha source · MASQUE / WireGuard / Tor / Psiphon core", "AGPL-3.0",
         "https://github.com/patterniha/Aether/releases/tag/${Mobilebridge.aetherCoreVersion()}"),
     Notice("psiphon-tunnel-core", "CluvexStudio fork, shirokhorshid @ 83aa73b", "GPL-3.0",
@@ -616,8 +614,8 @@ private fun ActiveSettingsPanel(
 ) {
     var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     Panel {
-        val savedMode = savedValues["mode"] as? String ?: "balanced"
-        val savedMethod = savedValues["method_$savedMode"] as? String ?: if (savedMode == "serverless") "B" else "auto"
+        val savedMode = (savedValues["mode"] as? String ?: "aether").let { if (it == "serverless") "aether" else it }
+        val savedMethod = savedValues["method_$savedMode"] as? String ?: if (savedMode == "sni-spoof") "" else "auto"
         val savedCoverage = normalizeCoverage(savedValues["coverage"] as? String)
         val savedFamily = savedValues["destination_family"] as? String ?: "both"
         val session = active?.options
@@ -693,7 +691,7 @@ private fun ActiveSettingsPanel(
             Triple("App routing", "${saved.splitMode} · ${saved.splitPackages.size}",
                 session?.let { if (active?.vpn == true) "${it.splitMode} · ${it.splitPackages.size}" else "Not applied (proxy only)" }),
             Triple("Iran direct", yesNo(saved.iranDirect), session?.let {
-                if (active?.vpn == true && active.mode != "serverless") yesNo(it.iranDirect) else "Not applied"
+                if (active?.vpn == true) yesNo(it.iranDirect) else "Not applied"
             }),
             Triple("Direct domains", display(saved.splitDomains), session?.let { if (active?.vpn == true) display(it.splitDomains) else "Not applied" }),
             Triple("Direct CIDRs", display(saved.splitCIDRs), session?.let { if (active?.vpn == true) display(it.splitCIDRs) else "Not applied" }),
@@ -785,7 +783,7 @@ private fun ManualDnsPanel(saved: String, editable: Boolean, canStart: () -> Boo
             }
         }, Modifier.fillMaxWidth(), enabled = editable)
         Note("DNS filtering blocks known advertising and tracking domains. It cannot remove ads served from the same domain as content or traffic using independent DNS.")
-        if (adBlock) Note("No unfiltered DNS fallback for this preset. Serverless temporarily uses its own DNS without changing the saved preference.", Tone.Warn)
+        if (adBlock) Note("No unfiltered DNS fallback for this preset.", Tone.Warn)
         KeyValue("Saved DNS", saved.ifBlank { "Automatic" }, mono = true)
         KField(draft, { draft = it; error = null }, "DNS IP or IP:port (empty = Auto)",
             enabled = editable, mono = true)
@@ -812,7 +810,7 @@ private fun ManualDnsPanel(saved: String, editable: Boolean, canStart: () -> Boo
             }, Modifier.weight(1f), enabled = editable && (saved.isNotBlank() || draft.isNotBlank()))
         }
         error?.let { Note(it, Tone.Warn) }
-        Note("Saved for the next connection. Standard custom DNS can use encrypted fallback. AdGuard filtering does not fall back to unfiltered DNS. Serverless temporarily uses its own DNS.")
+        Note("Saved for the next connection. Standard custom DNS can use encrypted fallback. AdGuard filtering does not fall back to unfiltered DNS.")
     }
 }
 

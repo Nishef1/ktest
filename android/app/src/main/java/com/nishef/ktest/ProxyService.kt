@@ -341,7 +341,7 @@ class ProxyService : Service() {
                 val mode = intent.getStringExtra(EXTRA_MODE) ?: "aether"
                 if (mode == "serverless") return START_NOT_STICKY
                 val options = if (automaticRecovery) activeOptions ?: return START_NOT_STICKY
-                    else ConnectionOptions.read(this).forMode(mode)
+                    else ConnectionOptions.read(this)
                 activeOptions = options
                 val upstream = connectionUpstream(mode, intent.getStringExtra(EXTRA_UPSTREAM).orEmpty())
                 val method = intent.getStringExtra(EXTRA_METHOD) ?: "auto"

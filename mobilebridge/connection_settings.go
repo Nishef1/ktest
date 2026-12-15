@@ -35,7 +35,7 @@ func StartIranRulesAuto(dir string) {
 	proxyMu.Lock()
 	defer proxyMu.Unlock()
 	s := activeProxy
-	if s == nil || !s.split || s.mode == "serverless" || s.socks == nil {
+	if s == nil || !s.split || s.socks == nil {
 		return
 	}
 	go splitpreset.AutoRefresh(s.ctx, dir, s.socks.Addr().String())

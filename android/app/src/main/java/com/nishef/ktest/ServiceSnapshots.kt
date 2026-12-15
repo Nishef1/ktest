@@ -40,7 +40,6 @@ internal data class VpnServiceSnapshot(
 /** Display only verified facts; a local listener alone is not Internet proof. */
 internal fun activeConnectionLabel(proxy: ProxyServiceSnapshot, vpn: VpnServiceSnapshot): String = when {
     proxy.activeSettings?.vpn == true && vpn.state != "tun_running_unverified" -> "VPN inactive"
-    proxy.activeSettings?.mode == "serverless" && proxy.connectionState in setOf("connected", "limited") -> "Serverless ready"
     proxy.verifiedExitIP.isBlank() && proxy.exitCheckInProgress -> "Verifying"
     proxy.verifiedExitIP.isBlank() && proxy.exitCheckError.isNotBlank() -> "Exit check failed"
     proxy.connectionState != "connected" || proxy.verifiedExitIP.isBlank() -> "Unverified"
@@ -63,5 +62,5 @@ internal fun normalizeCoverage(value: String?): String = if (value == "proxy") "
 internal fun connectionUpstream(mode: String, value: String): String =
     if (mode in setOf("balanced", "aether")) value.trim() else ""
 
-internal fun shouldInstallIpv6(family: String, serverless: Boolean, verifiedIpv6: Boolean): Boolean =
-    family == "ipv6" || (family == "both" && (serverless || verifiedIpv6))
+internal fun shouldInstallIpv6(family: String, verifiedIpv6: Boolean): Boolean =
+    family == "ipv6" || (family == "both" && verifiedIpv6)

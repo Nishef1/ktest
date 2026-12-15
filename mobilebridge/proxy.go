@@ -322,9 +322,6 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 		if err != nil {
 			return "", err
 		}
-		if mode == "serverless" && split != nil {
-			return "", errors.New("Serverless owns its FakeDNS pool; disable domain/IP split rules for this mode")
-		}
 	}
 	if nativeComparisonActive.Load() {
 		return "", errors.New("finish or cancel the Aether comparison before connecting")
@@ -620,23 +617,10 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 		}
 	}
 	connectionpolicy.Configure(mode, &config)
-	if mode == "serverless" {
-		config.NativeLocalProfile = true
-		config.RecoverIPHostSNI = false
-	}
-	// Serverless consumes the override in its generated Xray profile.
-	// Other modes consume it in Go, through an exit when one is required.
 	savedDNS := currentDNSOverride()
-	dnsSOCKS, customDNS, err := mobileDNSRoute(mode, upstream, localCores, savedDNS)
-	if err != nil {
-		return "", err
-	}
+	dnsSOCKS, customDNS := upstream, savedDNS
 	dnsPolicy := "automatic"
 	switch {
-	case mode == "serverless" && savedDNS != "":
-		dnsPolicy = "manual Xray upstream; pinned host/FakeDNS policy"
-	case mode == "serverless":
-		dnsPolicy = "pinned Xray DNS"
 	case customDNS != "" && dnsSOCKS != "":
 		dnsPolicy = "manual TCP through exit; encrypted fallback through exit"
 	case customDNS != "":
@@ -646,17 +630,13 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 	}
 	closeDNS := func() {}
 	config.Split = split
-	if mode != "serverless" || family != "both" {
-		// Single-family destinations need Go's numeric family enforcement.
-		// In dual-stack Serverless, Xray alone owns names and packet DNS.
-		config.Resolve, config.Resolve6, err = connectiondns.MobileResolversPolicy(mode, dnsSOCKS, customDNS, family != "both")
-		if err != nil {
-			return "", err
-		}
-		config.ExchangeDNS, closeDNS, err = connectiondns.MobilePacketDNSWithCustom(mode, dnsSOCKS, customDNS)
-		if err != nil {
-			return "", err
-		}
+	config.Resolve, config.Resolve6, err = connectiondns.MobileResolversPolicy(mode, dnsSOCKS, customDNS, family != "both")
+	if err != nil {
+		return "", err
+	}
+	config.ExchangeDNS, closeDNS, err = connectiondns.MobilePacketDNSWithCustom(mode, dnsSOCKS, customDNS)
+	if err != nil {
+		return "", err
 	}
 	keepDNS := false
 	defer func() {
@@ -932,21 +912,4 @@ func ProxyReady() bool {
 	}
 	_ = conn.Close()
 	return true
-}
-
-// mobileDNSRoute routes auxiliary DoH and packet DNS requests through the
-// selected Serverless Xray local proxy, preserving its IP/DNS rules.
-func mobileDNSRoute(mode, upstream string, local *localCoreSet, customDNS string) (string, string, error) {
-	if mode != "serverless" {
-		return upstream, customDNS, nil
-	}
-	if local == nil || len(local.upstreams) != 1 {
-		return "", "", errors.New("Serverless DNS requires exactly one pinned local Xray proxy")
-	}
-	address := local.upstreams[0].Addr
-	host, _, err := net.SplitHostPort(address)
-	if err != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
-		return "", "", errors.New("Serverless DNS requires a loopback Xray proxy")
-	}
-	return address, "", nil // The generated Xray profile owns its upstream resolver.
 }

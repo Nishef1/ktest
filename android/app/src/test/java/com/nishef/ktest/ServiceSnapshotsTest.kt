@@ -85,19 +85,19 @@ class ServiceSnapshotsTest {
         assertEquals("127.0.0.1:9050", connectionUpstream("balanced", " 127.0.0.1:9050 "))
     }
 
-    @Test fun serverlessReadinessDoesNotDependOnIpTrace() {
+    @Test fun sniSpoofReadinessRequiresHttpsProof() {
         val settings = ActiveConnectionSettings(
-            ConnectionOptions.from(emptyMap<String, Any>()), "serverless", "B", true, "both", "{}")
+            ConnectionOptions.from(emptyMap<String, Any>()), "sni-spoof", "example.org", true, "both", "{}")
         val proxy = ProxyServiceSnapshot(connectionState = "limited", activeSettings = settings)
         assertEquals("VPN inactive", activeConnectionLabel(proxy, VpnServiceSnapshot()))
-        assertEquals("Serverless ready", activeConnectionLabel(proxy, VpnServiceSnapshot(state = "tun_running_unverified")))
-        assertEquals("Serverless ready", activeConnectionLabel(proxy.copy(activeSettings = settings.copy(vpn = false)), VpnServiceSnapshot()))
+        assertEquals("Unverified", activeConnectionLabel(proxy, VpnServiceSnapshot(state = "tun_running_unverified")))
+        assertEquals("Unverified", activeConnectionLabel(proxy.copy(activeSettings = settings.copy(vpn = false)), VpnServiceSnapshot()))
     }
 
-    @Test fun serverlessIpv6IsIndependentOfIpTrace() {
-        assertTrue(shouldInstallIpv6("both", true, false))
-        assertFalse(shouldInstallIpv6("ipv4", true, true))
-        assertTrue(shouldInstallIpv6("ipv6", true, false))
-        assertFalse(shouldInstallIpv6("both", false, false))
+    @Test fun ipv6RequiresExplicitFamilyOrVerification() {
+        assertFalse(shouldInstallIpv6("both", false))
+        assertFalse(shouldInstallIpv6("ipv4", true))
+        assertTrue(shouldInstallIpv6("ipv6", false))
+        assertTrue(shouldInstallIpv6("both", true))
     }
 }

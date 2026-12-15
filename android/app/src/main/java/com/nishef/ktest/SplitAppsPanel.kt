@@ -113,7 +113,7 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                 Text("Full Iran Hosted Domains + .ir · next VPN connection", color = K.muted, fontSize = 11.sp)
             }
         }
-        Note("Direct traffic uses your ordinary IP. Rules check automatically after connecting (daily; retry after 6 hours). Updates apply on the next connection. Automatically inactive in Serverless.")
+        Note("Direct traffic uses your ordinary IP. Rules check automatically after connecting (daily; retry after 6 hours). Updates apply on the next connection.")
         if (open) {
             if (iranSummary.isNotBlank()) Note(iranSummary)
             SecondaryButton(if (iranUpdating) "Updating rules..." else "Update Iran domains", {
@@ -211,7 +211,7 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                 Checkbox(lan, onCheckedChange = null, enabled = editable)
                 Text("Bypass private LAN addresses", color = K.text, fontSize = 14.sp)
             }
-            Note("Domain rules require ordinary VPN DNS or a named SOCKS destination. Serverless retains its own DNS: clear domain/IP rules before using that mode. App-level Block is not supported on Android.")
+            Note("Domain rules require ordinary VPN DNS or a named SOCKS destination. App-level Block is not supported on Android.")
             if (dirty) SecondaryButton("Discard routing changes", {
                 mode = saved.splitMode; selectedText = saved.splitPackages.sorted().joinToString("\n")
                 domains = saved.splitDomains; cidrs = saved.splitCIDRs; lan = saved.splitLAN

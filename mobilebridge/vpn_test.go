@@ -8,8 +8,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/Nishef1/ktest/internal/smartproxy"
 )
 
 type fakePacketAdapter struct {
@@ -127,70 +125,16 @@ func TestVpnPortRefusesWhenPacketGateIsClosed(t *testing.T) {
 	}
 }
 
-func TestServerlessPacketEndpointUsesOneNativeProfile(t *testing.T) {
+func TestSNISpoofPacketEndpointKeepsGoRouting(t *testing.T) {
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	s := &proxySession{mode: "serverless", family: "both", socks: listener,
-		localCores: &localCoreSet{upstreams: []smartproxy.Upstream{{Addr: "127.0.0.1:19000", LocalBypass: true}}}}
-	addr, prefer, err := vpnPacketEndpoint(s)
-	if err != nil || !prefer || addr != "127.0.0.1:19000" {
-		t.Fatalf("native profile not selected: %s, %v, %v", addr, prefer, err)
-	}
-	for _, family := range []string{"ipv4", "ipv6"} {
-		s.family = family
-		addr, prefer, err := vpnPacketEndpoint(s)
-		if err != nil || prefer || addr != listener.Addr().String() {
-			t.Fatalf("family %s bypassed Go enforcement: %s, %v, %v", family, addr, prefer, err)
-		}
-	}
-	s.family = "both"
-	s.localCores.upstreams[0].Addr = "192.0.2.1:19000"
-	if _, _, err := vpnPacketEndpoint(s); err == nil {
-		t.Fatal("non-loopback Serverless endpoint accepted")
-	}
-	s.localCores.upstreams[0].Addr = "127.0.0.1:19000"
-	s.split = true
-	if _, _, err := vpnPacketEndpoint(s); err == nil {
-		t.Fatal("direct native path accepted incompatible Go split policy")
-	}
-}
-
-func TestServerlessAdapterRecoveryKeepsNativeEndpoint(t *testing.T) {
-	resetVpnTestState()
-	defer resetVpnTestState()
-	xray := &fakeXrayTun{}
-	hev := &fakePacketAdapter{}
-	xrayTun = xray
-	SetAndroidVpnPacketAdapter(hev)
-	if _, err := StartProxy("balanced"); err != nil {
-		t.Fatal(err)
-	}
-	defer StopProxy()
-	const endpoint = "127.0.0.1:19000"
-	// The fake adapter requires no live native binary. Install the same
-	// immutable session metadata a successful Serverless launch publishes.
-	proxyMu.Lock()
-	activeProxy.mode = "serverless"
-	activeProxy.family = "both"
-	activeProxy.localCores = &localCoreSet{upstreams: []smartproxy.Upstream{{Addr: endpoint, LocalBypass: true}}}
-	proxyMu.Unlock()
-	if err := AttachVpnTun(5); err != nil {
-		t.Fatal(err)
-	}
-	if hev.starts != 1 || hev.address != endpoint || xray.starts != 0 {
-		t.Fatalf("Serverless did not prefer a single native endpoint: HEV=%+v Xray=%+v", hev, xray)
-	}
-	hev.failStart = true
-	var report vpnReport
-	if err := json.Unmarshal([]byte(VpnCapability()), &report); err != nil {
-		t.Fatal(err)
-	}
-	if !report.Active || xray.starts != 1 || xray.address != endpoint || report.PacketAdapter != "Xray TUN (recovered)" ||
-		report.PacketRoute != "Native Serverless SOCKS" || report.DomainInspection || report.RecoveryUsed != 1 {
-		t.Fatalf("adapter recovery changed the profile endpoint: report=%+v Xray=%+v", report, xray)
+	s := &proxySession{mode: "sni-spoof", family: "both", socks: listener, split: true}
+	addr, err := vpnPacketEndpoint(s)
+	if err != nil || addr != listener.Addr().String() {
+		t.Fatalf("standalone helper bypassed Go routing: %s, %v", addr, err)
 	}
 }
 

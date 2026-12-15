@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
-	"strconv"
 	"sync"
 	"time"
 
@@ -89,7 +87,7 @@ var vpnActive bool
 var vpnPacketSelection string
 
 type vpnFallbackKey struct {
-	network, mode, family, profile string
+	network, mode, family string
 	split                          bool
 }
 
@@ -235,11 +233,10 @@ func vpnReportWithRecoveryLocked(recoverAdapter bool) vpnReport {
 	proxyMu.Lock()
 	running := activeProxy != nil
 	var family, dnsPolicy string
-	var nativeProfile, split, serverlessDirect bool
+	var split bool
 	if running {
 		family, dnsPolicy = activeProxy.family, activeProxy.dnsPolicy
-		nativeProfile, split = activeProxy.mode == "serverless", activeProxy.split
-		serverlessDirect = nativeProfile && family == "both"
+		split = activeProxy.split
 	}
 	proxyMu.Unlock()
 	state := vpnReport{
@@ -279,13 +276,9 @@ func vpnReportWithRecoveryLocked(recoverAdapter bool) vpnReport {
 				state.PacketRoute = "Go SOCKS"
 				state.DNSPolicy = dnsPolicy
 				state.DestinationFamily = family
-				state.DomainInspection = activePacketAdapter == xrayTun && xraycfg.TunSniffingEnabled(family, nativeProfile, split)
+				state.DomainInspection = activePacketAdapter == xrayTun && xraycfg.TunSniffingEnabled(family, false, split)
 				state.FallbackReason = xrayFallbackReason
 				state.Reason = "Packet adapter is running; per-connection route selection remains owned by Go."
-				if serverlessDirect {
-					state.PacketRoute = "Native Serverless SOCKS"
-					state.Reason = "Packet adapter is running; the selected native Serverless profile owns DNS and routing."
-				}
 			} else {
 				state.Active = false
 				state.FallbackReason = xrayFallbackReason
@@ -324,23 +317,11 @@ func vpnCapabilityJSON(recoverAdapter bool) string {
 	return string(body)
 }
 
-func vpnPacketEndpoint(s *proxySession) (address string, preferHEV bool, err error) {
-	if s.mode == "serverless" && s.family == "both" {
-		if s.split || s.localCores == nil || len(s.localCores.upstreams) != 1 {
-			return "", false, errors.New("Serverless VPN requires one unsplit native profile")
-		}
-		u := s.localCores.upstreams[0]
-		host, port, splitErr := net.SplitHostPort(u.Addr)
-		number, portErr := strconv.Atoi(port)
-		if splitErr != nil || host != "127.0.0.1" || portErr != nil || number < 1 || number > 65535 || !u.LocalBypass || u.LocalDNS || u.Exit {
-			return "", false, errors.New("Serverless VPN requires a trusted IPv4 loopback SOCKS endpoint")
-		}
-		return u.Addr, true, nil
-	}
+func vpnPacketEndpoint(s *proxySession) (address string, err error) {
 	if s.socks == nil {
-		return "", false, errors.New("Go SOCKS listener is unavailable")
+		return "", errors.New("Go SOCKS listener is unavailable")
 	}
-	return s.socks.Addr().String(), false, nil
+	return s.socks.Addr().String(), nil
 }
 
 func AttachVpnTun(fd int) error {
@@ -361,11 +342,8 @@ func AttachVpnTun(fd int) error {
 		proxyMu.Unlock()
 		return errors.New("Go connection core stopped before TUN attachment")
 	}
-	endpoint, preferHEV, err := vpnPacketEndpoint(activeProxy)
+	endpoint, err := vpnPacketEndpoint(activeProxy)
 	key := vpnFallbackKey{network: currentRouteNetworkToken(), mode: activeProxy.mode, family: activeProxy.family, split: activeProxy.split}
-	if err == nil && preferHEV {
-		key.profile = activeProxy.localCores.upstreams[0].Name
-	}
 	proxyMu.Unlock()
 	if err != nil {
 		return err
@@ -387,11 +365,11 @@ func AttachVpnTun(fd int) error {
 			delete(vpnRecentFallbacks, k)
 		}
 	}
-	learn := key.network != "" && (preferHEV || key.split || key.family == "ipv4" || key.family == "ipv6") &&
+	learn := key.network != "" && (key.split || key.family == "ipv4" || key.family == "ipv6") &&
 		packetAdapterReady(packetAdapter) && packetAdapterReady(xrayTun)
 	_, remembered := vpnRecentFallbacks[key]
 	warm := learn && remembered
-	hevFirst := preferHEV != warm
+	hevFirst := warm
 	vpnPacketSelection = "Profile default"
 	if warm {
 		vpnPacketSelection = "Recent startup fallback"
@@ -403,9 +381,6 @@ func AttachVpnTun(fd int) error {
 				continue
 			}
 			name = "HEV"
-			if preferHEV {
-				name = "HEV (Serverless)"
-			}
 		} else if !packetAdapterReady(xrayTun) {
 			continue
 		}
@@ -421,9 +396,6 @@ func AttachVpnTun(fd int) error {
 		if useHEV {
 			started = startHevLocked(name)
 			reason = "HEV startup failed"
-			if preferHEV {
-				reason = "HEV Serverless startup failed"
-			}
 		} else if xrayTun.Start(fd, endpoint) && xrayTun.IsRunning() {
 			activePacketAdapter, activeAdapterName = xrayTun, name
 			started = true
@@ -437,10 +409,10 @@ func AttachVpnTun(fd int) error {
 		if started {
 			if xrayFallbackReason != "" {
 				vpnPacketSelection = "Automatic startup fallback"
-				if learn && !warm && useHEV != preferHEV && len(vpnRecentFallbacks) < 32 {
+				if learn && !warm && useHEV && len(vpnRecentFallbacks) < 32 {
 					vpnRecentFallbacks[key] = now.Add(10 * time.Minute)
 				}
-			} else if !warm && useHEV != preferHEV {
+			} else if !warm && useHEV {
 				vpnPacketSelection = "Only compatible engine"
 			}
 			vpnActive = true

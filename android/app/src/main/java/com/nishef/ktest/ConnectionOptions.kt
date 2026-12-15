@@ -72,9 +72,6 @@ internal data class ConnectionOptions(
         }
     }
 
-    fun forMode(mode: String): ConnectionOptions =
-        if (mode == "serverless" && dns.isNotBlank()) copy(dns = "") else this
-
     fun viaFast(mode: String): Boolean = when (mode) {
         "aether" -> aetherViaFast
         "psiphon", "tor" -> nativeViaFast
@@ -84,9 +81,9 @@ internal data class ConnectionOptions(
     /** Used only before starting an offline measurement or connection. Do not
      * silently overwrite saved values or inherit stale native globals on error. */
     fun applyToBridge(family: String, vpn: Boolean = false, mode: String = "") {
-        Mobilebridge.configureConnectionRouting(family, forMode(mode).dns, fingerprint, sni, fragmentation,
+        Mobilebridge.configureConnectionRouting(family, dns, fingerprint, sni, fragmentation,
             psiphonRegion, nativeViaAether, socksPort.toLong(), httpPort.toLong(),
-            if (vpn) Mobilebridge.iranDirectDomains(splitDomains, iranDirect && mode != "serverless") else "",
+            if (vpn) Mobilebridge.iranDirectDomains(splitDomains, iranDirect) else "",
             if (vpn) splitCIDRs else "", vpn && splitLAN, handshakeVia, nat64, h3Opener, goolExitLoc, aetherRoutes,
             if (vpn) splitBlockedDomains else "", if (vpn) splitBlockedCIDRs else "")
     }

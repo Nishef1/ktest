@@ -178,8 +178,7 @@ internal fun ConnectScreen(
                         { transportDetails = !transportDetails }, Modifier.fillMaxWidth())
                 }
             }
-            EndpointsPanel(status, routeReport, checkingRoute, onCheckRoute, onCopy,
-                nativePacketRoute = vpnActive && vpnReport.optString("packet_route") == "Native Serverless SOCKS")
+            EndpointsPanel(status, routeReport, checkingRoute, onCheckRoute, onCopy)
             ConnectionOptionsSummary(coverage, destinationFamily, true, connectionOptionsOpen) {
                 connectionOptionsOpen = !connectionOptionsOpen
             }
@@ -1073,7 +1072,7 @@ private fun UpstreamPanel(mode: String, upstream: String, onUpstream: (String) -
 @Composable
 private fun EndpointsPanel(
     status: JSONObject, routeReport: JSONObject?, checking: Boolean,
-    onCheckRoute: () -> Unit, onCopy: (String) -> Unit, nativePacketRoute: Boolean
+    onCheckRoute: () -> Unit, onCopy: (String) -> Unit
 ) {
     Panel {
         SectionLabel("Local proxy")
@@ -1082,8 +1081,8 @@ private fun EndpointsPanel(
             if (address.isNotBlank()) EndpointRow(label, address, onCopy)
         }
         if (status.optString("xray_error").isNotBlank()) {
-            Note(if (status.optString("mode") == "serverless")
-                "Serverless Xray failure: ${status.optString("xray_error")}"
+            Note(if (status.optString("mode") == "sni-spoof")
+                "SNI Spoof Xray failure: ${status.optString("xray_error")}"
                 else "Xray unavailable; other routes may remain active: ${status.optString("xray_error")}", Tone.Warn)
         }
         val nativeCandidates = status.optInt("native_cdn_candidates")
@@ -1108,11 +1107,6 @@ private fun EndpointsPanel(
                 if (disabled.isNotBlank() || refused > 0) Tone.Warn else Tone.Info
             )
  
-        }
-        if (status.optString("mode") == "serverless") {
-            KeyValue("DNS policy", status.optString("dns_policy").ifBlank { "Pinned Xray DNS" })
-            Note(if (nativePacketRoute) "Device traffic goes directly to native Serverless SOCKS; Go counters only cover the local Go proxy."
-                else "Go DNS counters do not cover the native profile's internal DNS queries.")
         }
         if (status.optString("dns_error").isNotBlank()) {
             Note("Last DNS transport failure (${status.optInt("dns_failures")}): ${status.optString("dns_error")}", Tone.Warn)
