@@ -140,15 +140,21 @@ func TestProfileStateStaysWithTransportAfterReorderingAndECHRefresh(t *testing.T
 }
 
 func TestWindscribeCarrierScoreFavoursThroughput(t *testing.T) {
-	slow := aetherMeasurement{State: "carrier", Checked: time.Now(), Attempts: 9, Successes: 8, LatencyMS: 500, ExitIP: "104.28.214.161", Country: "IR", BytesPerSecond: 100 << 10}
+	slow := aetherMeasurement{State: "carrier", Checked: time.Now(), Attempts: 9, Successes: 8, LatencyMS: 500, ExitIP: "104.28.214.161", Country: "IR", BytesPerSecond: 100 << 10, UploadPerSecond: 100 << 10, TransferAttempted: true}
 	fast := slow
 	fast.LatencyMS = 520
 	fast.BytesPerSecond = 3 << 20
+	fast.UploadPerSecond = 3 << 20
 	if measurementScore(fast, ModeWindscribeAether) >= measurementScore(slow, ModeWindscribeAether) {
 		t.Fatal("a much faster carrier lost to a marginally lower-latency slow one")
 	}
 	if measurementScore(fast, ModeAether) >= measurementScore(slow, ModeAether) {
 		t.Fatal("Aether mode ignored carrier throughput")
+	}
+	partial := fast
+	partial.UploadPerSecond = 0
+	if measurementScore(partial, ModeAether) < measurementScore(slow, ModeAether) {
+		t.Fatal("download-only measurement outranked a complete sample")
 	}
 	foreignSlow := slow
 	foreignSlow.State = "verified"
@@ -173,5 +179,31 @@ func TestDesktopMTUCandidatesRespectManualAndColdStartup(t *testing.T) {
 	p.MTU = "1400"
 	if got := desktopMTUCandidates([]aetherProfile{p}, history, ModeAether, true); len(got) != 1 || got[0].MTU != "1400" {
 		t.Fatal("manual MTU overridden")
+	}
+}
+
+func TestTransferCacheDoesNotRestoreFailedSample(t *testing.T) {
+	t.Setenv("KTEST_WARP_DIR", t.TempDir())
+	r := aetherMeasurement{ID: "route", State: "verified", Checked: time.Now(), BytesPerSecond: 1024, UploadPerSecond: 2048, TransferAttempted: true}
+	if err := saveMeasurement("network", "core", r); err != nil {
+		t.Fatal(err)
+	}
+	r.Checked = time.Now()
+	r.BytesPerSecond, r.UploadPerSecond, r.TransferAttempted = 0, 0, false
+	if err := saveMeasurement("network", "core", r); err != nil {
+		t.Fatal(err)
+	}
+	p, err := cachedNetwork("network", "core")
+	if err != nil || p.Results[r.ID].UploadPerSecond != 2048 {
+		t.Fatal("ordinary reachability check discarded transfer evidence", err)
+	}
+	r.Checked = time.Now()
+	r.TransferAttempted = true
+	if err := saveMeasurement("network", "core", r); err != nil {
+		t.Fatal(err)
+	}
+	p, err = cachedNetwork("network", "core")
+	if err != nil || p.Results[r.ID].BytesPerSecond != 0 || p.Results[r.ID].UploadPerSecond != 0 {
+		t.Fatal("failed transfer restored obsolete speed", err)
 	}
 }
