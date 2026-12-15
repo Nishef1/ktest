@@ -523,7 +523,12 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 			profiles = includePreviousComparisonWinner(profiles, previous, saved.ID, scanLimit)
 		}
 	}
-	lines := []string{"Real tunnel comparison · " + method + " (only existing identities; HTTPS verification required)."}
+	transferCandidates := len(profiles)
+	if measureMTU {
+		transferCandidates += 2
+	}
+	lines := []string{"Real tunnel comparison · " + method + " (only existing identities; HTTPS verification required).",
+		fmt.Sprintf("Transfer sample: at most %d KiB per direction per candidate, 2 MiB total payload.", egresscheck.TransferSampleSize(deep, transferCandidates)/1024)}
 	if len(untested) > 0 {
 		lines = append(lines, "Not tested in this bounded run: "+strings.Join(untested, ", "))
 	}
@@ -624,7 +629,7 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 		if len(timings) > 0 && ctx.Err() == nil {
 			sort.Slice(timings, func(i, j int) bool { return timings[i] < timings[j] })
 			sample.latency = timings[len(timings)/2]
-			sample.bytesPerSecond, sample.uploadPerSecond = egresscheck.SampleTransfer(ctx, core.address, deep)
+			sample.bytesPerSecond, sample.uploadPerSecond = egresscheck.SampleTransferBudget(ctx, core.address, deep, transferCandidates)
 		}
 		stopOnCancel()
 		select {
