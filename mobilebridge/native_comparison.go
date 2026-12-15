@@ -1,15 +1,10 @@
 package mobilebridge
 
 import (
-	"bytes"
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
-	"io"
 	"net"
-	"net/http"
-	"net/http/httptrace"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -20,8 +15,8 @@ import (
 	"time"
 
 	"github.com/Nishef1/ktest/internal/aether"
+	"github.com/Nishef1/ktest/internal/egresscheck"
 	"github.com/Nishef1/ktest/internal/quickcheck"
-	"github.com/Nishef1/ktest/internal/smartproxy"
 	"github.com/Nishef1/ktest/internal/tlsshape"
 )
 
@@ -256,75 +251,6 @@ func betterNativeSample(a, b nativeComparisonSample) bool {
 		return a.bytesPerSecond > b.bytesPerSecond
 	}
 	return a.latency < b.latency
-}
-
-func nativeTransfer(ctx context.Context, socks string, deep bool) (download, upload float64) {
-	tr := &http.Transport{Proxy: nil, DisableKeepAlives: true, MaxResponseHeaderBytes: 32 << 10,
-		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, err
-			}
-			return smartproxy.DialVia(ctx, socks, host, port, 4*time.Second)
-		}}
-	defer tr.CloseIdleConnections()
-	client := &http.Client{Transport: tr, Timeout: 6 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	size := 128 << 10
-	if deep {
-		size = 512 << 10
-		client.Timeout = 12 * time.Second
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("https://speed.cloudflare.com/__down?bytes=%d", size), nil)
-	if err != nil {
-		return 0, 0
-	}
-	req.Header.Set("Accept-Encoding", "identity")
-	started := time.Now()
-	if resp, err := client.Do(req); err == nil {
-		n, readErr := io.Copy(io.Discard, io.LimitReader(resp.Body, int64(size)+1))
-		resp.Body.Close()
-		if readErr == nil && resp.StatusCode == http.StatusOK && n == int64(size) {
-			download = float64(n) / time.Since(started).Seconds()
-		}
-	}
-	if ctx.Err() != nil {
-		return download, 0
-	}
-	payload := make([]byte, size)
-	if _, err := rand.Read(payload); err != nil {
-		return download, 0
-	}
-	written := make(chan error, 1)
-	trace := &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) {
-		select {
-		case written <- info.Err:
-		default:
-		}
-	}}
-	req, err = http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodPost, "https://speed.cloudflare.com/__up", bytes.NewReader(payload))
-	if err != nil {
-		return download, 0
-	}
-	req.Header.Set("Content-Type", "application/octet-stream")
-	started = time.Now()
-	resp, err := client.Do(req)
-	if err != nil {
-		return download, 0
-	}
-	defer resp.Body.Close()
-	n, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 4097))
-	if err != nil || n > 4096 || resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return download, 0
-	}
-	select {
-	case err := <-written:
-		if err == nil {
-			upload = float64(size) / time.Since(started).Seconds()
-		}
-	default:
-	}
-	return download, upload
 }
 
 // CompareAetherNative is an explicit offline diagnostic. It starts at most
@@ -698,7 +624,7 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 		if len(timings) > 0 && ctx.Err() == nil {
 			sort.Slice(timings, func(i, j int) bool { return timings[i] < timings[j] })
 			sample.latency = timings[len(timings)/2]
-			sample.bytesPerSecond, sample.uploadPerSecond = nativeTransfer(ctx, core.address, deep)
+			sample.bytesPerSecond, sample.uploadPerSecond = egresscheck.SampleTransfer(ctx, core.address, deep)
 		}
 		stopOnCancel()
 		select {
