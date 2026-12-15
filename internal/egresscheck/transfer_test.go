@@ -70,3 +70,18 @@ func TestTransferSamplingRejectsInvalidInputs(t *testing.T) {
 		t.Fatal("oversized request produced evidence")
 	}
 }
+
+func TestTransferSamplingSkipsUploadAfterProviderRejection(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Error("provider rejection should not trigger upload")
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if down, up := sampleTransfer(ctx, srv.Client(), srv.URL, 4096); down != 0 || up != 0 {
+		t.Fatal("provider rejection produced transfer evidence")
+	}
+}
