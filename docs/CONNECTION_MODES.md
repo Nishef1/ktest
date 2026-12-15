@@ -28,7 +28,7 @@ SNI-Spoofing is a transport/access technique, not an exit identity. Keep two ind
 | --- | --- | --- |
 | Standalone local access | No remote exit; public ISP IP remains visible. | Existing desktop `access` command is a narrow, opt-in external-engine adapter; it is not the new SniMirage integration. |
 | Optional outer connection helper | The chosen VPN remains responsible for public egress and coverage. | Existing Aether H2 upstream setting accepts a separate HTTP/SOCKS5 proxy; compatibility with the new helper is unverified. |
-| Native SniMirage | Expose only on platforms with a verified compatible native core. | Patterniha Xray PR #7 was merged on December 12 and PattNG P82 announced support on December 14. KTest's packaged Xray pin predates that change. |
+| Native SniMirage | Expose only on platforms with a verified compatible native core. | Patterniha Xray PR #7 was merged on December 12 and PattNG P82 announced support on December 14. KTest targets Xray v26.12.15; the native integration and physical-device acceptance are not yet complete. |
 
 Do not advertise a working SniMirage toggle until the exact native archive, platform support, lifecycle and routing behavior have been verified. Keep optional helper selection separate from the connection mode, TLS server identity, exit-country policy and coverage. Do not infer UDP/H3 support from a TCP-only helper, automatically elevate privileges, or install a CA. A failed helper must not silently change the selected exit or coverage. Preserve the current Aether/Psiphon cores, bypass and DNS policies, and the low-volume diagnostic budget.
 

@@ -65,8 +65,8 @@ private data class Notice(val name: String, val detail: String, val license: Str
 private val notices = listOf(
     Notice("ByeDPI v0.17.3", "hufrea · local anti-DPI strategies shared with desktop", "MIT",
         "https://github.com/hufrea/byedpi/tree/v0.17.3"),
-    Notice("Xray v26.12.8", "patterniha / PattNG fork · ARMv8 TUN and TLS fragmentation", "MPL-2.0",
-        "https://github.com/patterniha/Xray-core/releases/tag/v26.12.8"),
+    Notice("Xray v26.12.15", "patterniha / PattNG fork · ARMv8 TUN and TLS fragmentation", "MPL-2.0",
+        "https://github.com/patterniha/Xray-core/releases/tag/v26.12.15"),
     Notice("Serverless-for-Iran v68", "patterniha · Fragment A/B/OOB · optional direct ISP proxy", "GPL-3.0",
         "https://github.com/patterniha/Serverless-for-Iran"),
     Notice("Aether ${Mobilebridge.aetherCoreVersion()}", "patterniha source · MASQUE / WireGuard / Tor / Psiphon core", "AGPL-3.0",

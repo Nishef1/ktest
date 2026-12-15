@@ -1,11 +1,11 @@
 {
   "repository": "https://github.com/patterniha/Xray-core",
-  "version": "v26.12.8",
+  "version": "v26.12.15",
   "optional_abis": true,
   "abis": {
     "arm64-v8a": {
       "archive": "Xray-android-arm64-v8a.zip",
-      "sha256": "f13ee6828ddbbb113e29f89b7d079f37327b3b6d75163ac675608a1cfe44f597",
+      "sha256": "89b4da1bd6a99173ddee4d06ecd96eda83e9196f9a5b6df94c643b8bf6b2dd1c",
       "bits": 64,
       "machine": 183,
       "min_load_alignment": 16384,

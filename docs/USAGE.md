@@ -224,7 +224,7 @@ None are needed. For experiments: `-v` (log every path decision and core output)
 
 ## Serverless-for-Iran v68 (Windows and Android; opt-in)
 
-The portable ZIP bundles the pinned patterniha Xray-core v26.12.8,
+The portable ZIP bundles the pinned patterniha Xray-core v26.12.15,
 matching geoip/geosite assets, and a pinned Serverless-for-Iran v68
 subscription with A/B and OOB variants. `ktest revive -variant B` starts
 a **separate loopback-only** mixed HTTP/SOCKS proxy; use `-variant A` or
