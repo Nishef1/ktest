@@ -229,3 +229,22 @@ func parseProvider(data []byte, format, family string) (ip, country string, err 
 	}
 	return ip, country, err
 }
+
+// VerifyRouteUpload runs a bounded sustained upload stall probe (2 MiB quick or
+// 12 MiB full diagnostic) with a 3s per-chunk stall watchdog.
+func VerifyRouteUpload(ctx context.Context, socks string, deep bool) UploadProbeResult {
+	size := QuickUploadProbeSize
+	totalTimeout := 20 * time.Second
+	if deep {
+		size = FullUploadProbeSize
+		totalTimeout = 45 * time.Second
+	}
+	return ProbeUpload(ctx, UploadProbeConfig{
+		Endpoint:     DefaultUploadProbeURL,
+		TotalBytes:   size,
+		ChunkSize:    DefaultUploadChunkSize,
+		StallTimeout: DefaultUploadStallTimeout,
+		TotalTimeout: totalTimeout,
+		SOCKS:        socks,
+	})
+}
