@@ -22,9 +22,11 @@ import (
 type Strategy string
 
 const (
-	Fake  Strategy = "fake"
-	Split Strategy = "split"
-	Combo Strategy = "combo"
+	Fake     Strategy = "fake"
+	Split    Strategy = "split"
+	Combo    Strategy = "combo"
+	ZeroCopy Strategy = DialModeZeroCopy
+	OOB0     Strategy = DialModeOOB0
 )
 
 // Source files are pinned to the official zapret-win-bundle Git tree at
