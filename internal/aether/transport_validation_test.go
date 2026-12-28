@@ -1,0 +1,96 @@
+package aether
+
+import (
+	"reflect"
+	"testing"
+)
+
+func TestParseHandshakeVia(t *testing.T) {
+	cases := []struct {
+		in      string
+		want    string
+		wantErr bool
+	}{
+		{"", "", false},
+		{"off", "", false},
+		{"AUTO", "", false},
+		{"de", "DE", false},
+		{"socks5://127.0.0.1:1080", "socks5://127.0.0.1:1080", false},
+		{"HTTP://proxy.example:8080", "http://proxy.example:8080", false},
+		{"usa", "", true},
+		{"socks5://user:pass@127.0.0.1:1080", "", true},
+		{"ftp://127.0.0.1:21", "", true},
+		{"socks5://127.0.0.1", "", true},
+		{"http://127.0.0.1:99999", "", true},
+	}
+	for _, tc := range cases {
+		got, err := ParseHandshakeVia(tc.in)
+		if (err != nil) != tc.wantErr {
+			t.Errorf("ParseHandshakeVia(%q) err=%v wantErr=%v", tc.in, err, tc.wantErr)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("ParseHandshakeVia(%q)=%q want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestValidateHandshakeViaForProfile(t *testing.T) {
+	h3 := Profile{Label: "h3", Args: []string{"--masque", "--h3"}}
+	h2 := Profile{Label: "h2", Args: []string{"--masque", "--h2"}}
+	wg := Profile{Label: "wg", Args: []string{"--wg"}}
+
+	if err := ValidateHandshakeViaForProfile(h3, "DE"); err != nil {
+		t.Fatalf("expected masque-h3 to accept country code: %v", err)
+	}
+	if err := ValidateHandshakeViaForProfile(h3, "socks5://127.0.0.1:1080"); err != nil {
+		t.Fatalf("expected masque-h3 to accept proxy URL: %v", err)
+	}
+	if err := ValidateHandshakeViaForProfile(h2, "DE"); err == nil {
+		t.Fatal("expected masque-h2 to reject --handshake-via")
+	}
+	if err := ValidateHandshakeViaForProfile(wg, "DE"); err == nil {
+		t.Fatal("expected wireguard to reject --handshake-via")
+	}
+	if err := ValidateHandshakeViaForProfile(h2, "off"); err != nil {
+		t.Fatalf("expected off to be allowed everywhere: %v", err)
+	}
+}
+
+func TestValidateNAT64ForProfile(t *testing.T) {
+	goolH3 := Profile{Label: "g3", Args: []string{"--gool", "--h3"}}
+	goolH2 := Profile{Label: "g2", Args: []string{"--gool", "--h2"}}
+	masque := Profile{Label: "m3", Args: []string{"--masque", "--h3"}}
+
+	for _, spec := range []string{"NL", "GB", "FI", "US", "NL,FI", "off", "auto", ""} {
+		if err := ValidateNAT64ForProfile(goolH3, spec); err != nil {
+			t.Errorf("gool-h3 should accept %q: %v", spec, err)
+		}
+	}
+	if err := ValidateNAT64ForProfile(goolH2, "GB"); err != nil {
+		t.Errorf("gool-h2 should accept GB: %v", err)
+	}
+	if err := ValidateNAT64ForProfile(goolH3, "DE"); err == nil {
+		t.Error("expected DE to be rejected for --nat64")
+	}
+	if err := ValidateNAT64ForProfile(masque, "NL"); err == nil {
+		t.Error("expected masque-h3 to reject --nat64")
+	}
+}
+
+func TestParseMultiSNI(t *testing.T) {
+	got, err := ParseMultiSNI("chatgpt.com, www.chess.com, CHATGPT.COM., cloudflareinsights.com")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := []string{"chatgpt.com", "www.chess.com", "cloudflareinsights.com"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+	if _, err := ParseMultiSNI("1.1.1.1"); err == nil {
+		t.Error("expected IP to be rejected")
+	}
+	if _, err := ParseMultiSNI("https://chatgpt.com"); err == nil {
+		t.Error("expected URL scheme to be rejected")
+	}
+}
