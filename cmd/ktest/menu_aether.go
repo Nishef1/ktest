@@ -226,7 +226,7 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 			continue
 		case "6":
 			flagName, current = "aether-handshake-via", t.options.aetherHandshakeVia
-			prompt = "off / country code (H3 IPv4 only)"
+			prompt = "off / country code / proxy URL (H3 IPv4 only)"
 		case "7":
 			flagName, current = "aether-nat64", t.options.aetherNAT64
 			prompt = "auto / off / NL / GB / FI / US"
