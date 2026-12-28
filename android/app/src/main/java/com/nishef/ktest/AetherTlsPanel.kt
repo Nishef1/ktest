@@ -348,7 +348,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         OutlinedTextField(
             value = sni, onValueChange = { sni = it; message = ""; error = "" }, modifier = Modifier.fillMaxWidth(),
             label = { Text("MASQUE SNI") },
-            supportingText = { Text(if (echRequired) "Required ECH uses Auto SNI" else "Example: www.cloudflare.com,chatgpt.com,chess.com (no URL or port)") },
+            supportingText = { Text(if (echRequired) "Required ECH uses Auto SNI" else "Example: chatgpt.com,www.chess.com,cloudflareinsights.com (no URL or port)") },
             singleLine = true, enabled = canMeasure && !busy && !echRequired && antiDPI != "off", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
         )
         Note("Enter auto or up to 12 comma-separated server names. A fixed single name is never replaced. Applies to MASQUE H2/H3, Gool and MiM. Explicit SNI excludes ECH alternatives; WireGuard, standalone Psiphon and Tor do not use MASQUE SNI.")
