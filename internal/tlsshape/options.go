@@ -13,15 +13,29 @@ import (
 // Auto lets the measurement decide.
 const Auto = "auto"
 
-// DefaultSNI is the core's own --masque-sni default (Aether, PattNG).
-const DefaultSNI = "www.cloudflare.com"
+// DefaultSNI is the preferred IPv4 whitelisted --masque-sni default for Dec 2026
+// conditions (www.cloudflare.com is blocked on IPv4 masque-h2 on several ISPs).
+const DefaultSNI = "chatgpt.com"
+
+// DefaultIPv4MasqueH2Fingerprint avoids assuming Chrome passes Irancell's
+// masque-h2 IPv4 filter; IPv6 remains unconstrained.
+const DefaultIPv4MasqueH2Fingerprint = Firefox
+
+// PreferredFingerprint returns a recommended starting fingerprint for a
+// transport/family pair without restricting explicit user overrides.
+func PreferredFingerprint(method string, ipv6 bool) string {
+	if !ipv6 && method == "masque-h2" {
+		return DefaultIPv4MasqueH2Fingerprint
+	}
+	return Chrome
+}
 
 // DefaultFragment is the core's own --fragment-size/--fragment-delay.
 const DefaultFragment = "8-16/2-10"
 
-var SNICandidates = []string{DefaultSNI, "chatgpt.com", "chess.com", "microsoft.com", "cdnjs.cloudflare.com", "imagedelivery.net", "speed.cloudflare.com", "developers.cloudflare.com", "github.com", "static.cloudflareinsights.com", "cloudflare.com", "consumer-masque.cloudflareclient.com"}
+var SNICandidates = []string{DefaultSNI, "www.chess.com", "cloudflareinsights.com", "chess.com", "static.cloudflareinsights.com", "microsoft.com", "cdnjs.cloudflare.com", "imagedelivery.net", "speed.cloudflare.com", "developers.cloudflare.com", "github.com", "cloudflare.com", "consumer-masque.cloudflareclient.com"}
 
-var DiagnosticSNIs = append(append([]string(nil), SNICandidates...), "blog.cloudflare.com", "dash.cloudflare.com", "www.microsoft.com", "www.chess.com", "www.github.com", "www.wikipedia.org", "www.apple.com", "www.google.com", "www.bing.com", "www.amazon.com", "www.mozilla.org", "www.reddit.com")
+var DiagnosticSNIs = append(append([]string(nil), SNICandidates...), "www.cloudflare.com", "blog.cloudflare.com", "dash.cloudflare.com", "www.microsoft.com", "www.github.com", "www.wikipedia.org", "www.apple.com", "www.google.com", "www.bing.com", "www.amazon.com", "www.mozilla.org", "www.reddit.com")
 
 // FragmentCandidates are Aether --fragment ranges, "size/delay" in bytes and
 // milliseconds, tried when the range is left to the measurement.
