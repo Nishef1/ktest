@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Nishef1/ktest/internal/dnscheck"
+	"github.com/Nishef1/ktest/internal/egresscheck"
 	"github.com/Nishef1/ktest/internal/localxray"
 	"github.com/Nishef1/ktest/internal/quickcheck"
 	"github.com/Nishef1/ktest/internal/smartproxy"
@@ -29,6 +30,7 @@ func runDoctor(args []string) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	base := fs.String("base", defaultBase(), "portable folder holding cores/ and profiles/")
 	noNet := fs.Bool("no-net", false, "skip the network characterization")
+	uploadProbe := fs.Bool("upload-probe", false, "run a 2 MiB upload stall probe (detects packet-count throttling)")
 	modeText := fs.String("mode", "balanced", "balanced, fast, aether, psiphon, tor, or windscribe; check the relevant prerequisites")
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "usage: ktest doctor [-mode balanced|fast|aether|psiphon|tor|windscribe] [-no-net]")
@@ -41,7 +43,7 @@ func runDoctor(args []string) int {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
-	if runDoctorMode(ctx, newTerm(os.Stdout), *base, *noNet, mode) {
+	if runDoctorModeUpload(ctx, newTerm(os.Stdout), *base, *noNet, mode, *uploadProbe) {
 		return 1
 	}
 	return 0
@@ -51,6 +53,10 @@ func runDoctor(args []string) int {
 // changing anything, and says which layer to look at first. It reports whether
 // a blocking problem was found.
 func runDoctorMode(ctx context.Context, u *term, base string, noNet bool, mode ConnectionMode) (failed bool) {
+	return runDoctorModeUpload(ctx, u, base, noNet, mode, false)
+}
+
+func runDoctorModeUpload(ctx context.Context, u *term, base string, noNet bool, mode ConnectionMode, uploadProbe bool) (failed bool) {
 	description := "Reads the package and measures this network. Changes nothing."
 	if noNet {
 		description = "Reads the package and checks local ports. Network tests are disabled."
@@ -236,6 +242,17 @@ func runDoctorMode(ctx context.Context, u *term, base string, noNet bool, mode C
 		fprog.Finish(toneOK, "")
 		printFronts(u, checks)
 		printECHDoH(ctx, u)
+		if uploadProbe {
+			upRes := egresscheck.VerifyRouteUpload(ctx, "", false)
+			switch upRes.Status {
+			case egresscheck.UploadHealthy:
+				line(toneOK, "Upload stall probe", upRes.Detail)
+			case egresscheck.UploadStalled:
+				line(toneFail, "Upload stall probe", upRes.Detail)
+			default:
+				line(toneWarn, "Upload stall probe", upRes.Detail)
+			}
+		}
 		if mode == ModeBalanced || mode == ModeFast {
 			if network := networkSignature(ctx); network != "" {
 				if summary := smartproxy.HistorySummary(routeHistory(network, mode)); summary != "" {
