@@ -424,3 +424,12 @@ func summarizeCalibration(r tlsshape.Result) string {
 	return fmt.Sprintf("SNI %s · fingerprint %s · F&F twin %s · fragment %s · %d of %d shapes passed",
 		pick(r.SNI), pick(r.Fingerprint), pick(r.AltFingerprint), pick(r.Fragment), passed, len(r.Trials))
 }
+
+func ValidateAetherMultiSNI(spec string) error {
+	_, err := aether.ParseMultiSNI(spec)
+	return err
+}
+
+func PreferredAetherFingerprint(method string, ipv6 bool) string {
+	return tlsshape.PreferredFingerprint(method, ipv6)
+}
