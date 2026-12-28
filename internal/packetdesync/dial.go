@@ -20,6 +20,24 @@ type Dialer struct {
 func NewDialer(base string) *Dialer { return &Dialer{base: base, gate: make(chan struct{}, 1)} }
 
 func (d *Dialer) Dial(ctx context.Context, network, address string, strategy Strategy) (net.Conn, error) {
+	return d.DialWithOptions(ctx, network, address, strategy, ZeroCopyConfig{})
+}
+
+// DialWithOptions dials address and applies the selected packetdesync strategy.
+// ZeroCopy and OOB0 bypass Windows Zapret2 and wrap the direct TCP socket so the
+// first TLS ClientHello flight uses non-root MSG_ZEROCOPY decoy or OOB.0 splitting,
+// falling back gracefully if unsupported on the current OS/kernel.
+func (d *Dialer) DialWithOptions(ctx context.Context, network, address string, strategy Strategy, cfg ZeroCopyConfig) (net.Conn, error) {
+	if strategy == ZeroCopy || strategy == OOB0 {
+		if network == "" {
+			network = "tcp"
+		}
+		c, err := (&net.Dialer{}).DialContext(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+		return &helloStrategyConn{Conn: c, strategy: strategy, cfg: cfg.Normalized()}, nil
+	}
 	host, port, err := net.SplitHostPort(address)
 	if err != nil || port != "443" {
 		return nil, errors.New("Zapret2 local routing requires a public IPv4 TCP 443 destination")
@@ -96,4 +114,32 @@ func (c *shapedConn) Close() error {
 	_ = c.Conn.SetDeadline(time.Now())
 	cleanup := c.finishFilter()
 	return errors.Join(cleanup, c.Conn.Close())
+}
+type helloStrategyConn struct {
+	net.Conn
+	strategy Strategy
+	cfg      ZeroCopyConfig
+	sent     bool
+}
+
+func (c *helloStrategyConn) Write(p []byte) (int, error) {
+	if c.sent {
+		return c.Conn.Write(p)
+	}
+	c.sent = true
+	if tc, ok := c.Conn.(*net.TCPConn); ok {
+		var err error
+		if c.strategy == ZeroCopy && ZeroCopySupported() {
+			err = SendZeroCopyDecoy(tc, p, c.cfg)
+		} else if c.strategy == OOB0 {
+			err = SendOOBSplit(tc, p)
+		} else {
+			err = ErrZeroCopyUnsupported
+		}
+		if err == nil {
+			return len(p), nil
+		}
+		// Clean fallback to standard ClientHello delivery on unsupported OS/kernel.
+	}
+	return c.Conn.Write(p)
 }
