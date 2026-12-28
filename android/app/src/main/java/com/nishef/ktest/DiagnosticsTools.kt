@@ -211,6 +211,14 @@ private fun DiagnoseTool(s: ToolsState, scope: CoroutineScope, allowed: Boolean,
             { Mobilebridge.diagnoseNetwork(target, network) }) { s.diagReport = it }
         s.diagReport = null
     }, enabled = allowed && s.diagTarget.isNotBlank(), busy = s.diagBusy)
+    OutlinedButton(onClick = {
+        if (!canStart()) return@OutlinedButton
+        scope.runTool({ s.diagBusy = it }, { s.diagError = it }, "Upload stall probe failed",
+            { Mobilebridge.probeUploadHealth("", false) }) { s.diagReport = it }
+        s.diagReport = null
+    }, enabled = allowed && !s.diagBusy, modifier = Modifier.fillMaxWidth()) {
+        Text("Run upload stall probe (2 MiB)")
+    }
     if (s.diagBusy) TestActivity("Network diagnosis running", "Checking DNS, TCP and TLS. Results appear when the checks finish.")
     s.diagError?.let { Note(it, Tone.Danger) }
     s.diagReport?.let { r ->
