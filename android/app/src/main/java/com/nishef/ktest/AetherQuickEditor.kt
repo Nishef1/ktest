@@ -90,7 +90,7 @@ internal fun AetherQuickEditor(
         onValueChange = { state.quickSni = it; clearFeedback() },
         enabled = editSni, singleLine = true, modifier = Modifier.fillMaxWidth(),
         label = { Text("MASQUE SNI") },
-        supportingText = { Text(if (echRequired) "Required ECH uses Auto SNI" else "Auto or a hostname for the tunnel") }
+        supportingText = { Text(if (echRequired) "Required ECH uses Auto SNI" else "Auto, hostname, or comma-separated list") }
     )
     MenuDisclosureBody(controls.opener) {
         SectionLabel("HTTP/3 opener")
