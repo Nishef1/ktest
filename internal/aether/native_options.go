@@ -99,10 +99,10 @@ func ParseTransportOptions(handshakeVia, nat64, opener string) (TransportOptions
 		NAT64:        strings.ToUpper(strings.TrimSpace(nat64)),
 		Opener:       strings.ToLower(strings.TrimSpace(opener)),
 	}
-	if o.HandshakeVia == "" || o.HandshakeVia == "OFF" || o.HandshakeVia == "AUTO" {
-		o.HandshakeVia = ""
-	} else if _, err := NormalizeRegion(o.HandshakeVia); err != nil {
-		return TransportOptions{}, errors.New("H3 handshake region must be off or a two-letter country code")
+	if parsedHV, err := ParseHandshakeVia(handshakeVia); err != nil {
+		return TransportOptions{}, errors.New("H3 handshake via must be off, a two-letter country code, or a socks5:// / http:// proxy URL")
+	} else {
+		o.HandshakeVia = parsedHV
 	}
 	switch o.NAT64 {
 	case "", "AUTO":
@@ -145,6 +145,9 @@ func (o TransportOptions) Key() string {
 
 func (p Profile) HandshakeUsesPsiphon() bool {
 	v := p.Value("--handshake-via")
+	if strings.Contains(v, "://") {
+		return false
+	}
 	code, err := NormalizeRegion(v)
 	return err == nil && code != ""
 }
@@ -493,4 +496,12 @@ func (r RouteOptions) ValidateListeners(addresses ...string) error {
 		}
 	}
 	return nil
+}
+// ValidateTransportForProfile checks mode-specific transport constraints
+// (--handshake-via only on masque-h3; --nat64 only on gool-h2/gool-h3).
+func ValidateTransportForProfile(p Profile, o TransportOptions) error {
+	if err := ValidateHandshakeViaForProfile(p, o.HandshakeVia); err != nil {
+		return err
+	}
+	return ValidateNAT64ForProfile(p, o.NAT64)
 }
