@@ -179,7 +179,7 @@ func TestAxisComparisonRestoresOnlyAllowedSNIs(t *testing.T) {
 	o, _ := tlsshape.ParseOptions("auto", "auto", "auto")
 	p := aether.Profile{Label: "H2", Args: []string{"--masque", "--h2"}}
 	candidates, remaining := comparisonAxisProfiles([]aether.Profile{p}, o, "masque-h2", "sni", 3)
-	if len(candidates) != 3 || remaining == 0 || candidates[2].Value("--masque-sni") != "chess.com" {
+	if len(candidates) != 3 || remaining == 0 || candidates[2].Value("--masque-sni") != tlsshape.SNICandidates[2] {
 		t.Fatalf("unexpected quick SNI scan: %v, %d", candidates, remaining)
 	}
 	dir := t.TempDir()
@@ -187,7 +187,7 @@ func TestAxisComparisonRestoresOnlyAllowedSNIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := restoreMeasuredAxisCandidate([]aether.Profile{p}, dir, "network", "masque-h2", o)
-	if len(got) != 2 || got[1].Value("--masque-sni") != "chess.com" {
+	if len(got) != 2 || got[1].Value("--masque-sni") != tlsshape.SNICandidates[2] {
 		t.Fatal("verified candidate not restored")
 	}
 	o.SNI = "example.org"
