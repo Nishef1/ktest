@@ -310,3 +310,22 @@ func TestChainIdentityAndScanUseOuterTransport(t *testing.T) {
 		}
 	}
 }
+
+func TestScanFailedMatchesModernModuleLogsAndWithoutQuickReconnect(t *testing.T) {
+	if !MASQUEScanFailed("[2026-12-29T21:00:00Z WARN aether] no usable MASQUE gateway found: retry") {
+		t.Fatal("legacy aether] MASQUE scan failure not detected")
+	}
+	if !MASQUEScanFailed("[2026-12-29T21:00:00Z WARN  aether::modes::masque] no usable MASQUE gateway found: retry") {
+		t.Fatal("modern aether:: MASQUE scan failure not detected")
+	}
+	if !WireGuardScanFailed("[2026-12-29T21:00:00Z WARN  aether::modes::wireguard] no usable WireGuard endpoint found") {
+		t.Fatal("modern aether:: WireGuard scan failure not detected")
+	}
+	if WireGuardScanFailed("[2026-12-29T21:00:00Z WARN  aether::wireguard] no valid data from peer; reconnecting") {
+		t.Fatal("single retry warning must not trigger final WireGuard scan failure")
+	}
+	p := WithoutQuickReconnect(Profile{Label: "H3", Args: []string{"--masque", "--h3", "--quick-reconnect"}})
+	if p.Has("--quick-reconnect") || !p.Has("--no-quick-reconnect") {
+		t.Fatalf("WithoutQuickReconnect did not swap flag: %+v", p.Args)
+	}
+}

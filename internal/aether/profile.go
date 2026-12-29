@@ -219,10 +219,33 @@ func QuickScanProfile(p Profile) Profile {
 	return p
 }
 
-// MASQUEScanFailed recognizes the native final result, rather than a low-level
+// MASQUEScanFailed recognizes the native final result (both v2.3/v2.4 "aether]"
+// and v2.5+ module-prefixed "aether::modes::masque]"), rather than a low-level
 // probe timeout that might still be followed by an internal fallback.
 func MASQUEScanFailed(line string) bool {
-	return strings.Contains(line, " aether]") && strings.Contains(line, "no usable MASQUE gateway found:")
+	return (strings.Contains(line, " aether]") || strings.Contains(line, " aether::")) &&
+		strings.Contains(line, "no usable MASQUE gateway found:")
+}
+
+// WireGuardScanFailed recognizes a final WireGuard scan failure in Aether logs
+// without triggering on a single transient endpoint retry.
+func WireGuardScanFailed(line string) bool {
+	return (strings.Contains(line, " aether]") || strings.Contains(line, " aether::")) &&
+		strings.Contains(strings.ToLower(line), "no usable wireguard endpoint")
+}
+
+// WithoutQuickReconnect returns a copy of p with --no-quick-reconnect so
+// parallel racing workers do not contend on shared *-lastconn.toml files.
+func WithoutQuickReconnect(p Profile) Profile {
+	var args []string
+	for _, a := range p.Args {
+		if a == "--quick-reconnect" || a == "--no-quick-reconnect" {
+			continue
+		}
+		args = append(args, a)
+	}
+	args = append(args, "--no-quick-reconnect")
+	return Profile{Label: p.Label, Args: args, MTU: p.MTU}
 }
 
 // ECH retry configurations are short-lived discovery data, not profile identity.

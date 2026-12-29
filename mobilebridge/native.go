@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Nishef1/ktest/internal/aether"
+	"github.com/Nishef1/ktest/internal/autoconnect"
 	"github.com/Nishef1/ktest/internal/edges"
 	"github.com/Nishef1/ktest/internal/egresscheck"
 	"github.com/Nishef1/ktest/internal/exitnode"
@@ -34,6 +35,7 @@ type nativeOptions struct {
 	preferCachedIdentity bool
 	profileHelp          *nativeProfileHelp
 	diagnostic           bool
+	skipGatewayMemory    bool
 }
 
 // Session-owned cache, used only by the sequential Aether/Psiphon launchers.
@@ -395,6 +397,33 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	refreshedAfterFailure := false
 	o.identityChecks = make(map[string]error)
 	o.profileHelp = &nativeProfileHelp{}
+	// When no warm winner is known on Auto and the identity is already enrolled,
+	// race up to 3 distinct transports simultaneously so H3 wins in seconds
+	// instead of waiting sequentially behind failing H2/WG.
+	if !warm && canParallelRace(o, attempts) {
+		wave, rest := pickRaceWave(attempts, parallelRaceWorkers)
+		if len(wave) >= 2 {
+			core, checked, winner, raceErr := raceNativeProfiles(ctx, o, wave, parallelRaceStagger, launchNative, waitNative)
+			if raceErr == nil {
+				if hintKey == nativeTLSHistoryKey(o) {
+					_ = saveNativeTLSHistory(o.privateDir, hintKey, winner)
+				}
+				if memoryKey == sharedOuterHistoryKey(o) {
+					_ = saveNativeTLSHistory(o.privateDir, memoryKey, memoryProfile(winner, false, true))
+				}
+				recordAutoConnectEvent(autoconnect.Event{
+					Stage:    autoconnect.StageConnected,
+					Message:  "Connected via " + winner.Label,
+					RecipeID: winner.Label,
+					Label:    winner.Label,
+					At:       time.Now(),
+				})
+				return core, checked, nil
+			}
+			lastErr = raceErr
+			attempts = rest
+		}
+	}
 	for i := 0; i < len(attempts) || (i == 1 && warm && allowECH); i++ {
 		if i == 1 && warm && allowECH {
 			// The remembered route did not connect. Discover independent ECH
@@ -566,9 +595,12 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	gatewayMemory := gatewayMemoryFor(o, p)
-	if gatewayMemory != nil {
-		gatewayMemory.restore()
+	var gatewayMemory *nativeGatewayMemory
+	if !o.skipGatewayMemory {
+		gatewayMemory = gatewayMemoryFor(o, p)
+		if gatewayMemory != nil {
+			gatewayMemory.restore()
+		}
 	}
 	if region := aether.WithPsiphonRegion(p, currentPsiphonRegion()); region.Has("--psiphon-region") && !p.Has("--psiphon-region") {
 		if ok, inspectErr := inspectNativeProfiles(ctx, o.profileHelp, paths.Aether, []aether.Profile{region}); inspectErr == nil && len(ok) > 0 {
@@ -659,8 +691,8 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 	n.gatewayMemory = gatewayMemory
 	n.diagnostic = o.diagnostic
 	n.cdnCandidates = cdnCandidates
-	n.advanceOnScanFailure = (mode == "aether" || p.ChainFlag() == "--psiphon") && o.profile != nil && !p.Has("--peer") &&
-		(p.Transport() == "masque-h2" || p.Transport() == "masque-h3")
+	n.advanceOnScanFailure = (mode == "aether" || p.ChainFlag() == "--psiphon") && o.profile != nil && !p.Has("--peer") && !p.Has("--wg-peer") &&
+		(p.Transport() == "masque-h2" || p.Transport() == "masque-h3" || p.Transport() == "wireguard")
 	go func() {
 		defer close(n.done)
 		defer cleanupDNS()

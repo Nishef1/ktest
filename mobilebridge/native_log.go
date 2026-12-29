@@ -64,7 +64,7 @@ func (l *stageLog) Write(p []byte) (int, error) {
 }
 
 func (l *stageLog) add(raw string) {
-	if aether.MASQUEScanFailed(raw) && !l.scanFailed {
+	if (aether.MASQUEScanFailed(raw) || aether.WireGuardScanFailed(raw)) && !l.scanFailed {
 		l.scanFailed = true
 		select {
 		case l.failedSignal <- struct{}{}:
