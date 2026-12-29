@@ -248,8 +248,18 @@ func (a *automaticExit) profiles() []aether.Profile {
 		}
 	}
 	if a.mode != "tor" {
-		fw := classifyForActiveNetwork(a.ctx)
-		profiles = orderProfilesForFirewall(profiles, fw)
+		if !lastVerified.IsZero() {
+			// Fast reconnect: do not block a fresh cached winner on the 4s classifier.
+			// Reuse a cached profile immediately, or warm it in the background.
+			if fw, ok := autoProfiles.Get(currentRouteNetworkToken()); ok {
+				profiles = orderProfilesForFirewall(profiles, fw)
+			} else {
+				go func() { _ = classifyForActiveNetwork(a.ctx) }()
+			}
+		} else {
+			fw := classifyForActiveNetwork(a.ctx)
+			profiles = orderProfilesForFirewall(profiles, fw)
+		}
 	}
 	return profiles
 }
