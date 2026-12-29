@@ -51,14 +51,27 @@ func init() {
 	if host != "127.0.0.1" || port == "" {
 		os.Exit(2)
 	}
+	slow := false
 	for _, arg := range os.Args {
 		if arg == "--ktest-slow-listener" {
-			time.Sleep(6 * time.Second)
+			slow = true
 		}
 	}
 	l, err := net.Listen("tcp4", net.JoinHostPort(host, port))
 	if err != nil {
 		os.Exit(3)
+	}
+	if slow {
+		// Hold the port so parallel `go test ./...` packages cannot steal the
+		// ephemeral port and answer SOCKS5, but never reply {5, 0} so readiness
+		// times out deterministically until the parent kills this helper.
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				os.Exit(4)
+			}
+			_ = c.Close()
+		}
 	}
 	for {
 		c, err := l.Accept()
@@ -136,7 +149,7 @@ func TestAndroidByeDPIReadyStrategyIsNotBlockedByEarlierSlowCore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	set, err := startLocalCores(ctx, bin, []byedpi.Strategy{
 		{Label: "slow", Args: []string{"--ktest-slow-listener"}},
