@@ -114,7 +114,7 @@ func (e *Engine) Rotate(ctx context.Context, networkKey string, failed Candidate
 	e.emit(StageRotating, "Rotating away from "+failed.Label+"…", failed, nil)
 	ladder, _, _ := e.defaults()
 	if failed.ID != "" {
-		if failed.EscalationKey != "" {
+		if failed.EscalationKey != "" && failed.EscalationKey != smartproxy.StrategyAetherTunnel {
 			ladder.RecordUploadProbe(failed.EscalationKey, smartproxy.UploadOutcomeStalled)
 		}
 		_ = e.Store.RecordPenalty(networkKey, failed.ID, 100)
@@ -235,15 +235,19 @@ func (e *Engine) recordHealthy(networkKey string, recipe CandidateRecipe, profil
 }
 
 func (e *Engine) recordFailure(networkKey string, recipe CandidateRecipe, up egresscheck.UploadProbeResult, err error, ladder *smartproxy.EscalationLadder) {
+	// Only update the shared EscalationLadder for distinct client-side
+	// strategies; individual tunnel recipes (e.g. masque-h3 vs masque-h2) are
+	// penalized per-recipe in Store so stalling one does not poison the rest.
+	updateLadder := recipe.EscalationKey != "" && recipe.EscalationKey != smartproxy.StrategyAetherTunnel
 	if up.Status == egresscheck.UploadStalled {
-		if recipe.EscalationKey != "" {
+		if updateLadder {
 			ladder.RecordUploadProbe(recipe.EscalationKey, smartproxy.UploadOutcomeStalled)
 		}
 		_ = e.Store.RecordPenalty(networkKey, recipe.ID, 100)
 		e.emit(StageStalled, "Upload stalled on "+recipe.Label+"; rotating…", recipe, err)
 		return
 	}
-	if recipe.EscalationKey != "" {
+	if updateLadder {
 		ladder.RecordUploadProbe(recipe.EscalationKey, smartproxy.UploadOutcomeFailed)
 	}
 	_ = e.Store.RecordPenalty(networkKey, recipe.ID, 25)

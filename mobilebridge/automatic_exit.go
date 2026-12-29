@@ -247,7 +247,7 @@ func (a *automaticExit) profiles() []aether.Profile {
 			profiles[0] = winner
 		}
 	}
-	if a.mode != "tor" {
+	if a.mode != "tor" && a.mode != "psiphon" {
 		if !lastVerified.IsZero() {
 			// Fast reconnect: do not block a fresh cached winner on the 4s classifier.
 			// Reuse a cached profile immediately, or warm it in the background.

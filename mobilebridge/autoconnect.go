@@ -259,7 +259,6 @@ func orderProfilesForFirewall(profiles []aether.Profile, fw pathdiag.FirewallPro
 		if pen := penalties[p.Label]; pen > 0 {
 			s += pen
 		}
-		s += smartproxy.DefaultEscalationLadder.Penalty(smartproxy.StrategyAetherTunnel)
 		return s
 	}
 	sort.SliceStable(filtered, func(i, j int) bool {
@@ -298,6 +297,12 @@ func verifyExitUploadHealth(ctx context.Context, socksAddr string, p aether.Prof
 			At:       time.Now(),
 		})
 		return fmt.Errorf("upload stalled on %s: %s", p.Label, res.Detail)
+	}
+	if res.Status == egresscheck.UploadHealthy {
+		// Clear any stale penalty for this winning profile label.
+		_ = activeAutoStore().RecordWinner(currentRouteNetworkToken(), autoconnect.CandidateRecipe{
+			ID: p.Label, Label: p.Label, Kind: "aether", Method: p.Method(),
+		}, pathdiag.FirewallProfile{Label: autoState.Firewall})
 	}
 	autoStateMu.Lock()
 	autoState.Stage = string(autoconnect.StageConnected)
