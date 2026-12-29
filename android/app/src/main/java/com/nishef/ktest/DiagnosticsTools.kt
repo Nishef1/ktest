@@ -53,6 +53,9 @@ internal class ToolsState {
     var diagReport by mutableStateOf<JSONObject?>(null)
     var diagError by mutableStateOf<String?>(null)
     var uploadReport by mutableStateOf<JSONObject?>(null)
+    var fwBusy by mutableStateOf(false)
+    var fwReport by mutableStateOf<JSONObject?>(null)
+    var fwError by mutableStateOf<String?>(null)
 
     var dnsInput by mutableStateOf("1.1.1.1\n8.8.8.8\n9.9.9.9\n223.5.5.5")
     var dnsBusy by mutableStateOf(false)
@@ -67,7 +70,7 @@ internal class ToolsState {
     var cdnStarting by mutableStateOf(false)
     var cdnMonitoring by mutableStateOf(false)
     var rangesBusy by mutableStateOf(false)
-    val networkTaskBusy: Boolean get() = diagBusy || dnsBusy || frontBusy || echBusy || rangesBusy
+    val networkTaskBusy: Boolean get() = diagBusy || fwBusy || dnsBusy || frontBusy || echBusy || rangesBusy
     var cdnError by mutableStateOf<String?>(null)
     var cdnStatus by mutableStateOf(JSONObject())
     var cdnStatusLoaded by mutableStateOf(false)
@@ -126,6 +129,10 @@ internal fun ToolsScreen(s: ToolsState, scope: CoroutineScope, onCopy: (String) 
             busy = s.diagBusy, hasResult = s.diagReport != null, failed = s.diagError != null) {
             DiagnoseTool(s, scope, offlineAllowed, canStart)
         }
+        ToolCard(s, "firewall", KIcons.Route, "Firewall auto-classifier", "Detect whitelist, throttle and UDP drops (~3–5 s)",
+            busy = s.fwBusy, hasResult = s.fwReport != null, failed = s.fwError != null) {
+            FirewallClassifierTool(s, scope, offlineAllowed, canStart)
+        }
         ToolCard(s, "dns", KIcons.Globe, "DNS resolver test", "Compare DNS servers and verify HTTPS",
             busy = s.dnsBusy, hasResult = s.dnsReport != null, failed = s.dnsError != null) {
             DNSResolverTool(s, scope, offlineAllowed, canStart)
@@ -154,6 +161,10 @@ internal fun ToolsScreen(s: ToolsState, scope: CoroutineScope, onCopy: (String) 
                 s.diagError?.let { "diagnosis error: $it" },
                 s.uploadReport?.optString("status")?.takeIf { it.isNotBlank() }
                     ?.let { "upload probe: $it" },
+                if (s.fwBusy) "firewall classifier: running" else null,
+                s.fwError?.let { "firewall classifier error: $it" },
+                s.fwReport?.optString("label")?.takeIf { it.isNotBlank() }
+                    ?.let { "firewall profile: $it" },
                 if (s.dnsBusy) "dns: running" else null,
                 s.dnsError?.let { "dns error: $it" },
                 s.dnsMessage?.let { "dns: $it" },
