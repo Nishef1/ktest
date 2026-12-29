@@ -1,0 +1,149 @@
+package exitnode
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"net"
+	"testing"
+	"time"
+)
+
+func TestBuildAndVerifySTUNBindingRequest(t *testing.T) {
+	pkt, err := BuildSTUNBindingRequest("user:pass")
+	if err != nil {
+		t.Fatalf("BuildSTUNBindingRequest error: %v", err)
+	}
+	if !IsSTUNPacket(pkt) {
+		t.Fatal("STUN packet must match RFC 7983 firstByte&0xC0 == 0x00")
+	}
+	if binary.BigEndian.Uint16(pkt[0:2]) != stunBindingRequest {
+		t.Fatalf("unexpected message type: 0x%x", binary.BigEndian.Uint16(pkt[0:2]))
+	}
+	if binary.BigEndian.Uint32(pkt[4:8]) != stunMagicCookie {
+		t.Fatalf("unexpected magic cookie: 0x%x", binary.BigEndian.Uint32(pkt[4:8]))
+	}
+	if !VerifySTUNFingerprint(pkt) {
+		t.Fatal("expected valid CRC32 FINGERPRINT")
+	}
+	// Corrupt one byte and verify fingerprint check rejects it.
+	corrupt := append([]byte(nil), pkt...)
+	corrupt[10] ^= 0x01
+	if VerifySTUNFingerprint(corrupt) {
+		t.Fatal("expected corrupted packet to fail fingerprint verification")
+	}
+	// Non-STUN packet (e.g. QUIC long header) must not match STUN demux.
+	q, err := BuildFakeQUICv2Probe()
+	if err != nil {
+		t.Fatalf("BuildFakeQUICv2Probe error: %v", err)
+	}
+	if IsSTUNPacket(q) {
+		t.Fatal("QUIC v2 probe must not match STUN demux")
+	}
+	if binary.BigEndian.Uint32(q[1:5]) != quicV2Version {
+		t.Fatalf("unexpected QUIC v2 version: 0x%x", binary.BigEndian.Uint32(q[1:5]))
+	}
+}
+
+func TestSTUNOpenerAndSilentServerDemux(t *testing.T) {
+	// Capture packets sent by SendSTUNOpener through Mask.WrapUDP.
+	peer, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("listen peer: %v", err)
+	}
+	defer peer.Close()
+
+	raw, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("listen raw: %v", err)
+	}
+	defer raw.Close()
+
+	mask, err := ParseMask(`{"stunOpener": {"enabled": true, "fakeQuicV2": true, "resetSeconds": 30}}`)
+	if err != nil {
+		t.Fatalf("ParseMask: %v", err)
+	}
+	wrapped, err := mask.WrapUDP(raw)
+	if err != nil {
+		t.Fatalf("WrapUDP: %v", err)
+	}
+
+	payload := []byte("hello-tunnel")
+	if _, err := wrapped.WriteTo(payload, peer.LocalAddr()); err != nil {
+		t.Fatalf("WriteTo: %v", err)
+	}
+
+	var got [][]byte
+	buf := make([]byte, 2048)
+	_ = peer.SetReadDeadline(time.Now().Add(2 * time.Second))
+	for i := 0; i < 3; i++ {
+		n, _, err := peer.ReadFromUDP(buf)
+		if err != nil {
+			t.Fatalf("read packet %d: %v", i, err)
+		}
+		got = append(got, append([]byte(nil), buf[:n]...))
+	}
+	if !IsSTUNPacket(got[0]) || !VerifySTUNFingerprint(got[0]) {
+		t.Fatalf("packet 0 is not a valid STUN opener")
+	}
+	if binary.BigEndian.Uint32(got[1][1:5]) != quicV2Version {
+		t.Fatalf("packet 1 is not a fake QUIC v2 probe")
+	}
+	if !bytes.Equal(got[2], payload) {
+		t.Fatalf("packet 2 payload mismatch: got %q want %q", got[2], payload)
+	}
+
+	// Verify Server.associate silently ignores STUN datagrams from remote peer.
+	srv, err := Start(context.Background(), "127.0.0.1:0", Mask{})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer srv.Stop()
+
+	ctrl, err := net.Dial("tcp", srv.Addr())
+	if err != nil {
+		t.Fatalf("dial socks5: %v", err)
+	}
+	defer ctrl.Close()
+	_, _ = ctrl.Write([]byte{5, 1, 0})
+	var auth [2]byte
+	if _, err := ctrl.Read(auth[:]); err != nil || auth != [2]byte{5, 0} {
+		t.Fatalf("socks5 auth failed: %v %v", auth, err)
+	}
+	_, _ = ctrl.Write([]byte{5, cmdAssociate, 0, 1, 0, 0, 0, 0, 0, 0})
+	var rep [10]byte
+	if _, err := ctrl.Read(rep[:]); err != nil || rep[1] != 0 {
+		t.Fatalf("socks5 associate failed: %v %v", rep, err)
+	}
+	relayAddr := &net.UDPAddr{IP: net.IP(rep[4:8]), Port: int(binary.BigEndian.Uint16(rep[8:10]))}
+
+	localUDP, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("listen local udp: %v", err)
+	}
+	defer localUDP.Close()
+
+	// Send one real payload to register client addr with associate.
+	pkt := append(udpHeader(peer.LocalAddr()), []byte("ping")...)
+	_, _ = localUDP.WriteToUDP(pkt, relayAddr)
+
+	_ = peer.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, fromSrv, err := peer.ReadFromUDP(buf)
+	if err != nil {
+		t.Fatalf("peer read from server: %v", err)
+	}
+
+	// Send a STUN packet first (must be silently dropped), then a real reply.
+	stun, _ := BuildSTUNBindingRequest("test")
+	_, _ = peer.WriteToUDP(stun, fromSrv)
+	_, _ = peer.WriteToUDP([]byte("real-reply"), fromSrv)
+
+	_ = localUDP.SetReadDeadline(time.Now().Add(2 * time.Second))
+	n, _, err := localUDP.ReadFromUDP(buf)
+	if err != nil {
+		t.Fatalf("localUDP read: %v", err)
+	}
+	if !bytes.HasSuffix(buf[:n], []byte("real-reply")) {
+		t.Fatalf("expected STUN to be dropped and real-reply delivered, got %q", buf[:n])
+	}
+}

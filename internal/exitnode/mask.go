@@ -95,6 +95,9 @@ type Mask struct {
 	// Resilience is the opt-in UDP resilience config (mask JSON
 	// "udpResilience"); zero/disabled preserves existing behaviour.
 	Resilience UDPResilience
+	// STUNOpener optionally emits an RFC 8489 STUN Binding Request on the
+	// same UDP socket before tunnel datagrams (mask JSON "stunOpener").
+	STUNOpener STUNOpenerConfig
 }
 
 type rawMask struct {
@@ -137,6 +140,7 @@ type rawMask struct {
 		FailoverThreshold int             `json:"failoverThreshold"`
 		ProbePorts        bool            `json:"probePorts"`
 	} `json:"udpResilience"`
+	STUNOpener *STUNOpenerConfig `json:"stunOpener"`
 }
 
 // ParseMask reads the subset of Xray's finalMask that PattNG's exit-node
@@ -247,6 +251,9 @@ func ParseMask(text string) (Mask, error) {
 			return Mask{}, err
 		}
 		m.Resilience = cfg
+	}
+	if raw.STUNOpener != nil {
+		m.STUNOpener = *raw.STUNOpener
 	}
 	return m, nil
 }

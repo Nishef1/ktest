@@ -219,6 +219,11 @@ func (s *Server) associate(control net.Conn) error {
 			if err != nil {
 				return
 			}
+			// RFC 7983 demux: silently drop STUN-prefixed datagrams so
+			// opener traffic never breaks session state or spams logs.
+			if IsSTUNPacket(buf[:n]) {
+				continue
+			}
 			mu.Lock()
 			to := client
 			mu.Unlock()

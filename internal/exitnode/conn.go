@@ -137,8 +137,10 @@ type noiseConn struct {
 	// (the original path, byte for byte). resRecord marks the outermost
 	// layer so one datagram feeds the failover tracker exactly once,
 	// however many noise layers it crosses.
-	res       *resilienceState
-	resRecord bool
+	res        *resilienceState
+	resRecord  bool
+	stunOpener STUNOpenerConfig
+	stunNext   map[string]time.Time
 }
 
 func (c *noiseConn) WriteTo(p []byte, addr net.Addr) (int, error) {
@@ -151,6 +153,12 @@ func (c *noiseConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 		bounds = c.res.boundsFor(target)
 	}
 	key := addr.String()
+	if c.stunOpener.Enabled && c.resRecord {
+		if st := c.stunNext[key]; st.IsZero() || time.Now().After(st) {
+			_ = SendSTUNOpener(c.PacketConn, target, c.stunOpener)
+			c.stunNext[key] = time.Now().Add(c.stunOpener.resetInterval())
+		}
+	}
 	t := c.next[key]
 	if t.IsZero() || (c.cfg.Reset.Max > 0 && time.Now().After(t)) {
 		for _, item := range c.cfg.Items {
@@ -196,14 +204,15 @@ func (it NoiseItem) build() []byte {
 func wrapUDP(conn net.PacketConn, mask Mask, res *resilienceState) net.PacketConn {
 	masks := mask.UDP
 	if len(masks) == 0 {
-		if res == nil {
+		if res == nil && !mask.STUNOpener.Enabled {
 			return conn
 		}
 		masks = []Noise{{}}
 	}
 	for i, m := range masks {
 		conn = &noiseConn{PacketConn: conn, cfg: m, next: map[string]time.Time{},
-			res: res, resRecord: i == len(masks)-1}
+			res: res, resRecord: i == len(masks)-1,
+			stunOpener: mask.STUNOpener, stunNext: map[string]time.Time{}}
 	}
 	return conn
 }
