@@ -9,14 +9,43 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/Nishef1/ktest/internal/byedpi"
 	"github.com/Nishef1/ktest/internal/coreprocess"
+	"github.com/Nishef1/ktest/internal/packetdesync"
 	"github.com/Nishef1/ktest/internal/smartproxy"
 	"github.com/Nishef1/ktest/internal/tlsshape"
 	"github.com/Nishef1/ktest/internal/xraycfg"
 )
+
+// tailBuffer captures the last limit bytes of a core's stderr so startup
+// failures report the real reason instead of discarding output silently.
+type tailBuffer struct {
+	mu    sync.Mutex
+	buf   []byte
+	limit int
+}
+
+func newTailBuffer(limit int) *tailBuffer { return &tailBuffer{limit: limit} }
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.buf = append(t.buf, p...)
+	if len(t.buf) > t.limit {
+		t.buf = append([]byte(nil), t.buf[len(t.buf)-t.limit:]...)
+	}
+	return len(p), nil
+}
+
+func (t *tailBuffer) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return strings.TrimSpace(string(t.buf))
+}
 
 // attachAndroidXray adds ONE official, local-only Xray TLS-fragmentation path.
 // The separate Xray TUN/HEV adapter forwards packets; Go still decides DNS,
@@ -49,6 +78,9 @@ func launchAndroidSNISpoof(ctx context.Context, nativeDir, privateDir, domain st
 func attachAndroidXrayProfile(ctx context.Context, set *localCoreSet, nativeDir, privateDir, spoof, fragment string) error {
 	if set == nil || !filepath.IsAbs(privateDir) || privateDir == string(filepath.Separator) {
 		return errors.New("Xray needs a real absolute Android private directory")
+	}
+	if spoof != "" && runtime.GOOS == "linux" && !packetdesync.ZeroCopySupported() {
+		return errors.New("SNI Spoof (Decoy222) requires Android/Linux kernel 4.19 or newer")
 	}
 	bin, err := xraycfg.AndroidBinary(nativeDir, runtime.GOARCH)
 	if err != nil {
@@ -104,15 +136,20 @@ func attachAndroidXrayProfile(ctx context.Context, set *localCoreSet, nativeDir,
 	if spoof != "" {
 		checkCtx, cancelCheck := context.WithTimeout(ctx, 5*time.Second)
 		check := coreprocess.Command(checkCtx, bin, "run", "-test", "-c", configPath)
-		check.Stdout, check.Stderr = io.Discard, io.Discard
+		checkErrBuf := newTailBuffer(1024)
+		check.Stdout, check.Stderr = io.Discard, checkErrBuf
 		checkErr := coreprocess.Run(check)
 		cancelCheck()
 		if checkErr != nil {
 			_ = os.Remove(configPath)
+			if detail := checkErrBuf.String(); detail != "" {
+				return fmt.Errorf("packaged Xray rejected SNI helper configuration: %s", detail)
+			}
 			return fmt.Errorf("packaged Xray rejected SNI helper configuration: %w", checkErr)
 		}
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
+	errBuf := newTailBuffer(1024)
 	core := &nativeCore{address: address, method: method, cancel: cancel, done: make(chan struct{})}
 	if spoof != "" {
 		core.tlsSummary = "SNI helper · " + spoof
@@ -121,8 +158,12 @@ func attachAndroidXrayProfile(ctx context.Context, set *localCoreSet, nativeDir,
 		defer close(core.done)
 		defer os.Remove(configPath)
 		cmd := coreprocess.Command(runCtx, bin, "run", "-c", configPath)
-		cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
-		core.err = coreprocess.Run(cmd)
+		cmd.Stdout, cmd.Stderr = io.Discard, errBuf
+		err := coreprocess.Run(cmd)
+		if err != nil && errBuf.String() != "" {
+			err = fmt.Errorf("%w: %s", err, errBuf.String())
+		}
+		core.err = err
 	}()
 	readyCtx, finish := context.WithTimeout(ctx, 5*time.Second)
 	ok := byedpi.WaitReady(readyCtx, core.done, address)
@@ -131,6 +172,9 @@ func attachAndroidXrayProfile(ctx context.Context, set *localCoreSet, nativeDir,
 		core.stop()
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if detail := errBuf.String(); detail != "" {
+			return fmt.Errorf("official Xray did not start: %s", detail)
 		}
 		return errors.New("official Xray did not provide a working local SOCKS endpoint")
 	}

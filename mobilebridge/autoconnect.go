@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -225,12 +226,15 @@ func orderProfilesForFirewall(profiles []aether.Profile, fw pathdiag.FirewallPro
 			}
 		case fw.UploadPacketThrottle:
 			switch {
-			case method == "masque-h2" && isFirefox:
+			case method == "masque-h3" && p.ExitNode() == "udp-stun":
+				// Field-verified winner on throttled IR lines: 2x STUN + fake QUIC v2.
 				s = 0
-			case method == "wireguard":
-				s = 10
 			case method == "masque-h3":
-				s = 25
+				s = 5
+			case method == "masque-h2" && isFirefox:
+				s = 8
+			case method == "wireguard":
+				s = 15
 			case method == "masque-h2" && (isChrome || !isFirefox):
 				s = 50
 			}
@@ -269,8 +273,33 @@ func orderProfilesForFirewall(profiles []aether.Profile, fw pathdiag.FirewallPro
 	return filtered
 }
 
+type uploadHealthAction int
+
+const (
+	uploadHealthAccept uploadHealthAction = iota
+	uploadHealthAcceptWinner
+	uploadHealthRejectStall
+)
+
+// classifyUploadHealth distinguishes a genuine mid-stream upload stall (bytes
+// moved, then froze across the 6-15 packet window) from a slow pre-transfer
+// connect timeout (BytesSent == 0) or Cloudflare's bot HTTP 403 returned AFTER
+// the entire payload finished uploading cleanly over WARP.
+func classifyUploadHealth(res egresscheck.UploadProbeResult) uploadHealthAction {
+	if res.Status == egresscheck.UploadHealthy {
+		return uploadHealthAcceptWinner
+	}
+	if res.TargetBytes > 0 && res.BytesSent >= res.TargetBytes && res.HTTPStatus == http.StatusForbidden {
+		return uploadHealthAcceptWinner
+	}
+	if res.Status == egresscheck.UploadStalled && res.BytesSent > 0 {
+		return uploadHealthRejectStall
+	}
+	return uploadHealthAccept
+}
+
 // verifyExitUploadHealth runs a bounded sustained upload probe through the
-// newly established candidate SOCKS port. An explicit UploadStalled verdict
+// newly established candidate SOCKS port. Only a genuine mid-stream stall
 // penalizes the candidate and rejects it so discover() promotes the next one.
 func verifyExitUploadHealth(ctx context.Context, socksAddr string, p aether.Profile) error {
 	recordAutoConnectEvent(autoconnect.Event{
@@ -280,15 +309,16 @@ func verifyExitUploadHealth(ctx context.Context, socksAddr string, p aether.Prof
 		Label:    p.Label,
 		At:       time.Now(),
 	})
-	pctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	res := egresscheck.ProbeUpload(pctx, egresscheck.UploadProbeConfig{
 		SOCKS:        socksAddr,
 		TotalBytes:   512 << 10,
 		StallTimeout: 3 * time.Second,
-		TotalTimeout: 6 * time.Second,
+		TotalTimeout: 10 * time.Second,
 	})
-	if res.Status == egresscheck.UploadStalled {
+	switch classifyUploadHealth(res) {
+	case uploadHealthRejectStall:
 		_ = activeAutoStore().RecordPenalty(currentRouteNetworkToken(), p.Label, 100)
 		recordAutoConnectEvent(autoconnect.Event{
 			Stage:    autoconnect.StageStalled,
@@ -299,8 +329,7 @@ func verifyExitUploadHealth(ctx context.Context, socksAddr string, p aether.Prof
 			At:       time.Now(),
 		})
 		return fmt.Errorf("upload stalled on %s: %s", p.Label, res.Detail)
-	}
-	if res.Status == egresscheck.UploadHealthy {
+	case uploadHealthAcceptWinner:
 		// Clear any stale penalty for this winning profile label.
 		_ = activeAutoStore().RecordWinner(currentRouteNetworkToken(), autoconnect.CandidateRecipe{
 			ID: p.Label, Label: p.Label, Kind: "aether", Method: p.Method(),

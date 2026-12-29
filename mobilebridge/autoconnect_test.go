@@ -67,13 +67,38 @@ func TestOrderProfilesForFirewall(t *testing.T) {
 	}
 
 	irancell := orderProfilesForFirewall(profiles, pathdiag.FirewallProfile{UploadPacketThrottle: true})
-	if irancell[0].Label != "MASQUE-H2 firefox chatgpt" {
-		t.Fatalf("expected firefox masque-h2 first on Irancell throttle, got %s", irancell[0].Label)
+	if irancell[0].Method() != "masque-h3" {
+		t.Fatalf("expected masque-h3 first on Irancell throttle (field-verified), got %s", irancell[0].Label)
+	}
+	withStun := append([]aether.Profile{
+		{Label: "MASQUE-H3 through PattNG exit-node (udp-stun)", Args: []string{"--masque", "--h3", "--upstream", aether.ExitNodeURL("udp-stun")}},
+	}, profiles...)
+	irancellStun := orderProfilesForFirewall(withStun, pathdiag.FirewallProfile{UploadPacketThrottle: true})
+	if irancellStun[0].ExitNode() != "udp-stun" {
+		t.Fatalf("expected udp-stun masque-h3 first on Irancell throttle, got %s", irancellStun[0].Label)
 	}
 
 	v6 := orderProfilesForFirewall(profiles, pathdiag.FirewallProfile{IPv6Available: true})
 	if v6[0].Label != "MASQUE-H2 IPv6" {
 		t.Fatalf("expected IPv6 profile first when IPv6Available, got %s", v6[0].Label)
+	}
+}
+
+func TestClassifyUploadHealth(t *testing.T) {
+	if got := classifyUploadHealth(egresscheck.UploadProbeResult{Status: egresscheck.UploadHealthy, BytesSent: 512, TargetBytes: 512}); got != uploadHealthAcceptWinner {
+		t.Fatalf("healthy = %v, want AcceptWinner", got)
+	}
+	// Cloudflare __up commonly returns HTTP 403 over WARP AFTER accepting all bytes.
+	if got := classifyUploadHealth(egresscheck.UploadProbeResult{Status: egresscheck.UploadFailed, BytesSent: 512 << 10, TargetBytes: 512 << 10, HTTPStatus: 403}); got != uploadHealthAcceptWinner {
+		t.Fatalf("full-body 403 = %v, want AcceptWinner", got)
+	}
+	// Pre-transfer timeout (BytesSent == 0) must NOT poison the penalty cache.
+	if got := classifyUploadHealth(egresscheck.UploadProbeResult{Status: egresscheck.UploadStalled, BytesSent: 0, TargetBytes: 512 << 10}); got != uploadHealthAccept {
+		t.Fatalf("zero-byte stall = %v, want Accept", got)
+	}
+	// Genuine mid-stream stall across the packet window MUST reject & penalize.
+	if got := classifyUploadHealth(egresscheck.UploadProbeResult{Status: egresscheck.UploadStalled, BytesSent: 64 << 10, TargetBytes: 512 << 10}); got != uploadHealthRejectStall {
+		t.Fatalf("mid-stream stall = %v, want RejectStall", got)
 	}
 }
 

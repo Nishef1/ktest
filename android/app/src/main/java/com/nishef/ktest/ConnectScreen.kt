@@ -633,8 +633,11 @@ private fun ConnectionCountryControl(mode: String, method: String, enabled: Bool
         }
     }, "Exit country", enabled = enabled && (countryKey != "aether_gool_exit_loc" || modern),
         defaultValue = if (mode == "psiphon") "" else "auto")
+    val forcedWarpCountry = countryKey in setOf("masque_country", "wg_country", "mim_country", "wiw_country") &&
+        value.trim().lowercase() !in setOf("", "auto", "any", "off")
     if (error.isNotBlank()) Note(error, Tone.Danger)
     else if (countryKey == "aether_gool_exit_loc" && !modern) Note("Gool country selection requires Aether 2.5 or newer.", Tone.Warn)
+    else if (forcedWarpCountry) Note("Forcing a country on WARP often rejects working exits (IR via FRA) and causes endless reconnecting. Use Auto, or Gool / Psiphon for a country.", Tone.Warn)
     else Text("Applies on next connection · availability is verified at connection time.",
         color = K.muted, fontSize = 12.sp, lineHeight = 16.sp)
 }

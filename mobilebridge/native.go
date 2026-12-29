@@ -377,6 +377,13 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		}
 	}
 	// A fully matched route outranks a shared outer hint from another mode.
+	if !warm && (o.method == "" || o.method == "auto") && o.profile == nil {
+		if fw, ok := autoProfiles.Get(currentRouteNetworkToken()); ok {
+			attempts = orderProfilesForFirewall(attempts, fw)
+		} else {
+			attempts = orderProfilesForFirewall(attempts, classifyForActiveNetwork(ctx))
+		}
+	}
 	attempts = preferSharedOuterProfiles(attempts, o.privateDir, memoryKey)
 	attempts = preferNativeTLSHistory(attempts, o.privateDir, hintKey)
 	if index := measuredIndex(attempts); index > 0 {
@@ -455,7 +462,11 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		if ctx.Err() == nil && core.gatewayMemory != nil {
 			core.gatewayMemory.invalidate()
 		}
-		lastErr = fmt.Errorf("%s: %w", profile.Label, err)
+		if forced := profile.Value("--exit-loc"); forced != "" {
+			lastErr = fmt.Errorf("%s (forced exit country %s can reject working WARP exits; try Auto or Gool/Psiphon): %w", profile.Label, forced, err)
+		} else {
+			lastErr = fmt.Errorf("%s: %w", profile.Label, err)
+		}
 		if recoverSNI && !refreshedAfterFailure && strings.HasSuffix(profile.Transport(), "-h2") && ctx.Err() == nil {
 			refreshedAfterFailure = true
 			if refreshMobileTLSShape(ctx, o.privateDir, true) {
