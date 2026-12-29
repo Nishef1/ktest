@@ -3,10 +3,14 @@ package mobilebridge
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/Nishef1/ktest/internal/aether"
 	"github.com/Nishef1/ktest/internal/autoconnect"
 	"github.com/Nishef1/ktest/internal/egresscheck"
 	"github.com/Nishef1/ktest/internal/pathdiag"
@@ -145,4 +149,153 @@ func ForceSwitchRoute() (string, error) {
 		return "", err
 	}
 	return string(raw), nil
+}
+
+func classifyForActiveNetwork(ctx context.Context) pathdiag.FirewallProfile {
+	netKey := currentRouteNetworkToken()
+	if cached, ok := autoProfiles.Get(netKey); ok {
+		return cached
+	}
+	recordAutoConnectEvent(autoconnect.Event{
+		Stage:   autoconnect.StageClassifying,
+		Message: "Classifying firewall…",
+		At:      time.Now(),
+	})
+	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	fw := pathdiag.ClassifyFirewall(cctx, pathdiag.DefaultFirewallProber{})
+	if netKey != "" {
+		autoProfiles.Set(netKey, fw)
+	}
+	autoStateMu.Lock()
+	autoState.Firewall = fw.Label
+	autoStateMu.Unlock()
+	return fw
+}
+
+func profileArgValue(p aether.Profile, flag string) string {
+	for i := 0; i+1 < len(p.Args); i++ {
+		if p.Args[i] == flag {
+			return strings.ToLower(p.Args[i+1])
+		}
+	}
+	return ""
+}
+
+// orderProfilesForFirewall reorders and filters live Aether profiles using the
+// detected firewall traits and EscalationLadder stall penalties.
+func orderProfilesForFirewall(profiles []aether.Profile, fw pathdiag.FirewallProfile) []aether.Profile {
+	penalties := activeAutoStore().Penalties(currentRouteNetworkToken())
+	filtered := make([]aether.Profile, 0, len(profiles))
+	for _, p := range profiles {
+		method := p.Method()
+		sni := profileArgValue(p, "--masque-sni")
+		isV6 := p.Has("-6") || strings.Contains(strings.ToLower(p.Label), "ipv6") || strings.Contains(strings.ToLower(p.Label), "v6")
+		// Never keep blocked www.cloudflare.com on IPv4 masque-h2 when whitelist is active.
+		if fw.IPv4WhitelistActive && !isV6 && method == "masque-h2" && sni == "www.cloudflare.com" {
+			continue
+		}
+		filtered = append(filtered, p)
+	}
+	if len(filtered) == 0 {
+		filtered = append([]aether.Profile(nil), profiles...)
+	}
+
+	score := func(p aether.Profile) int {
+		method := p.Method()
+		sni := profileArgValue(p, "--masque-sni")
+		ciphers := profileArgValue(p, "--tls-ciphers")
+		label := strings.ToLower(p.Label)
+		isV6 := p.Has("-6") || strings.Contains(label, "ipv6") || strings.Contains(label, "v6")
+		isFirefox := strings.Contains(label, "firefox") || strings.Contains(ciphers, "firefox")
+		isChrome := strings.Contains(label, "chrome")
+		s := 40
+		switch {
+		case fw.IPv4WhitelistActive:
+			switch method {
+			case "masque-h3":
+				s = 0
+			case "masque-h2":
+				s = 10
+				if sni == "chatgpt.com" || sni == "www.chess.com" || sni == "cloudflareinsights.com" {
+					s = 5
+				}
+			case "gool-h2", "gool-h3", "wireguard":
+				s = 25
+			}
+		case fw.UploadPacketThrottle:
+			switch {
+			case method == "masque-h2" && isFirefox:
+				s = 0
+			case method == "wireguard":
+				s = 10
+			case method == "masque-h3":
+				s = 25
+			case method == "masque-h2" && (isChrome || !isFirefox):
+				s = 50
+			}
+		}
+		if fw.IPv6Available && isV6 {
+			s -= 15
+		}
+		if fw.UDP15PacketDrop {
+			if method == "masque-h3" {
+				s += 20
+			} else if method == "masque-h2" {
+				s -= 10
+			}
+		}
+		if pen := penalties[p.Label]; pen > 0 {
+			s += pen
+		}
+		s += smartproxy.DefaultEscalationLadder.Penalty(smartproxy.StrategyAetherTunnel)
+		return s
+	}
+	sort.SliceStable(filtered, func(i, j int) bool {
+		return score(filtered[i]) < score(filtered[j])
+	})
+	return filtered
+}
+
+// verifyExitUploadHealth runs a bounded sustained upload probe through the
+// newly established candidate SOCKS port. An explicit UploadStalled verdict
+// penalizes the candidate and rejects it so discover() promotes the next one.
+func verifyExitUploadHealth(ctx context.Context, socksAddr string, p aether.Profile) error {
+	recordAutoConnectEvent(autoconnect.Event{
+		Stage:    autoconnect.StageVerifyingUpload,
+		Message:  "Verifying upload stability on " + p.Label + "…",
+		RecipeID: p.Label,
+		Label:    p.Label,
+		At:       time.Now(),
+	})
+	pctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	res := egresscheck.ProbeUpload(pctx, egresscheck.UploadProbeConfig{
+		SOCKS:        socksAddr,
+		TotalBytes:   512 << 10,
+		StallTimeout: 3 * time.Second,
+		TotalTimeout: 6 * time.Second,
+	})
+	if res.Status == egresscheck.UploadStalled {
+		_ = activeAutoStore().RecordPenalty(currentRouteNetworkToken(), p.Label, 100)
+		recordAutoConnectEvent(autoconnect.Event{
+			Stage:    autoconnect.StageStalled,
+			Message:  "Upload stalled on " + p.Label + "; switching candidate…",
+			RecipeID: p.Label,
+			Label:    p.Label,
+			Err:      res.Detail,
+			At:       time.Now(),
+		})
+		return fmt.Errorf("upload stalled on %s: %s", p.Label, res.Detail)
+	}
+	autoStateMu.Lock()
+	autoState.Stage = string(autoconnect.StageConnected)
+	autoState.Winner = p.Label
+	autoState.RecipeID = p.Label
+	autoState.Message = "Connected via " + p.Label
+	if autoState.Firewall != "" {
+		autoState.Reason = "selected for " + autoState.Firewall
+	}
+	autoStateMu.Unlock()
+	return nil
 }

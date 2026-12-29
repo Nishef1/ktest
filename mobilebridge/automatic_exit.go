@@ -89,6 +89,12 @@ func newAutomaticExit(mode, libraryDir, stateDir, key string) *automaticExit {
 			n.stop()
 			return nil, observedExit{}, err
 		}
+		if (mode == "aether" || mode == "balanced" || mode == "fast") && !p.Has("--tor-only") {
+			if err := verifyExitUploadHealth(ctx, n.address, p); err != nil {
+				n.stop()
+				return nil, observedExit{}, err
+			}
+		}
 		return n, checked, nil
 	}
 	return a
@@ -240,6 +246,10 @@ func (a *automaticExit) profiles() []aether.Profile {
 			copy(profiles[1:index+1], profiles[:index])
 			profiles[0] = winner
 		}
+	}
+	if a.mode != "tor" {
+		fw := classifyForActiveNetwork(a.ctx)
+		profiles = orderProfilesForFirewall(profiles, fw)
 	}
 	return profiles
 }
