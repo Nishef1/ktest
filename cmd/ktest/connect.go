@@ -103,6 +103,7 @@ type connectOptions struct {
 	firstByte           time.Duration
 	ready               time.Duration
 	verbose             bool
+	reprobe             bool
 	stopHint            string
 	aetherMethod        string
 	psiphonCountry      string
@@ -187,6 +188,7 @@ func connectFlagSet(o *connectOptions) *flag.FlagSet {
 	fs.DurationVar(&o.firstByte, "first-byte", o.firstByte, "how long a path may take to answer the TLS ClientHello")
 	fs.DurationVar(&o.ready, "ready", o.ready, "how long to wait for each core's local port")
 	fs.BoolVar(&o.verbose, "v", o.verbose, "log every path decision and core output")
+	fs.BoolVar(&o.reprobe, "reprobe", o.reprobe, "force fresh firewall classification and skip cached auto-connect winner")
 	return fs
 }
 
@@ -1197,6 +1199,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		warpNote = "disabled: local anti-DPI only; Psiphon/Aether/WARP/Tor and foreign exits prohibited"
 		stopWarp = func() {}
 	} else if o.mode == ModeBalanced || o.mode == ModeFast {
+		_, _, _ = runDesktopAutoPreflight(ctx, t, o)
 		currentExitStatus, stopWarp = startWarpOnDemand(ctx, o, proxy, t, exitDemand)
 	} else {
 		currentExitStatus, stopWarp = startWarp(ctx, o, proxy, t, monitor)

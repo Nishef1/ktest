@@ -61,6 +61,7 @@ func mobileHistory(mode, dir string) (string, string) {
 }
 
 func newAutomaticExit(mode, libraryDir, stateDir, key string) *automaticExit {
+	setAutoConnectStoreDir(stateDir)
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &automaticExit{ctx: ctx, cancel: cancel, done: make(chan struct{}), demand: make(chan struct{}, 1), changed: make(chan struct{}), mode: mode, historyKey: key,
 		options: nativeOptions{libraryDir: libraryDir, stateDir: filepath.Join(stateDir, "aether"), privateDir: stateDir}}

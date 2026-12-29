@@ -114,6 +114,9 @@ internal fun ConnectScreen(
         val exitConfirmed = state == LinkState.Active && !verifiedExit?.optString("ip").isNullOrBlank()
         Hero(activeMode, state, status.optString("method"), verifiedExit?.optString("country").orEmpty(), coverage, vpnActive, exitConfirmed, exitBusy, exitError, error != null, connectBlocked, routePlan.manualBusy, servicePhase, connectedAt,
             activeMode.id == "aether" && shaping.quickDirty(nativeMethod), onPower)
+        if (state == LinkState.Active || state == LinkState.Connecting) {
+            AutoConnectBadge(active = true)
+        }
         AnimatedVisibility(error != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             Banner(error.orEmpty(), Tone.Danger, onDismissError)
         }
