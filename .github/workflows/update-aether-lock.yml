@@ -4,29 +4,64 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Reviewed upstream stable tag, e.g. v2.5.1"
+        description: "Reviewed upstream stable tag, e.g. v2.5.4"
         required: true
         type: string
+      source_commit:
+        description: "40-char upstream patterniha/Aether commit matching version (used for 16KB Android rebuild)"
+        required: false
+        default: "84b2eb3c1a7d8f6135c5b1d40bb71baa0ecfaa6c"
+        type: string
+      desktop_only:
+        description: "Update only desktop-cores.json from upstream release"
+        required: false
+        default: false
+        type: boolean
+      build_16k:
+        description: "Build 16KB-aligned Android archives via aether-android-16k.yml instead of downloading unaligned upstream Android assets"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: write
 
 jobs:
+  aether:
+    if: github.ref == 'refs/heads/main' && !inputs.desktop_only && inputs.build_16k
+    uses: ./.github/workflows/aether-android-16k.yml
   pin-android:
-    if: github.ref == 'refs/heads/main'
+    if: always() && github.ref == 'refs/heads/main' && (needs.aether.result == 'success' || needs.aether.result == 'skipped')
+    needs: [aether]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: true
-      - name: Derive and pin native hashes from published release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: (!inputs.desktop_only) && inputs.build_16k
+        with:
+          pattern: aether-android-*.tar.gz
+          path: aether-dist
+          merge-multiple: true
+      - name: Derive and pin native hashes
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+          DESKTOP_ONLY: ${{ inputs.desktop_only }}
+          BUILD_16K: ${{ inputs.build_16k }}
         shell: bash
         run: |
           set -euo pipefail
-          python3 android/scripts/update-aether-release.py --version "$REQUESTED_VERSION" --write
+          if [[ "$DESKTOP_ONLY" == "true" ]]; then
+            python3 android/scripts/update-aether-release.py --version "$REQUESTED_VERSION" --desktop-only --write
+          elif [[ "$BUILD_16K" == "true" ]]; then
+            python3 android/scripts/update-aether-release.py --version "$REQUESTED_VERSION" --android-only --local-archives aether-dist --source-commit "$SOURCE_COMMIT" --write
+            python3 android/scripts/update-aether-release.py --version "$REQUESTED_VERSION" --desktop-only --write
+          else
+            python3 android/scripts/update-aether-release.py --version "$REQUESTED_VERSION" --write
+          fi
           python3 -m py_compile android/scripts/update-aether-release.py
           git diff --check
       - name: Commit the verified lock on main
