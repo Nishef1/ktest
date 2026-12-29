@@ -21,6 +21,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -256,36 +257,62 @@ internal data class SettingsDestination(val id: Int, val title: String, val deta
 
 @Composable
 internal fun SettingsDestinationGroup(title: String, items: List<SettingsDestination>, onOpen: (Int) -> Unit) {
-    Panel {
-        SectionLabel(title)
-        items.forEachIndexed { index, item ->
-            SettingsDestinationRow(item) { onOpen(item.id) }
-            if (index < items.lastIndex) Hairline()
+    // Classic iOS Inset Grouped anatomy: uppercase label above the rounded glass container.
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            title.uppercase(),
+            color = K.muted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.8.sp,
+            modifier = Modifier.padding(start = 16.dp, top = 4.dp)
+        )
+        Panel(padding = 0.dp) {
+            Column {
+                items.forEachIndexed { index, item ->
+                    SettingsDestinationRow(item) { onOpen(item.id) }
+                    if (index < items.lastIndex) {
+                        Box(Modifier.padding(start = 60.dp)) { Hairline() }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
 internal fun SettingsDestinationRow(item: SettingsDestination, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-        .clickable(role = Role.Button, onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        IconTile(item.icon, K.cyan)
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        Modifier.fillMaxWidth()
+            .pressSpring(interaction, 0.98f)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconTile(item.icon, K.cyan, 34.dp)
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(item.title, color = K.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text(item.detail, color = K.muted, fontSize = 12.sp, lineHeight = 17.sp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(item.title, color = K.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(item.detail, color = K.muted, fontSize = 12.sp, maxLines = 1, lineHeight = 16.sp)
         }
-        Icon(KIcons.ExpandMore, null, tint = K.muted, modifier = Modifier.rotate(-90f))
+        Icon(KIcons.ChevronRight, null, tint = K.faint, modifier = Modifier.size(18.dp))
     }
 }
 
 @Composable
 internal fun SettingsBack(parent: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-        .clickable(role = Role.Button, onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        Modifier.heightIn(min = 44.dp)
+            .pressSpring(interaction, 0.94f)
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .padding(end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Icon(KIcons.ExpandMore, null, tint = K.cyan, modifier = Modifier.rotate(90f))
-        Spacer(Modifier.width(8.dp))
-        Text(parent, color = K.cyan, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.width(4.dp))
+        Text(parent, color = K.cyan, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     }
 }

@@ -131,6 +131,43 @@ internal fun ConnectScreen(
         var connectionOptionsOpen by rememberSaveable { mutableStateOf(false) }
         var nativeDetailsOpen by rememberSaveable(activeMode.id) { mutableStateOf(false) }
         if (!active) {
+            // Sleek iOS 2-tile Quick Deck: Mode + Coverage right above the fold.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Panel(
+                    modifier = Modifier.weight(1f),
+                    padding = 14.dp,
+                    onClick = if (!locked) ({ connectionOptionsOpen = !connectionOptionsOpen }) else null
+                ) {
+                    val colors = LocalNoirColors.current
+                    val vpn = coverage != "proxy"
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconTile(if (vpn) KIcons.Shield else KIcons.Phone, if (vpn) colors.accent else colors.textSecondary, 34.dp)
+                        Spacer(Modifier.weight(1f))
+                        Text(if (vpn) "VPN" else "Proxy", color = if (vpn) colors.accent else colors.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text("Coverage", color = colors.textSecondary, fontSize = 11.sp)
+                        Text(if (vpn) "Device VPN" else "Proxy only", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Panel(
+                    modifier = Modifier.weight(1f),
+                    padding = 14.dp,
+                    onClick = if (!locked) ({ onCoverage(if (coverage == "proxy") "vpn" else "proxy") }) else null
+                ) {
+                    val colors = LocalNoirColors.current
+                    val fam = when (destinationFamily) { "ipv4" -> "IPv4"; "ipv6" -> "IPv6"; else -> "Dual" }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconTile(KIcons.Globe, colors.connected, 34.dp)
+                        Spacer(Modifier.weight(1f))
+                        Text(fam, color = colors.connected, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text("Quick switch", color = colors.textSecondary, fontSize = 11.sp)
+                        Text(if (coverage == "proxy") "Enable VPN" else "Use proxy", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
             ModeCard(activeMode, !locked, onMode)
             if (activeMode.available && activeMode.id in setOf("psiphon", "balanced", "fast")) {
                 ShapingShortcuts(shaping, !locked, onShaping)

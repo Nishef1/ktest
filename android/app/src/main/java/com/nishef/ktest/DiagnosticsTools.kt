@@ -2,15 +2,19 @@ package com.nishef.ktest
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.CircleShape
@@ -121,40 +125,81 @@ internal fun CoroutineScope.runTool(
 @Composable
 internal fun ToolsScreen(s: ToolsState, scope: CoroutineScope, onCopy: (String) -> Unit,
                          offlineAllowed: Boolean, scanAllowed: Boolean, canStart: () -> Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ScreenTitle("Tools", "Test your network and find working routes.")
-        if (!offlineAllowed) Note("Finish the current operation or disconnect before starting another network diagnostic.", Tone.Warn)
-        SectionLabel("Network tests")
-        ToolCard(s, "diagnose", KIcons.Globe, "Network diagnosis", "DNS, TCP and TLS checked separately",
-            busy = s.diagBusy, hasResult = s.diagReport != null, failed = s.diagError != null) {
-            DiagnoseTool(s, scope, offlineAllowed, canStart)
-        }
-        ToolCard(s, "firewall", KIcons.Route, "Firewall auto-classifier", "Detect whitelist, throttle and UDP drops (~3–5 s)",
-            busy = s.fwBusy, hasResult = s.fwReport != null, failed = s.fwError != null) {
-            FirewallClassifierTool(s, scope, offlineAllowed, canStart)
-        }
-        ToolCard(s, "dns", KIcons.Globe, "DNS resolver test", "Compare DNS servers and verify HTTPS",
-            busy = s.dnsBusy, hasResult = s.dnsReport != null, failed = s.dnsError != null) {
-            DNSResolverTool(s, scope, offlineAllowed, canStart)
-        }
-        SectionLabel("Route discovery")
-        ToolCard(s, "cdn", KIcons.Search, "CDN discovery", "Deep or continuous scan · auto-save verified edges",
+    val items = listOf(
+        ToolTileSpec("diagnose", KIcons.Globe, "Diagnosis",
+            busy = s.diagBusy, hasResult = s.diagReport != null, failed = s.diagError != null,
+            subtitle = "DNS · TCP · TLS"),
+        ToolTileSpec("firewall", KIcons.Route, "Firewall",
+            busy = s.fwBusy, hasResult = s.fwReport != null, failed = s.fwError != null,
+            subtitle = s.fwReport?.optString("label")?.ifBlank { null } ?: "Auto-classify"),
+        ToolTileSpec("dns", KIcons.Globe, "DNS Test",
+            busy = s.dnsBusy, hasResult = s.dnsReport != null, failed = s.dnsError != null,
+            subtitle = "Resolvers"),
+        ToolTileSpec("cdn", KIcons.Search, "CDN Scan",
             busy = s.cdnMonitoring || s.cdnStarting || s.rangesBusy || s.cdnStatus.optBoolean("running"),
             hasResult = s.cdnStatus.optBoolean("cache_saved") || s.cdnStatus.optLong("attempted") > 0,
-            failed = s.cdnError != null || s.cdnStatusError != null || s.cdnStatus.optString("error").isNotBlank()) {
-            CDNScanTool(s, scope, onCopy, scanAllowed, canStart)
+            failed = s.cdnError != null || s.cdnStatusError != null || s.cdnStatus.optString("error").isNotBlank(),
+            subtitle = "Edge discovery"),
+        ToolTileSpec("front", KIcons.Route, "Fronting",
+            busy = s.frontBusy, hasResult = s.frontReport != null, failed = s.frontError != null,
+            subtitle = "Edge compare"),
+        ToolTileSpec("ech", KIcons.Lock, "ECH Key",
+            busy = s.echBusy, hasResult = s.echReport != null, failed = s.echError != null,
+            subtitle = "Bootstrap")
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        ScreenTitle("Tools", "Tap a tile to run diagnostics.")
+        if (!offlineAllowed) Note("Disconnect or finish the active task before running diagnostics.", Tone.Warn)
+        // iOS Control-Center 2-column glass tile grid.
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEach { spec ->
+                        ToolGridTile(
+                            spec = spec,
+                            selected = s.expanded == spec.id,
+                            onClick = { s.expanded = if (s.expanded == spec.id) null else spec.id },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
         }
-        ToolCard(s, "front", KIcons.Route, "Fronting test", "Compare fronting routes",
-            busy = s.frontBusy, hasResult = s.frontReport != null, failed = s.frontError != null) {
-            FrontingTool(s, scope, offlineAllowed, canStart)
+        // Single focused workspace panel for the active tile.
+        AnimatedContent(
+            targetState = s.expanded,
+            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+            label = "toolWorkspace"
+        ) { activeId ->
+            if (activeId != null) {
+                val activeSpec = items.firstOrNull { it.id == activeId }
+                Panel {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        activeSpec?.let { IconTile(it.icon, K.cyan, 34.dp) }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(activeSpec?.title.orEmpty(), color = K.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            Text(activeSpec?.subtitle.orEmpty(), color = K.muted, fontSize = 12.sp)
+                        }
+                        IconButton(onClick = { s.expanded = null }, modifier = Modifier.size(40.dp)) {
+                            Icon(KIcons.Close, "Close", tint = K.muted, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Hairline()
+                    when (activeId) {
+                        "diagnose" -> DiagnoseTool(s, scope, offlineAllowed, canStart)
+                        "firewall" -> FirewallClassifierTool(s, scope, offlineAllowed, canStart)
+                        "dns" -> DNSResolverTool(s, scope, offlineAllowed, canStart)
+                        "cdn" -> CDNScanTool(s, scope, onCopy, scanAllowed, canStart)
+                        "front" -> FrontingTool(s, scope, offlineAllowed, canStart)
+                        "ech" -> EchTool(s, scope, offlineAllowed, canStart)
+                    }
+                }
+            } else {
+                Spacer(Modifier.height(0.dp))
+            }
         }
-        ToolCard(s, "ech", KIcons.Lock, "ECH bootstrap", "Fetch a fresh Cloudflare ECH configuration",
-            busy = s.echBusy, hasResult = s.echReport != null, failed = s.echError != null) {
-            EchTool(s, scope, offlineAllowed, canStart)
-        }
-        Spacer(Modifier.height(4.dp))
-        // Copyable/filterable console over the existing ToolsState activity
-        // and status text only; no new log source or service contract.
         ToolLogConsole(
             listOfNotNull(
                 if (s.diagBusy) "diagnosis: running" else null,
@@ -177,48 +222,67 @@ internal fun ToolsScreen(s: ToolsState, scope: CoroutineScope, onCopy: (String) 
                 if (s.echBusy) "ech: running" else null,
                 s.echError?.let { "ech error: $it" }
             ), onCopy)
-        Note("Results describe your network right now. DoH, DoT, resolver IPs and TLS/SNI can each be blocked independently; one failure does not prove the Internet or a destination is down.")
     }
 }
 
+private data class ToolTileSpec(
+    val id: String,
+    val icon: ImageVector,
+    val title: String,
+    val subtitle: String,
+    val busy: Boolean = false,
+    val hasResult: Boolean = false,
+    val failed: Boolean = false
+)
+
 @Composable
-private fun ToolCard(
-    s: ToolsState, id: String, icon: ImageVector, title: String, summary: String,
-    busy: Boolean = false, hasResult: Boolean = false, failed: Boolean = false,
-    content: @Composable ColumnScope.() -> Unit
+private fun ToolGridTile(
+    spec: ToolTileSpec,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val open = s.expanded == id
-    val arrow by animateFloatAsState(if (open) 180f else 0f, label = "arrow")
-    Panel(padding = 0.dp) {
-        Row(
-            Modifier.fillMaxWidth()
-                .clickable(role = Role.Button) { s.expanded = if (open) null else id }
-                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconTile(icon, if (open) K.mint else K.muted)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text(summary, color = K.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                when {
-                    busy -> Text("Test in progress", color = K.cyan, fontSize = 12.sp)
-                    failed -> Text("Check error", color = K.amber, fontSize = 12.sp)
-                    hasResult -> Text("Result available", color = K.muted, fontSize = 12.sp)
-                    else -> Text("Ready to test", color = K.faint, fontSize = 12.sp)
-                }
+    val accent = when {
+        spec.failed -> K.red
+        spec.busy -> K.cyan
+        selected -> K.cyan
+        spec.hasResult -> K.mint
+        else -> K.muted
+    }
+    val statusText = when {
+        spec.busy -> "Running"
+        spec.failed -> "Error"
+        spec.hasResult -> "Done"
+        selected -> "Open"
+        else -> "Ready"
+    }
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(22.dp)
+    val tintBg = if (selected) K.cyan.copy(alpha = 0.14f) else K.surface
+    Column(
+        modifier
+            .pressSpring(interaction, 0.95f)
+            .clip(shape)
+            .background(tintBg)
+            .border(1.dp, if (selected) K.cyan.copy(alpha = 0.55f) else K.stroke, shape)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(spec.icon, accent, 36.dp)
+            Spacer(Modifier.weight(1f))
+            if (spec.busy) {
+                CircularProgressIndicator(Modifier.size(14.dp), color = K.cyan, strokeWidth = 1.8.dp)
+            } else {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(accent))
             }
-            if (busy) {
-                CircularProgressIndicator(Modifier.size(18.dp), color = K.cyan, strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
-            }
-            Icon(KIcons.ExpandMore, null, tint = K.muted, modifier = Modifier.rotate(arrow))
         }
-        AnimatedVisibility(open, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(spec.title, color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(spec.subtitle, color = K.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Text(statusText, color = accent, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
 }
 

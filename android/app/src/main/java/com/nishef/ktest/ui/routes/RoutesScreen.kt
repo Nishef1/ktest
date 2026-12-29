@@ -9,6 +9,11 @@ package com.nishef.ktest
 // state objects and preference keys are untouched.
 
 import android.content.SharedPreferences
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
@@ -45,25 +50,32 @@ internal fun RoutesScreen(
     val saved = ConnectionOptions.from(savedValues)
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ScreenTitle("Routes", "Route tests, targets and per-app split routing.")
+        ScreenTitle("Routes", "Routing rules and split tunneling.")
         Segmented(routesSections, section, onSectionChange)
-        when (section) {
-            ROUTES_SECTION_TARGETS -> {
-                if (!targetsEditable) Note("Disconnect before changing route targets.")
-                RouteTargetsPanel(routeTargets, scope, privateDir, targetsEditable, canStart,
-                    caFingerprint, onTargetsChanged)
-            }
-            ROUTES_SECTION_SPLIT -> {
-                if (!targetsEditable) Note("Disconnect before changing split routing.")
-                SplitAppsPanel(saved, targetsEditable, canStart, preferences)
-            }
-            else -> {
-                if (!planApplicable) {
-                    Note("Advanced route tests apply to Balanced/Fast with IPv4 + IPv6. " +
-                        "Saved results stay visible here; change mode or destination family on Connect to run a new test.")
+        AnimatedContent(
+            targetState = section,
+            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+            label = "routesSection"
+        ) { activeSection ->
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                when (activeSection) {
+                    ROUTES_SECTION_TARGETS -> {
+                        if (!targetsEditable) Note("Disconnect to edit targets.")
+                        RouteTargetsPanel(routeTargets, scope, privateDir, targetsEditable, canStart,
+                            caFingerprint, onTargetsChanged)
+                    }
+                    ROUTES_SECTION_SPLIT -> {
+                        if (!targetsEditable) Note("Disconnect to edit split rules.")
+                        SplitAppsPanel(saved, targetsEditable, canStart, preferences)
+                    }
+                    else -> {
+                        if (!planApplicable) {
+                            Note("Route tests run on Balanced/Fast with IPv4 + IPv6. Saved results remain below.")
+                        }
+                        RoutePlanPanel(routePlan, connected, connecting,
+                            canTestRoutes, onTestRoutes, onCancelRouteTest)
+                    }
                 }
-                RoutePlanPanel(routePlan, connected, connecting,
-                    canTestRoutes, onTestRoutes, onCancelRouteTest)
             }
         }
     }

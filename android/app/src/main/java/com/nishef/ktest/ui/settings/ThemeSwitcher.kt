@@ -1,29 +1,37 @@
 package com.nishef.ktest
 
-// Phase B2: Appearance theme switcher. State is hoisted in MainActivity
-// (NoirTheme + persisted "app_theme" preference); this control only reports
-// the chosen AppTheme. Segment values are enum names so no persisted
-// prefValue spelling is assumed here.
+// Appearance theme switcher. State is hoisted in MainActivity (NoirTheme +
+// persisted "app_theme" preference); this control only reports the chosen
+// AppTheme. Segment values are enum names.
 
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nishef.ktest.ui.theme.AppTheme
 
 @Composable
 internal fun ThemeSwitcher(theme: AppTheme, onThemeChange: (AppTheme) -> Unit) {
-    Panel {
-        SectionLabel("Appearance")
-        Text("Theme", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        Text("Glass is the default iOS-style translucent liquid-glass theme with floating pill navigation. Noir, Dark and Light remain available.",
-            color = K.muted, fontSize = 12.sp, lineHeight = 17.sp)
-        Segmented(
-            AppTheme.values().map { it.name to it.name },
-            theme.name,
-            { onThemeChange(AppTheme.valueOf(it)) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "APPEARANCE",
+            color = K.muted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.8.sp,
+            modifier = Modifier.padding(start = 16.dp, top = 4.dp)
         )
+        Panel(padding = 12.dp) {
+            Segmented(
+                AppTheme.values().map { it.name to it.name },
+                theme.name,
+                { onThemeChange(AppTheme.valueOf(it)) }
+            )
+        }
     }
 }
