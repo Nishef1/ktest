@@ -87,6 +87,13 @@ type NoiseItem struct {
 	Packet                 []byte
 }
 
+// FECConfig configures optional adaptive block XOR-FEC on UDP datagrams.
+// Disabled by default so wire format remains unchanged for legacy peers.
+type FECConfig struct {
+	Enabled         bool    `json:"enabled"`
+	InitialLossRate float64 `json:"initialLossRate,omitempty"`
+}
+
 // Mask is a parsed finalMask: TCP masks wrap in order, the first one
 // innermost, exactly as Xray's FinalMask.DialTCP stacks them.
 type Mask struct {
@@ -98,6 +105,9 @@ type Mask struct {
 	// STUNOpener optionally emits an RFC 8489 STUN Binding Request on the
 	// same UDP socket before tunnel datagrams (mask JSON "stunOpener").
 	STUNOpener STUNOpenerConfig
+	// FEC optionally wraps UDP datagrams in adaptive block XOR-FEC
+	// (mask JSON "fec"); zero/disabled preserves the raw wire format.
+	FEC FECConfig
 }
 
 type rawMask struct {
@@ -141,6 +151,7 @@ type rawMask struct {
 		ProbePorts        bool            `json:"probePorts"`
 	} `json:"udpResilience"`
 	STUNOpener *STUNOpenerConfig `json:"stunOpener"`
+	FEC        *FECConfig        `json:"fec"`
 }
 
 // ParseMask reads the subset of Xray's finalMask that PattNG's exit-node
@@ -254,6 +265,9 @@ func ParseMask(text string) (Mask, error) {
 	}
 	if raw.STUNOpener != nil {
 		m.STUNOpener = *raw.STUNOpener
+	}
+	if raw.FEC != nil {
+		m.FEC = *raw.FEC
 	}
 	return m, nil
 }

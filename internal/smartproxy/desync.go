@@ -1,6 +1,7 @@
 package smartproxy
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"math/rand/v2"
@@ -193,7 +194,7 @@ func DesyncUpstreams() []Upstream {
 		out = append(out, u)
 	}
 	out = append(out, packetDesyncUpstreams()...)
-	return out
+	return SortUpstreamsByEscalation(out)
 }
 
 // packetDesyncUpstreams adds the non-root Linux/Android packet families to
@@ -209,7 +210,8 @@ func packetDesyncUpstreams() []Upstream {
 			Name: "self: MSG_ZEROCOPY decoy SNI (zerocopy)", LocalDNS: true, Rank: 3, Family: FamilyFake,
 			Send: func(c net.Conn, f []byte) error {
 				return sendPacketDesync(c, f, func(tc *net.TCPConn) error {
-					return packetdesync.SendZeroCopyDecoy(tc, f, packetdesync.ZeroCopyConfig{})
+					cfg := packetdesync.ResolveZeroCopyTTL(context.Background(), packetdesync.ZeroCopyConfig{}, "", nil)
+					return packetdesync.SendZeroCopyDecoy(tc, f, cfg)
 				})
 			},
 		})

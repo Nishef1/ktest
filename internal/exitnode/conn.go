@@ -141,6 +141,7 @@ type noiseConn struct {
 	resRecord  bool
 	stunOpener STUNOpenerConfig
 	stunNext   map[string]time.Time
+	fec        *FECEncoder
 }
 
 func (c *noiseConn) WriteTo(p []byte, addr net.Addr) (int, error) {
@@ -175,6 +176,25 @@ func (c *noiseConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	if c.res != nil && c.res.cfg.ClampPayload {
 		payload = resizeDatagram(p, bounds)
 	}
+	if c.fec != nil && c.resRecord {
+		frames, ferr := c.fec.Encode(payload)
+		if ferr != nil {
+			return 0, ferr
+		}
+		var lastErr error
+		for _, frame := range frames {
+			if _, err := c.PacketConn.WriteTo(frame, target); err != nil {
+				lastErr = err
+			}
+		}
+		if c.res != nil {
+			c.res.record(addr, lastErr)
+		}
+		if lastErr != nil {
+			return 0, lastErr
+		}
+		return len(p), nil
+	}
 	n, err := c.PacketConn.WriteTo(payload, target)
 	if c.res != nil && c.resRecord {
 		c.res.record(addr, err)
@@ -204,15 +224,26 @@ func (it NoiseItem) build() []byte {
 func wrapUDP(conn net.PacketConn, mask Mask, res *resilienceState) net.PacketConn {
 	masks := mask.UDP
 	if len(masks) == 0 {
-		if res == nil && !mask.STUNOpener.Enabled {
+		if res == nil && !mask.STUNOpener.Enabled && !mask.FEC.Enabled {
 			return conn
 		}
 		masks = []Noise{{}}
 	}
+	var fecEnc *FECEncoder
+	if mask.FEC.Enabled {
+		fecEnc = NewFECEncoder()
+		fecEnc.SetLossRate(mask.FEC.InitialLossRate)
+	}
 	for i, m := range masks {
+		isOuter := i == len(masks)-1
+		var enc *FECEncoder
+		if isOuter {
+			enc = fecEnc
+		}
 		conn = &noiseConn{PacketConn: conn, cfg: m, next: map[string]time.Time{},
-			res: res, resRecord: i == len(masks)-1,
-			stunOpener: mask.STUNOpener, stunNext: map[string]time.Time{}}
+			res: res, resRecord: isOuter,
+			stunOpener: mask.STUNOpener, stunNext: map[string]time.Time{},
+			fec: enc}
 	}
 	return conn
 }

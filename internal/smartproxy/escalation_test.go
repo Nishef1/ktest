@@ -118,3 +118,24 @@ func TestEscalationLadderOrdersAndPenalizesStalls(t *testing.T) {
 		t.Fatalf("expected direct penalty cleared, got %d", ladder.Penalty(StrategyDirect))
 	}
 }
+
+func TestDesyncUpstreamsRespectDefaultEscalationLadder(t *testing.T) {
+	t.Cleanup(func() {
+		DefaultEscalationLadder.RecordUploadProbe(StrategyTLSSplit, UploadOutcomeHealthy)
+		DefaultEscalationLadder.RecordUploadProbe(StrategyOOB0, UploadOutcomeHealthy)
+	})
+	base := []Upstream{
+		{Name: "tls", Family: FamilyTLSRec},
+		{Name: "oob", Family: FamilyOOB},
+	}
+	DefaultEscalationLadder.RecordUploadProbe(StrategyTLSSplit, UploadOutcomeStalled)
+	got := SortUpstreamsByEscalation(base)
+	if got[0].Name != "oob" || got[1].Name != "tls" {
+		t.Fatalf("expected stalled tls_split demoted behind oob, got %+v", got)
+	}
+	DefaultEscalationLadder.RecordUploadProbe(StrategyTLSSplit, UploadOutcomeHealthy)
+	restored := SortUpstreamsByEscalation(base)
+	if restored[0].Name != "tls" {
+		t.Fatalf("expected original order restored after healthy probe, got %+v", restored)
+	}
+}

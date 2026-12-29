@@ -167,3 +167,31 @@ func DefaultEscalationTraits(ipv6 bool) EscalationTraits {
 		OOB0Available:     packetdesync.OOBSupported(),
 	}
 }
+
+// DefaultEscalationLadder is the process-wide escalation ladder shared by
+// DesyncUpstreams so upload stall penalties immediately demote affected paths.
+var DefaultEscalationLadder = NewEscalationLadder()
+
+func strategyForUpstream(u Upstream) EscalationStrategy {
+	switch u.Family {
+	case FamilyFake:
+		return StrategyZeroCopy
+	case FamilyOOB:
+		return StrategyOOB0
+	case FamilyPlain:
+		return StrategyDirect
+	default:
+		return StrategyTLSSplit
+	}
+}
+
+// SortUpstreamsByEscalation stably reorders upstreams by DefaultEscalationLadder
+// penalties (leaving the original order untouched when penalties are zero).
+func SortUpstreamsByEscalation(upstreams []Upstream) []Upstream {
+	out := append([]Upstream(nil), upstreams...)
+	sort.SliceStable(out, func(i, j int) bool {
+		return DefaultEscalationLadder.Penalty(strategyForUpstream(out[i])) <
+			DefaultEscalationLadder.Penalty(strategyForUpstream(out[j]))
+	})
+	return out
+}

@@ -161,4 +161,10 @@ New clean-room Go stdlib capabilities added on `main`:
 
 ### Phase 4: `exitnode` STUN Opener & Adaptive Clean-Room XOR-FEC
 - **`internal/exitnode/stun_opener.go`** (+ `stun_opener_test.go`): RFC 8489 STUN Binding Request opener (magic cookie `0x2112A442`, ICE attributes, synthetic `MESSAGE-INTEGRITY`, CRC32 `FINGERPRINT` XOR `0x5354554e`) and optional fake QUIC v2 probe (`0x6b3343cf`), opt-in wired into `Mask.STUNOpener` / `noiseConn.WriteTo`. `internal/exitnode/server.go` silently drops incoming STUN-prefixed datagrams (`firstByte & 0xC0 == 0x00`, RFC 7983 demux).
-- **`internal/exitnode/fec.go`** (+ `fec_test.go`): zero-dependency block XOR parity FEC with `LossTracker`: 0% overhead below 2% loss, `K=8` for 2–8% loss, `K=4` above 8% loss, recovering single lost data packets per group without waiting for an RTT retransmission.
+- **`internal/exitnode/fec.go`** (+ `fec_test.go`, `fec_e2e_test.go`): zero-dependency block XOR parity FEC with `LossTracker`: 0% overhead below 2% loss, `K=8` for 2–8% loss, `K=4` above 8% loss, recovering single lost data packets per group without waiting for an RTT retransmission.
+
+### Final Live Wiring Closure (from `f107746`)
+- **`exitnode` XOR-FEC:** Opt-in `Mask.FEC` (`FECConfig` in `mask.go`, `"fec"` JSON) wired into `noiseConn.WriteTo` (`conn.go`) and `Server.associate` receive decoding (`server.go`), preserving raw wire compatibility when disabled. Covered by end-to-end test `TestExitNodeEndToEndSTUNResilienceAndFEC` (`fec_e2e_test.go`).
+- **`AutoTTLCache` / `ResolveZeroCopyTTL`:** Wired into `helloStrategyConn.Write` (`internal/packetdesync/dial.go`, preserving `DecoyTTL == 0` auto mode via `ZeroCopyConfig.NetworkKey`) and `packetDesyncUpstreams()` (`internal/smartproxy/desync.go`).
+- **`EscalationLadder`:** `DefaultEscalationLadder` and `SortUpstreamsByEscalation` wired into `DesyncUpstreams()` (`internal/smartproxy/desync.go`) so `UploadOutcomeStalled` penalties immediately reorder live strategies.
+- **Android Firewall Classifier UI:** Added Noir-themed `FirewallClassifierTool` (`android/app/src/main/java/com/nishef/ktest/ui/tools/FirewallClassifierCard.kt`) calling `Mobilebridge.classifyFirewall()`, wired into `ToolsState`/`ToolsScreen` in `DiagnosticsTools.kt`.

@@ -36,7 +36,7 @@ func (d *Dialer) DialWithOptions(ctx context.Context, network, address string, s
 		if err != nil {
 			return nil, err
 		}
-		return &helloStrategyConn{Conn: c, strategy: strategy, cfg: cfg.Normalized()}, nil
+		return &helloStrategyConn{Conn: c, strategy: strategy, cfg: cfg}, nil
 	}
 	host, port, err := net.SplitHostPort(address)
 	if err != nil || port != "443" {
@@ -131,7 +131,8 @@ func (c *helloStrategyConn) Write(p []byte) (int, error) {
 	if tc, ok := c.Conn.(*net.TCPConn); ok {
 		var err error
 		if c.strategy == ZeroCopy && ZeroCopySupported() {
-			err = SendZeroCopyDecoy(tc, p, c.cfg)
+			resolved := ResolveZeroCopyTTL(context.Background(), c.cfg, c.cfg.NetworkKey, nil)
+			err = SendZeroCopyDecoy(tc, p, resolved)
 		} else if c.strategy == OOB0 {
 			err = SendOOBSplit(tc, p)
 		} else {

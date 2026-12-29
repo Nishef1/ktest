@@ -214,6 +214,10 @@ func (s *Server) associate(control net.Conn) error {
 	}()
 	go func() {
 		buf := make([]byte, 64<<10)
+		var fecDec *FECDecoder
+		if s.mask.FEC.Enabled {
+			fecDec = NewFECDecoder()
+		}
 		for {
 			n, from, err := raw.ReadFrom(buf)
 			if err != nil {
@@ -228,6 +232,17 @@ func (s *Server) associate(control net.Conn) error {
 			to := client
 			mu.Unlock()
 			if to == nil {
+				continue
+			}
+			if fecDec != nil && n > 0 && buf[0] == fecMagic {
+				payloads, _, ferr := fecDec.Receive(buf[:n])
+				if ferr != nil {
+					continue
+				}
+				for _, payload := range payloads {
+					framed := append(udpHeader(from), payload...)
+					_, _ = relay.WriteToUDP(framed, to)
+				}
 				continue
 			}
 			framed := append(udpHeader(from), buf[:n]...)

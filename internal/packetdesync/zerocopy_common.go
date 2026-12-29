@@ -63,6 +63,9 @@ type ZeroCopyConfig struct {
 	DecoyTTL       int
 	OverwriteDelay time.Duration
 	DialMode       string
+	// NetworkKey optionally identifies the active network for AutoTTLCache
+	// lookups when DecoyTTL is 0 (auto).
+	NetworkKey string
 }
 
 // Normalized returns a copy of c with safe defaults applied.
