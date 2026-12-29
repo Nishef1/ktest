@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nishef.ktest.ui.theme.AppTheme
 import com.nishef.ktest.ui.theme.DesignTokens
+import com.nishef.ktest.ui.theme.LocalAppTheme
 import com.nishef.ktest.ui.theme.LocalNoirColors
 import com.nishef.ktest.ui.theme.NoirTheme
 
@@ -86,10 +87,18 @@ internal fun Panel(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalNoirColors.current
+    val isGlass = LocalAppTheme.current == AppTheme.Glass
     val shape = RoundedCornerShape(DesignTokens.radius24)
+    val baseMod = modifier.fillMaxWidth().clip(shape).background(colors.card)
+    val styledMod = if (isGlass) {
+        baseMod
+            .background(DesignTokens.glassCardSheen)
+            .border(DesignTokens.hairline, DesignTokens.glassRimBrush, shape)
+    } else {
+        baseMod.border(DesignTokens.hairline, colors.border, shape)
+    }
     Column(
-        modifier.fillMaxWidth().clip(shape).background(colors.card)
-            .border(DesignTokens.hairline, colors.border, shape)
+        styledMod
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(padding),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.space12),
@@ -194,7 +203,8 @@ internal fun PrimaryButton(
     enabled: Boolean = true, busy: Boolean = false
 ) {
     val colors = LocalNoirColors.current
-    val shape = RoundedCornerShape(DesignTokens.radius16)
+    val isGlass = LocalAppTheme.current == AppTheme.Glass
+    val shape = if (isGlass) CircleShape else RoundedCornerShape(DesignTokens.radius16)
     val active = enabled && !busy
     Box(
         modifier.fillMaxWidth().heightIn(min = DesignTokens.buttonHeight).clip(shape)
@@ -202,6 +212,7 @@ internal fun PrimaryButton(
                 if (active) Brush.linearGradient(listOf(colors.accent, colors.connected))
                 else Brush.linearGradient(listOf(colors.surface, colors.surface))
             )
+            .then(if (isGlass && active) Modifier.border(DesignTokens.hairline, DesignTokens.glassRimBrush, shape) else Modifier)
             .clickable(enabled = active, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {

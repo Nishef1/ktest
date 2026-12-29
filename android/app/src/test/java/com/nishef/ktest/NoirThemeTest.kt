@@ -48,6 +48,7 @@ class NoirThemeTest {
     @Test
     fun prefValueRoundTripsThroughFromPref() {
         assertEquals("noir", AppTheme.Noir.prefValue)
+        assertEquals("glass", AppTheme.Glass.prefValue)
         assertEquals("dark", AppTheme.Dark.prefValue)
         assertEquals("light", AppTheme.Light.prefValue)
         for (theme in AppTheme.entries) {
@@ -58,8 +59,10 @@ class NoirThemeTest {
     @Test
     fun colorsForMapsEachThemeToItsTokenSet() {
         assertEquals(DesignTokens.noir, DesignTokens.colorsFor(AppTheme.Noir))
+        assertEquals(DesignTokens.glass, DesignTokens.colorsFor(AppTheme.Glass))
         assertEquals(DesignTokens.dark, DesignTokens.colorsFor(AppTheme.Dark))
         assertEquals(DesignTokens.light, DesignTokens.colorsFor(AppTheme.Light))
+        assertNotEquals(DesignTokens.noir, DesignTokens.glass)
         assertNotEquals(DesignTokens.noir, DesignTokens.dark)
         assertNotEquals(DesignTokens.noir, DesignTokens.light)
         assertNotEquals(DesignTokens.dark, DesignTokens.light)

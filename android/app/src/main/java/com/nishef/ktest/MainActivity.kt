@@ -30,6 +30,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -59,6 +60,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nishef.ktest.ui.theme.AppTheme
 import com.nishef.ktest.ui.theme.DesignTokens
+import com.nishef.ktest.ui.theme.LocalAppTheme
 import com.nishef.ktest.ui.theme.LocalNoirColors
 import com.nishef.ktest.ui.theme.NoirTheme
 import kotlinx.coroutines.CancellationException
@@ -493,14 +495,28 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
         }
     }
     Box(Modifier.fillMaxSize().background(LocalNoirColors.current.canvas)) {
-        // Soft accent glow behind the header; tinted by connection state.
+        val isGlass = LocalAppTheme.current == AppTheme.Glass
+        // Soft ambient glow behind the header; Glass adds a layered liquid backdrop.
         val glow by animateColorAsState(
-            when (linkState) { LinkState.Active -> K.mint; LinkState.Connecting -> K.cyan; else -> K.bgGlow },
+            when (linkState) {
+                LinkState.Active -> LocalNoirColors.current.connected
+                LinkState.Connecting -> LocalNoirColors.current.accent
+                else -> if (isGlass) DesignTokens.glassAmbientTop else K.bgGlow
+            },
             tween(240), label = "glow"
         )
-        Box(Modifier.fillMaxWidth().height(420.dp).background(
-            Brush.verticalGradient(listOf(glow.copy(alpha = if (linkState == LinkState.Active || linkState == LinkState.Connecting) .14f else .9f), Color.Transparent))
+        Box(Modifier.fillMaxWidth().height(460.dp).background(
+            Brush.verticalGradient(listOf(glow.copy(alpha = when {
+                linkState == LinkState.Active || linkState == LinkState.Connecting -> if (isGlass) .24f else .14f
+                isGlass -> .45f
+                else -> .9f
+            }), Color.Transparent))
         ))
+        if (isGlass) {
+            Box(Modifier.fillMaxSize().background(
+                Brush.verticalGradient(listOf(Color.Transparent, DesignTokens.glassAmbientBottom.copy(alpha = .35f)))
+            ))
+        }
         Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
             if (wideNavigation) {
                 NavigationRail(
@@ -774,19 +790,35 @@ private val navigationItems = appTabLabels.zip(
 
 @Composable
 private fun BottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
-    val shape = RoundedCornerShape(26.dp)
+    val colors = LocalNoirColors.current
+    val isGlass = LocalAppTheme.current == AppTheme.Glass
+    val shape = if (isGlass) CircleShape else RoundedCornerShape(26.dp)
+    val itemShape = if (isGlass) CircleShape else RoundedCornerShape(20.dp)
+    val containerMod = modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+        .padding(horizontal = if (isGlass) 22.dp else 20.dp, vertical = 12.dp).fillMaxWidth()
+        .selectableGroup().clip(shape).background(if (isGlass) colors.surface else K.surface)
+    val rimMod = if (isGlass) {
+        containerMod
+            .background(DesignTokens.glassCardSheen)
+            .border(DesignTokens.hairline, DesignTokens.glassRimBrush, shape)
+            .padding(6.dp)
+    } else {
+        containerMod.border(1.dp, K.stroke, shape).padding(6.dp)
+    }
     Row(
-        modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-            .padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth()
-            .selectableGroup().clip(shape).background(K.surface).border(1.dp, K.stroke, shape).padding(6.dp),
+        rimMod,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         for ((index, item) in navigationItems.withIndex()) {
             val active = index == selected
-            val bg by animateColorAsState(if (active) K.mint.copy(alpha = .12f) else Color.Transparent, label = "nav")
-            val fg by animateColorAsState(if (active) K.mint else K.muted, label = "navFg")
+            val bg by animateColorAsState(
+                if (active) colors.accent.copy(alpha = if (isGlass) .18f else .12f) else Color.Transparent,
+                label = "nav"
+            )
+            val fg by animateColorAsState(if (active) colors.accent else colors.textSecondary, label = "navFg")
             Column(
-                Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(20.dp)).background(bg)
+                Modifier.weight(1f).heightIn(min = 52.dp).clip(itemShape).background(bg)
+                    .then(if (isGlass && active) Modifier.border(DesignTokens.hairline, Color(0x30FFFFFF), itemShape) else Modifier)
                     .selectable(selected = active, role = Role.Tab) { onSelect(index) }
                     .padding(horizontal = 2.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

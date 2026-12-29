@@ -21,6 +21,10 @@ import androidx.compose.ui.text.font.FontWeight
 val LocalNoirColors: ProvidableCompositionLocal<NoirColors> =
     compositionLocalOf { DesignTokens.noir }
 
+/** Active [AppTheme] so shared components can opt into translucent glass chrome. */
+val LocalAppTheme: ProvidableCompositionLocal<AppTheme> =
+    compositionLocalOf { AppTheme.Noir }
+
 /**
  * App theme entry point. Provides [LocalNoirColors] for UiKit/screens and a
  * Material3 color scheme, typography and shapes mapped from [DesignTokens],
@@ -67,7 +71,7 @@ fun NoirTheme(
             scrim = DesignTokens.scrim
         )
     }
-    CompositionLocalProvider(LocalNoirColors provides colors) {
+    CompositionLocalProvider(LocalNoirColors provides colors, LocalAppTheme provides theme) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography(

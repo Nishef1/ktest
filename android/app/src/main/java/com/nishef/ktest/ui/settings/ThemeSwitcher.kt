@@ -18,7 +18,7 @@ internal fun ThemeSwitcher(theme: AppTheme, onThemeChange: (AppTheme) -> Unit) {
     Panel {
         SectionLabel("Appearance")
         Text("Theme", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        Text("Noir is the default. The choice applies immediately and is saved for the next launch.",
+        Text("Glass gives an iOS-style translucent liquid-glass look with floating pill navigation. Noir is the default.",
             color = K.muted, fontSize = 12.sp, lineHeight = 17.sp)
         Segmented(
             AppTheme.values().map { it.name to it.name },
