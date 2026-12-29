@@ -152,6 +152,9 @@ func concat(parts [][]byte) []byte {
 // differ only in how the ClientHello is cut. They add no external process.
 func DesyncUpstreams() []Upstream {
 	v4 := []Upstream{
+		{Name: "self: SNI-midpoint split (tls_split)", LocalDNS: true, Send: func(c net.Conn, f []byte) error {
+			return SendTLSSplit(c, f, false)
+		}},
 		{Name: "self: SNI split over 2 TCP segments", LocalDNS: true, Send: func(c net.Conn, f []byte) error {
 			cuts := cutsInSNI(f, 1)
 			if len(cuts) == 0 {
