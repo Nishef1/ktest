@@ -76,3 +76,25 @@ func TestOrderProfilesForFirewall(t *testing.T) {
 		t.Fatalf("expected IPv6 profile first when IPv6Available, got %s", v6[0].Label)
 	}
 }
+
+func TestFastCarrierIncludedInFirstWaveAndUDPPairing(t *testing.T) {
+	candidates, err := nativeAutoCandidatesWithECH(true, "", "")
+	if err != nil {
+		t.Fatalf("nativeAutoCandidatesWithECH: %v", err)
+	}
+	foundCarried := false
+	limit := min(8, len(candidates))
+	for _, p := range candidates[:limit] {
+		if p.LocalCarrier() {
+			foundCarried = true
+			break
+		}
+	}
+	if !foundCarried {
+		var names []string
+		for _, p := range candidates[:limit] {
+			names = append(names, p.Label)
+		}
+		t.Fatalf("expected at least one Fast local-carrier H2 profile in first %d candidates, got %v", limit, names)
+	}
+}

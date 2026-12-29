@@ -181,21 +181,40 @@ func nativeAutoCandidatesWithECHAndPrivateDir(viaCarrier bool, ech, ip, privateD
 		return nil, errors.New("no compatible WARP transport for this carrier")
 	}
 	// The native startup budget is shared across candidates. Probe the
-	// simplest, no-ECH profile of each independent transport first; without
-	// this a set of H2/ECH variants can exhaust the startup budget before H3
-	// or WireGuard is even attempted. Preserve the remaining candidates.
+	// simplest, no-ECH profile of each independent transport first — and when
+	// Fast/exit-node carriers are present, include one carried H2 and one
+	// udp-noise H3/WireGuard variant in the first wave so anti-DPI carriers
+	// are never starved behind direct variants.
 	methods := make(map[string]bool)
+	carriedMethods := make(map[string]bool)
+	exitNodeMethods := make(map[string]bool)
 	ordered := make([]aether.Profile, 0, len(candidates))
 	taken := make([]bool, len(candidates))
 	for i, p := range candidates {
+		if p.Has("--ech") {
+			continue
+		}
 		key := p.Method()
 		if p.Has("-6") {
 			key += "/ipv6"
 		}
-		if p.Has("--ech") || methods[key] {
-			continue
+		switch {
+		case p.LocalCarrier():
+			if carriedMethods[key] {
+				continue
+			}
+			carriedMethods[key] = true
+		case p.ExitNode() != "":
+			if exitNodeMethods[key] {
+				continue
+			}
+			exitNodeMethods[key] = true
+		default:
+			if methods[key] {
+				continue
+			}
+			methods[key] = true
 		}
-		methods[key] = true
 		taken[i] = true
 		ordered = append(ordered, p)
 	}

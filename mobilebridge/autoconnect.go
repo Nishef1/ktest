@@ -241,9 +241,20 @@ func orderProfilesForFirewall(profiles []aether.Profile, fw pathdiag.FirewallPro
 		if fw.UDP15PacketDrop {
 			if method == "masque-h3" {
 				s += 20
+				if p.ExitNode() == "udp-noise" {
+					// Equivalent of Fast anti-DPI for UDP/H3: noise + STUN opener + resilience.
+					s -= 8
+				}
 			} else if method == "masque-h2" {
 				s -= 10
 			}
+		}
+		if fw.UploadPacketThrottle && p.LocalCarrier() && (method == "masque-h2" || method == "gool-h2" || method == "mim-h2") {
+			// Give carried TCP Fast anti-DPI a fair edge when direct H2 is throttled.
+			s -= 5
+		}
+		if p.ExitNode() == "udp-noise" && (method == "wireguard" || method == "gool-h3") {
+			s -= 3
 		}
 		if pen := penalties[p.Label]; pen > 0 {
 			s += pen
