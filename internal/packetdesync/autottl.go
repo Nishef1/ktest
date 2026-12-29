@@ -186,18 +186,62 @@ func (c *AutoTTLCache) LoadOrCalibrate(ctx context.Context, networkKey string, p
 // network fingerprint.
 var DefaultAutoTTLCache = NewAutoTTLCache(DefaultAutoTTLCacheTTL)
 
+var (
+	activeNetworkKeyMu sync.RWMutex
+	activeNetworkKey   string
+)
+
+// SetActiveNetworkKey records the current network fingerprint so live
+// ResolveZeroCopyTTL calls without an explicit NetworkKey cache per network.
+func SetActiveNetworkKey(key string) {
+	activeNetworkKeyMu.Lock()
+	activeNetworkKey = key
+	activeNetworkKeyMu.Unlock()
+}
+
+// ActiveNetworkKey returns the current process-wide network fingerprint key.
+func ActiveNetworkKey() string {
+	activeNetworkKeyMu.RLock()
+	defer activeNetworkKeyMu.RUnlock()
+	return activeNetworkKey
+}
+
 // ResolveZeroCopyTTL applies a cached or freshly calibrated TTL to cfg when
-// cfg.DecoyTTL is unset (<= 0). Explicit user TTL values are preserved.
+// cfg.DecoyTTL is unset (<= 0). When probe is nil, it falls back to the
+// platform's default live TTL prober (active on Linux/Android >= 4.19; clean
+// no-op on other platforms). Explicit user TTL values are preserved.
 func ResolveZeroCopyTTL(ctx context.Context, cfg ZeroCopyConfig, networkKey string, probe TTLProbeFunc) ZeroCopyConfig {
 	if cfg.DecoyTTL > 0 {
 		return cfg.Normalized()
+	}
+	if networkKey == "" {
+		networkKey = cfg.NetworkKey
+	}
+	if networkKey == "" {
+		networkKey = ActiveNetworkKey()
 	}
 	if cached, ok := DefaultAutoTTLCache.Get(networkKey); ok && cached.Found {
 		cfg.DecoyTTL = cached.TTL
 		return cfg.Normalized()
 	}
+	if probe == nil {
+		decoySNI := cfg.DecoySNI
+		if decoySNI == "" {
+			decoySNI = DefaultDecoySNI
+		}
+		realSNI := "www.chess.com"
+		if decoySNI == "www.chess.com" {
+			realSNI = DefaultDecoySNI
+		}
+		probe = defaultLiveTTLProbe(LiveTTLProbeConfig{
+			DecoySNI: decoySNI,
+			RealSNI:  realSNI,
+		})
+	}
 	if probe != nil {
-		if res, _, err := DefaultAutoTTLCache.LoadOrCalibrate(ctx, networkKey, probe); err == nil && res.Found {
+		if res, err := CalibrateDecoyTTLBounded(ctx, DefaultAutoTTLBudget, probe); err == nil && res.Found {
+			res.NetworkKey = networkKey
+			DefaultAutoTTLCache.Set(networkKey, res)
 			cfg.DecoyTTL = res.TTL
 			return cfg.Normalized()
 		}

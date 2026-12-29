@@ -20,6 +20,7 @@ import (
 
 	"github.com/Nishef1/ktest/internal/connectionsession"
 	"github.com/Nishef1/ktest/internal/front"
+	"github.com/Nishef1/ktest/internal/packetdesync"
 	"github.com/Nishef1/ktest/internal/quickcheck"
 	"github.com/Nishef1/ktest/internal/routeplan"
 	"github.com/Nishef1/ktest/internal/smartproxy"
@@ -61,6 +62,7 @@ func SetRouteNetworkToken(token string) error {
 	routeNetworkMu.Lock()
 	routeNetworkToken = token
 	routeNetworkMu.Unlock()
+	packetdesync.SetActiveNetworkKey(token)
 	return nil
 }
 

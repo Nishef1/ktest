@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Nishef1/ktest/internal/packetdesync"
 	"github.com/Nishef1/ktest/internal/tlsshape"
 )
 
@@ -68,7 +69,9 @@ func coreFingerprint(base string) string {
 func networkSignature(ctx context.Context) string {
 	if key := os.Getenv("KTEST_NETWORK_ID"); key != "" {
 		sum := sha256.Sum256([]byte(key))
-		return hex.EncodeToString(sum[:16])
+		sig := hex.EncodeToString(sum[:16])
+		packetdesync.SetActiveNetworkKey(sig)
+		return sig
 	}
 	if ctx.Err() != nil {
 		return ""
@@ -79,7 +82,9 @@ func networkSignature(ctx context.Context) string {
 	}
 	sort.Strings(facts)
 	sum := sha256.Sum256([]byte(strings.Join(facts, "\n")))
-	return hex.EncodeToString(sum[:16])
+	sig := hex.EncodeToString(sum[:16])
+	packetdesync.SetActiveNetworkKey(sig)
+	return sig
 }
 
 func readNetworkCache() (networkCache, error) {
