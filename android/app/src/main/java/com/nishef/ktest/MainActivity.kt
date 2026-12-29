@@ -843,14 +843,20 @@ private fun BottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier
         for ((index, item) in navigationItems.withIndex()) {
             val active = index == selected
             val interaction = remember { MutableInteractionSource() }
+            val isLight = LocalAppTheme.current == AppTheme.Light
+            val activePillBg = when {
+                isLight -> Color(0xFF14181E)
+                LocalAppTheme.current == AppTheme.Noir -> Color(0xFFF5F6FA)
+                else -> Color(0xFFF2F5FA)
+            }
+            val activeFg = if (isLight) Color.White else Color(0xFF0A0D12)
             val bg by animateColorAsState(
-                if (active) colors.accent.copy(alpha = if (isGlass) .20f else .12f) else Color.Transparent,
+                if (active) activePillBg else Color.Transparent,
                 label = "nav"
             )
-            val fg by animateColorAsState(if (active) colors.accent else colors.textSecondary, label = "navFg")
+            val fg by animateColorAsState(if (active) activeFg else colors.textSecondary, label = "navFg")
             Column(
                 Modifier.weight(1f).pressSpring(interaction, 0.94f).heightIn(min = 52.dp).clip(itemShape).background(bg)
-                    .then(if (isGlass && active) Modifier.border(DesignTokens.hairline, Color(0x45FFFFFF), itemShape) else Modifier)
                     .selectable(selected = active, interactionSource = interaction, indication = null, role = Role.Tab) { onSelect(index) }
                     .padding(horizontal = 2.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

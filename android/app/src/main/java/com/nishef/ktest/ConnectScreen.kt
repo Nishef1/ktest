@@ -120,8 +120,28 @@ internal fun ConnectScreen(
         // on compact phones so the user need not scroll before connecting.
         val verifiedExit = remember(exitReport) { runCatching { JSONObject(exitReport) }.getOrNull() }
         val exitConfirmed = state == LinkState.Active && !verifiedExit?.optString("ip").isNullOrBlank()
-        Hero(activeMode, state, status.optString("method"), verifiedExit?.optString("country").orEmpty(), coverage, vpnActive, exitConfirmed, exitBusy, exitError, error != null, connectBlocked, routePlan.manualBusy, servicePhase, connectedAt,
-            activeMode.id == "aether" && shaping.quickDirty(nativeMethod), onPower)
+        CarbonHero(
+            mode = activeMode,
+            nativeMethod = nativeMethod,
+            activeMethod = status.optString("method"),
+            state = state,
+            countryCode = verifiedExit?.optString("country").orEmpty(),
+            cityName = verifiedExit?.optString("city").orEmpty(),
+            rttMs = status.optLong("last_route_ms", 0L).takeIf { it > 0L } ?: status.optLong("last_connect_ms", 0L),
+            coverage = coverage,
+            vpnActive = vpnActive,
+            exitConfirmed = exitConfirmed,
+            exitBusy = exitBusy,
+            exitError = exitError,
+            failed = error != null,
+            connectBlocked = connectBlocked,
+            manualTesting = routePlan.manualBusy,
+            servicePhase = servicePhase,
+            connectedAt = connectedAt,
+            aetherQuickDirty = activeMode.id == "aether" && shaping.quickDirty(nativeMethod),
+            onPower = onPower,
+            onOpenProtocols = { allProtocolsOpen = true }
+        )
         if (state == LinkState.Active || state == LinkState.Connecting) {
             AutoConnectBadge(active = true)
         }
@@ -171,19 +191,6 @@ internal fun ConnectScreen(
                 }
             }
             ModeCard(activeMode, !locked, onMode)
-            Panel(padding = DesignTokens.space14, onClick = { allProtocolsOpen = true }) {
-                val colors = LocalNoirColors.current
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconTile(KIcons.Bolt, colors.accent, 36.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("All protocols · Ping & sort", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Test every protocol & variant together, then pick the fastest",
-                            color = colors.textSecondary, fontSize = 12.sp)
-                    }
-                    Icon(KIcons.ChevronRight, null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
-                }
-            }
             if (activeMode.available && activeMode.id in setOf("psiphon", "balanced", "fast")) {
                 ShapingShortcuts(shaping, !locked, onShaping)
             }
@@ -214,6 +221,22 @@ internal fun ConnectScreen(
         }
         PublicIpPanel(active, destinationFamily, !locked || active, verifiedExit, exitBusy, exitError)
         if (active) {
+            if (status.optInt("tcp_attempts") > 0 || status.optInt("udp_associations") > 0) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Panel(modifier = Modifier.weight(1f), padding = 14.dp) {
+                        val colors = LocalNoirColors.current
+                        Text("TCP SESSIONS", color = colors.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
+                        Text("${status.optInt("tcp_attempts")}", color = colors.textPrimary, fontSize = 20.sp, fontFamily = K.mono, fontWeight = FontWeight.SemiBold)
+                        Text("${status.optInt("tcp_failures")} failed", color = if (status.optInt("tcp_failures") > 0) colors.error else colors.connected, fontSize = 11.sp)
+                    }
+                    Panel(modifier = Modifier.weight(1f), padding = 14.dp) {
+                        val colors = LocalNoirColors.current
+                        Text("UDP SESSIONS", color = colors.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
+                        Text("${status.optInt("udp_associations")}", color = colors.textPrimary, fontSize = 20.sp, fontFamily = K.mono, fontWeight = FontWeight.SemiBold)
+                        Text("${status.optInt("udp_failures")} failed", color = if (status.optInt("udp_failures") > 0) colors.error else colors.connected, fontSize = 11.sp)
+                    }
+                }
+            }
             if (coverage != "proxy" && vpnActive) {
                 Panel {
                     SectionLabel("Active VPN")
@@ -325,81 +348,6 @@ internal fun ActivePacketDetails(report: JSONObject, ipv6RouteInstalled: Boolean
     Note("Underlying network follows Android. Packet readiness does not independently verify device traffic.")
 }
 
-@Composable
-private fun Hero(
-    mode: ConnectionMode, state: LinkState, method: String, country: String,
-    coverage: String, vpnActive: Boolean, exitConfirmed: Boolean, exitBusy: Boolean, exitError: String, failed: Boolean, connectBlocked: Boolean, manualTesting: Boolean,
-    servicePhase: String, connectedAt: Long, aetherQuickDirty: Boolean, onPower: () -> Unit
-) {
-    val colors = LocalNoirColors.current
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        val coverageHealthy = coverage == "proxy" || vpnActive
-        val verifying = state == LinkState.Active && !exitConfirmed && exitBusy
-        val verificationFailed = state == LinkState.Active && !exitConfirmed && !exitBusy && exitError.isNotBlank()
-        val orbFailed = verificationFailed || (failed && state in setOf(LinkState.Idle, LinkState.Unavailable)) || (state == LinkState.Active && !coverageHealthy)
-        PowerOrb(state, exitConfirmed && coverageHealthy, verifying, orbFailed, connectBlocked, onPower)
-        Spacer(Modifier.height(14.dp))
-        Text(
-            when (state) {
-                LinkState.Active -> when {
-                    !coverageHealthy -> "VPN inactive"
-                    verifying -> "Verifying connection…"
-                    verificationFailed -> "Exit verification failed"
-                    !exitConfirmed -> "Route ready · IP unverified"
-                    coverage != "proxy" -> "VPN active"
-                    else -> "Connected"
-                }
-                LinkState.Connecting -> if (servicePhase == "recovering") "Recovering…" else "Connecting…"
-                LinkState.Disconnecting -> "Disconnecting…"
-                LinkState.Unavailable -> "Not available yet"
-                LinkState.Idle -> if (manualTesting) "Testing routes…" else if (connectBlocked) "Connection paused" else if (orbFailed) "Connection failed" else if (aetherQuickDirty) "Save & connect" else "Tap to connect"
-            },
-            color = colors.textPrimary, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.7).sp,
-            textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp)
-                .semantics { liveRegion = LiveRegionMode.Polite }
-        )
-        when {
-            state == LinkState.Active && exitConfirmed && coverageHealthy && connectedAt > 0L -> {
-                Spacer(Modifier.height(6.dp))
-                Uptime(connectedAt)
-            }
-            state == LinkState.Unavailable -> {
-                Spacer(Modifier.height(6.dp))
-                Text(mode.limitation.ifBlank { "This desktop core has not been ported." },
-                    color = colors.probing, fontSize = 13.sp, textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 24.dp))
-            }
-            state == LinkState.Idle -> {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    if (manualTesting) "Offline manual test · no VPN started"
-                    else "${mode.title} · " + when (coverage) {
-                        "vpn" -> "VPN coverage"
-                        "both" -> "VPN + local proxy"
-                        else -> "proxy apps only"
-                    },
-                    color = colors.textSecondary, fontSize = 13.sp, textAlign = TextAlign.Center
-                )
-            }
-        }
-        if (state == LinkState.Active && exitConfirmed && coverageHealthy) {
-            Spacer(Modifier.height(12.dp))
-            @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(horizontal = 16.dp)
-            ) {
-                val code = country.trim().uppercase()
-                val flag = code.takeIf { it.length == 2 && it.all { ch -> ch in 'A'..'Z' } }?.let(::flagOf)
-                Tag(if (flag == null) mode.title else "$flag ${mode.title}", colors.connected)
-                Tag(if (coverage == "proxy") "Local proxy" else "Packet VPN active", colors.accent)
-                if (method.isNotBlank()) Tag(method, colors.accent)
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ShapingShortcuts(shaping: AetherTlsState, enabled: Boolean, onOpen: (String) -> Unit) {
@@ -419,135 +367,6 @@ private fun ShapingShortcuts(shaping: AetherTlsState, enabled: Boolean, onOpen: 
                 AssistChip(onClick = { onOpen(axis) }, label = { Text(title) }, enabled = enabled,
                     trailingIcon = { Icon(KIcons.ChevronRight, null, modifier = Modifier.size(14.dp)) })
             }
-        }
-    }
-}
-
-@Composable
-private fun Uptime(since: Long) {
-    var now by remember(since) { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
-    if (since > 0L) {
-        WhileVisible {
-            while (true) { now = android.os.SystemClock.elapsedRealtime(); delay(1000) }
-        }
-    }
-    Text(
-        if (since > 0) formatDuration(((now - since) / 1000).coerceAtLeast(0)) else "Local proxy active",
-        color = LocalNoirColors.current.connected, fontSize = 15.sp, fontFamily = K.mono, fontWeight = FontWeight.Medium
-    )
-}
-
-@Composable
-private fun PowerOrb(state: LinkState, exitConfirmed: Boolean, verifying: Boolean, failed: Boolean, connectBlocked: Boolean, onClick: () -> Unit) {
-    val colors = LocalNoirColors.current
-    val isGlass = LocalAppTheme.current == AppTheme.Glass
-    val active = state == LinkState.Active
-    val connecting = state == LinkState.Connecting
-    val busy = connecting || verifying || state == LinkState.Disconnecting
-    val enabled = active || connecting ||
-        (state != LinkState.Disconnecting && state != LinkState.Unavailable && !connectBlocked)
-    val interaction = remember { MutableInteractionSource() }
-    val iconColor by animateColorAsState(
-        if (failed) colors.error else if (verifying) colors.probing else when (state) {
-            LinkState.Active -> if (exitConfirmed) colors.connected else colors.probing
-            LinkState.Connecting -> colors.accent
-            LinkState.Disconnecting -> colors.probing
-            LinkState.Idle -> if (connectBlocked) colors.textSecondary.copy(alpha = 0.6f) else colors.textPrimary
-            LinkState.Unavailable -> colors.textSecondary.copy(alpha = 0.5f)
-        },
-        tween(160), label = "orbIcon"
-    )
-    // Keep the stable connected state static to avoid continuous redraws.
-    val motion = if (busy) {
-        val transition = rememberInfiniteTransition(label = "orb")
-        transition.animateFloat(0f, 1f, infiniteRepeatable(
-            tween(820, easing = LinearEasing)), label = "orbMotion")
-    } else null
-    // The main action stays visible on compact-height and landscape phones.
-    val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
-    val orbSize = when {
-        screenHeight < 600 -> 168.dp
-        screenHeight < 760 -> 196.dp
-        else -> 232.dp
-    }
-    Box(
-        Modifier.size(orbSize)
-            .pressSpring(interaction, 0.94f)
-            .semantics { contentDescription = when (state) {
-                LinkState.Active -> if (verifying) "Cancel verification and disconnect" else "Disconnect"; LinkState.Connecting -> "Cancel connection"
-                LinkState.Disconnecting -> "Disconnecting"
-                LinkState.Unavailable -> "Mode unavailable"
-                LinkState.Idle -> if (connectBlocked) "Connect unavailable while route work is pending" else "Connect"
-            } }
-            .clip(CircleShape)
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val r = size.minDimension / 2
-            val glow = if (failed) colors.error else when (state) {
-                LinkState.Active -> if (exitConfirmed) colors.connected else colors.probing
-                LinkState.Connecting -> colors.accent
-                LinkState.Disconnecting -> colors.probing
-                else -> if (isGlass) colors.accent else colors.border
-            }
-            drawCircle(
-                Brush.radialGradient(
-                    listOf(glow.copy(alpha = if (active || busy) 0.30f else if (isGlass) 0.14f else 0.08f), Color.Transparent),
-                    center, r
-                ), r
-            )
-            if (active || isGlass) {
-                drawCircle(glow.copy(alpha = if (active) 0.22f else 0.10f), r * 0.90f, style = Stroke(1.2.dp.toPx()))
-            }
-            val ringR = r * 0.72f
-            val ringTopLeft = Offset(center.x - ringR, center.y - ringR)
-            val ringSize = Size(ringR * 2, ringR * 2)
-            drawCircle(if (isGlass) Color(0x24FFFFFF) else colors.border, ringR, style = Stroke(if (isGlass) 4.dp.toPx() else 6.dp.toPx()))
-            when {
-                failed -> drawCircle(colors.error, ringR, style = Stroke(5.dp.toPx()))
-                active && !verifying -> drawCircle(Brush.sweepGradient(
-                    if (exitConfirmed) listOf(colors.connected, colors.accent, colors.connected)
-                    else listOf(colors.probing, colors.textSecondary, colors.probing),
-                    center), ringR, style = Stroke(5.dp.toPx()))
-                busy -> rotate((motion?.value ?: 0f) * 360f) {
-                    val progressColor = if (verifying || state == LinkState.Disconnecting) colors.probing else colors.accent
-                    drawArc(Brush.sweepGradient(listOf(Color.Transparent, progressColor, progressColor), center),
-                        0f, 300f, false, ringTopLeft, ringSize, style = Stroke(5.dp.toPx(), cap = StrokeCap.Round))
-                }
-            }
-            val domeR = r * 0.60f
-            drawCircle(
-                Brush.radialGradient(
-                    if (isGlass) listOf(Color(0x55FFFFFF), colors.surface, colors.card)
-                    else listOf(colors.surface, colors.card),
-                    center.copy(y = center.y - r * 0.26f), r * 0.78f
-                ), domeR
-            )
-            if (isGlass) {
-                // Crisp iOS Liquid-Glass top specular rim catching light across the dome.
-                val domeTL = Offset(center.x - domeR, center.y - domeR)
-                val domeSize = Size(domeR * 2, domeR * 2)
-                drawArc(
-                    Brush.verticalGradient(listOf(Color(0x78FFFFFF), Color.Transparent)),
-                    200f, 140f, false, domeTL, domeSize, style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round)
-                )
-            }
-            drawCircle(
-                if (active || failed) glow.copy(alpha = 0.42f) else if (isGlass) Color(0x38FFFFFF) else colors.border,
-                domeR, style = Stroke(1.dp.toPx())
-            )
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(KIcons.Power, null, tint = iconColor, modifier = Modifier.size(if (screenHeight < 600) 38.dp else 46.dp))
-            Text(when (state) {
-                LinkState.Active -> if (verifying) "Cancel" else "Disconnect"
-                LinkState.Connecting -> "Cancel"
-                LinkState.Disconnecting -> "Stopping"
-                LinkState.Unavailable -> "Unavailable"
-                LinkState.Idle -> if (connectBlocked) "Wait" else "Connect"
-            }, color = iconColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
