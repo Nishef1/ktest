@@ -110,9 +110,11 @@ internal fun ConnectScreen(
     destinationFamily: String, onDestinationFamily: (String) -> Unit,
     onMode: (String) -> Unit, onPower: () -> Unit, onCopy: (String) -> Unit,
     shaping: AetherTlsState, onShaping: (String) -> Unit, onSaveAether: () -> Unit,
-    onOpenRoutes: (String) -> Unit = {}
+    onOpenRoutes: (String) -> Unit = {},
+    onSelectProtocol: (mode: String, method: String) -> Unit = { _, _ -> }
 ) {
     val locked = state == LinkState.Active || state == LinkState.Connecting || state == LinkState.Disconnecting || routePlan.busy || connectBlocked
+    var allProtocolsOpen by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // Connection is the primary action; keep it above network diagnostics
         // on compact phones so the user need not scroll before connecting.
@@ -169,6 +171,19 @@ internal fun ConnectScreen(
                 }
             }
             ModeCard(activeMode, !locked, onMode)
+            Panel(padding = DesignTokens.space14, onClick = { allProtocolsOpen = true }) {
+                val colors = LocalNoirColors.current
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(KIcons.Bolt, colors.accent, 36.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("All protocols · Ping & sort", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Test every protocol & variant together, then pick the fastest",
+                            color = colors.textSecondary, fontSize = 12.sp)
+                    }
+                    Icon(KIcons.ChevronRight, null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                }
+            }
             if (activeMode.available && activeMode.id in setOf("psiphon", "balanced", "fast")) {
                 ShapingShortcuts(shaping, !locked, onShaping)
             }
@@ -263,6 +278,15 @@ internal fun ConnectScreen(
             }
         }
         if (coverage == "proxy") UsagePanel()
+    }
+    if (allProtocolsOpen) {
+        ProtocolPingSheet(
+            activeMode = activeMode.id,
+            activeMethod = nativeMethod,
+            canPick = !locked,
+            onPick = onSelectProtocol,
+            onDismiss = { allProtocolsOpen = false }
+        )
     }
 }
 

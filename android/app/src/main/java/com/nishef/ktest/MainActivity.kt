@@ -309,6 +309,23 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             .setPrimaryClip(ClipData.newPlainText("KTest", text))
     }
+    val selectProtocol: (String, String) -> Unit = { pickedMode, pickedMethod ->
+        if (offline && !routeTargets.busy) {
+            modeId = pickedMode
+            upstream = prefs.getString("upstream_$pickedMode", "") ?: ""
+            val resolved = validNativeMethod(pickedMode, pickedMethod)
+            nativeMethod = resolved
+            prefs.edit()
+                .putString("mode", pickedMode)
+                .putString("method_$pickedMode", resolved)
+                .apply()
+            settings.tls.quickError = ""
+            settings.tls.quickMessage = ""
+            error = null
+            ProxyService.lastError = null
+            selectTab(TAB_CONNECT)
+        }
+    }
     val openUrl: (String) -> Unit = { url ->
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     }
@@ -692,7 +709,8 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                             onOpenRoutes = { section ->
                                 routesSection = section
                                 selectTab(TAB_ROUTES)
-                            }
+                            },
+                            onSelectProtocol = selectProtocol
                         )
                         TAB_ROUTES -> RoutesScreen(
                             section = routesSection,
@@ -711,7 +729,10 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                             onTargetsChanged = {
                                 routePlan.changedProfileAt = routePlan.report?.optJSONObject("profile")?.optString("completed_at").orEmpty()
                             },
-                            preferences = prefs
+                            preferences = prefs,
+                            activeMode = activeMode.id,
+                            activeMethod = proxySnapshot.activeSettings?.requestedMethod ?: nativeMethod,
+                            onSelectProtocol = selectProtocol
                         )
                         TAB_TOOLS -> ToolsScreen(tools, scope, copy, offlineAllowed = offline,
                             scanAllowed = offline && routeStatusReady && !routeTargets.busy,

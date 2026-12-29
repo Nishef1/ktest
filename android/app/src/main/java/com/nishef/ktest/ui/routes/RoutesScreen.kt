@@ -16,13 +16,26 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nishef.ktest.ui.theme.DesignTokens
+import com.nishef.ktest.ui.theme.LocalNoirColors
 import kotlinx.coroutines.CoroutineScope
 
 @Composable
@@ -34,8 +47,12 @@ internal fun RoutesScreen(
     routeTargets: RouteTargetsState, scope: CoroutineScope, privateDir: String,
     targetsEditable: Boolean, canStart: () -> Boolean, caFingerprint: String,
     onTargetsChanged: () -> Unit,
-    preferences: SharedPreferences
+    preferences: SharedPreferences,
+    activeMode: String = "aether",
+    activeMethod: String = "auto",
+    onSelectProtocol: (mode: String, method: String) -> Unit = { _, _ -> }
 ) {
+    var allProtocolsOpen by remember { mutableStateOf(false) }
     // Same saved-values mirror Settings used for SplitAppsPanel, so edits
     // saved here (or in the legacy Settings categories) are reflected live.
     var savedValues by remember(preferences) { mutableStateOf(preferences.all) }
@@ -51,6 +68,32 @@ internal fun RoutesScreen(
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ScreenTitle("Routes", "Routing rules and split tunneling.")
+        Panel(padding = DesignTokens.space14, onClick = { allProtocolsOpen = true }) {
+            val colors = LocalNoirColors.current
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconTile(KIcons.Bolt, colors.accent, 36.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "All protocols · Ping & sort",
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "Compare every protocol & variant concurrently",
+                        color = colors.textSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+                Icon(
+                    KIcons.ChevronRight,
+                    null,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
         Segmented(routesSections, section, onSectionChange)
         AnimatedContent(
             targetState = section,
@@ -78,5 +121,14 @@ internal fun RoutesScreen(
                 }
             }
         }
+    }
+    if (allProtocolsOpen) {
+        ProtocolPingSheet(
+            activeMode = activeMode,
+            activeMethod = activeMethod,
+            canPick = targetsEditable,
+            onPick = onSelectProtocol,
+            onDismiss = { allProtocolsOpen = false }
+        )
     }
 }
