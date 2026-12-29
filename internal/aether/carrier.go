@@ -71,14 +71,17 @@ func (p Profile) ExitNode() string {
 // OwnedUpstream reports whether the profile's upstream is one KTest starts.
 func (p Profile) OwnedUpstream() bool { return p.LocalCarrier() || p.ExitNode() != "" }
 
-// ExitNodePreset is PattNG's finalMask preset for a WARP method: a TCP
-// ClientHello mask for the HTTP/2 MASQUE families and UDP noise for every
-// UDP transport. Psiphon, Tor and unknown methods get none.
+// ExitNodePreset is the finalMask preset for a WARP method: a TCP
+// ClientHello mask for the HTTP/2 MASQUE families, the STUN/QUIC-v2 opener
+// for HTTP/3 MASQUE families (avoiding a 24-packet noise flood before QUIC),
+// and UDP noise for WireGuard transports. Psiphon, Tor and unknown methods get none.
 func ExitNodePreset(method string) string {
 	switch method {
 	case "masque-h2", "gool-h2", "mim-h2":
 		return "tlshello-0-len"
-	case "masque-h3", "gool-h3", "mim-h3", "wireguard", "wiw":
+	case "masque-h3", "gool-h3", "mim-h3":
+		return "udp-stun"
+	case "wireguard", "wiw":
 		return "udp-noise"
 	}
 	return ""

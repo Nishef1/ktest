@@ -67,7 +67,7 @@ func TestExitNodeVariantsFollowPattNG(t *testing.T) {
 	if len(variants) != 8 {
 		t.Fatalf("variants = %d", len(variants))
 	}
-	want := map[int]string{1: "tlshello-0-len", 3: "udp-noise", 5: "udp-noise"}
+	want := map[int]string{1: "tlshello-0-len", 3: "udp-stun", 5: "udp-noise"}
 	for i, preset := range want {
 		if variants[i].ExitNode() != preset || !variants[i].OwnedUpstream() || variants[i].Method() != variants[i-1].Method() {
 			t.Fatalf("variant %d = %+v", i, variants[i])

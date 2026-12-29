@@ -47,6 +47,12 @@ func TestPresetsParse(t *testing.T) {
 			}
 			continue
 		}
+		if name == PresetUDPSTUN {
+			if len(m.UDP) != 0 || !m.STUNOpener.Enabled || m.STUNOpener.STUNCount != 2 || !m.STUNOpener.FakeQUICv2 || m.STUNOpener.JunkCount != 2 {
+				t.Fatalf("udp-stun = %+v", m)
+			}
+			continue
+		}
 		if len(m.TCP) != 2 || m.TCP[0].PacketsTo != 1 || m.TCP[1].PacketsFrom != 1 || m.TCP[1].MaxSplit != (Range{11, 11}) {
 			t.Fatalf("%s = %+v", name, m.TCP)
 		}

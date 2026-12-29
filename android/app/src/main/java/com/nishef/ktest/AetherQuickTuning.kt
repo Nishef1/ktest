@@ -3,8 +3,8 @@ package com.nishef.ktest
 internal data class AetherQuickControls(val serverName: Boolean, val opener: Boolean)
 
 internal fun aetherQuickControls(method: String): AetherQuickControls = when (method) {
-    "masque-h3", "gool-h3", "mim-h3" -> AetherQuickControls(true, true)
-    "auto", "masque-h2", "gool-h2", "mim-h2" -> AetherQuickControls(true, false)
+    "auto", "masque-h3", "gool-h3", "mim-h3" -> AetherQuickControls(true, true)
+    "masque-h2", "gool-h2", "mim-h2" -> AetherQuickControls(true, false)
     else -> AetherQuickControls(false, false)
 }
 

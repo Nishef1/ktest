@@ -160,7 +160,7 @@ func SupportsModernCore(version string) bool {
 }
 
 func applyTransportOptions(profiles []aether.Profile, o aether.TransportOptions, modern bool) []aether.Profile {
-	if o == (aether.TransportOptions{}) {
+	if o == (aether.TransportOptions{}) && !modern {
 		return profiles
 	}
 	out := make([]aether.Profile, 0, len(profiles))
@@ -209,7 +209,13 @@ func applyTransportOptions(profiles []aether.Profile, o aether.TransportOptions,
 			country = o.GoolExitLoc
 		}
 		exitLoc := p.ChainFlag() == "" && country != ""
-		opener := h3 && o.Opener != ""
+		// On Aether v2.5+ in automatic mode, explicitly enable the STUN opener
+		// for HTTP/3 transports unless the user or profile already chose one.
+		openerFlag := o.Opener
+		if modern && h3 && openerFlag == "" && o.Routes.AntiDPI == "" && !p.Has("--opener") {
+			openerFlag = "stun"
+		}
+		opener := h3 && openerFlag != ""
 		mtu := o.Routes.MTUForTransport(p.Transport())
 		if !modern && (handshake || nat64 || opener || mtu != "" || (gool && exitLoc)) {
 			continue
@@ -236,7 +242,7 @@ func applyTransportOptions(profiles []aether.Profile, o aether.TransportOptions,
 			p.Args = append(removeTLSFlags(p.Args, false, peerFlag, "--h2-peer"), peerFlag, peer)
 		}
 		if opener {
-			p.Args = append(removeTLSFlags(p.Args, false, "--opener"), "--opener", o.Opener)
+			p.Args = append(removeTLSFlags(p.Args, false, "--opener"), "--opener", openerFlag)
 		}
 		if mtu != "" {
 			p.MTU = mtu

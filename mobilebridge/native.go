@@ -183,7 +183,7 @@ func nativeAutoCandidatesWithECHAndPrivateDir(viaCarrier bool, ech, ip, privateD
 	// The native startup budget is shared across candidates. Probe the
 	// simplest, no-ECH profile of each independent transport first — and when
 	// Fast/exit-node carriers are present, include one carried H2 and one
-	// udp-noise H3/WireGuard variant in the first wave so anti-DPI carriers
+	// udp-stun / udp-noise H3/WireGuard variant in the first wave so anti-DPI carriers
 	// are never starved behind direct variants.
 	methods := make(map[string]bool)
 	carriedMethods := make(map[string]bool)

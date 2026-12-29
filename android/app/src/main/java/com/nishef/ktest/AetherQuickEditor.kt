@@ -106,7 +106,7 @@ internal fun AetherQuickEditor(
                     label = { Text(label) }, enabled = editOpener && controls.opener)
             }
         }
-        if (!modern) Note("HTTP/3 opener requires Aether 2.5 or newer.", Tone.Warn)
+        if (!modern) Note("Native Aether --opener requires 2.5+; KTest's built-in udp-stun exit-node still runs on H3.", Tone.Warn)
     }
     if (!shaping) Note("Enable connection shaping in Aether Settings to edit these options.", Tone.Warn)
     if (state.quickError.isNotEmpty()) Note(state.quickError, Tone.Danger)
@@ -117,7 +117,7 @@ internal fun AetherQuickEditor(
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AssistChip(onClick = { onAdvanced("fingerprint") }, label = { Text("Fingerprint") }, enabled = enabled)
-        if (!controls.opener) {
+        if (!controls.opener || method == "auto") {
             AssistChip(onClick = { onAdvanced("fragment") }, label = { Text("Fragment") }, enabled = enabled)
         }
     }

@@ -17,11 +17,11 @@ class AetherQuickTuningTest {
     }
 
     @Test
-    fun openerIsOnlyAvailableForExplicitSupportedHttp3Methods() {
-        for (method in listOf("masque-h3", "gool-h3", "mim-h3")) {
+    fun openerIsAvailableForAutoAndSupportedHttp3Methods() {
+        for (method in listOf("auto", "masque-h3", "gool-h3", "mim-h3")) {
             assertTrue(method, aetherQuickControls(method).opener)
         }
-        for (method in listOf("auto", "masque-h2", "gool-h2", "wireguard", "invalid-h3")) {
+        for (method in listOf("masque-h2", "gool-h2", "wireguard", "invalid-h3")) {
             assertFalse(method, aetherQuickControls(method).opener)
         }
     }

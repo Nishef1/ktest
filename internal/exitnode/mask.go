@@ -300,6 +300,7 @@ const (
 	PresetTLSHelloZero = "tlshello-0-len"
 	PresetTLSHello     = "tlshello"
 	PresetUDPNoise     = "udp-noise"
+	PresetUDPSTUN      = "udp-stun"
 )
 
 var presetJSON = map[string]string{
@@ -313,6 +314,11 @@ var presetJSON = map[string]string{
 ]}`,
 	PresetUDPNoise: `{"udp": [{"type": "noise", "settings": {"reset": "28", "noise": [` +
 		strings.TrimSuffix(strings.Repeat(`{"rand": "1200-1230", "delay": "10"},`, 24), ",") + `]}}]}`,
+	// PresetUDPSTUN opens QUIC/H3 UDP flows with 2x RFC 8489 STUN Binding
+	// Requests, a fake QUIC v2 probe (triggers Version Negotiation), and 2 small
+	// junk datagrams — without burning the ISP's ~15-packet drop budget on a
+	// 24-packet noise flood.
+	PresetUDPSTUN: `{"stunOpener": {"enabled": true, "stunCount": 2, "fakeQuicV2": true, "junkCount": 2, "resetSeconds": 25}}`,
 }
 
 // Preset returns a named PattNG preset.
@@ -325,4 +331,6 @@ func Preset(name string) (Mask, error) {
 }
 
 // Presets lists the preset names in PattNG's menu order.
-func Presets() []string { return []string{PresetTLSHelloZero, PresetTLSHello, PresetUDPNoise} }
+func Presets() []string {
+	return []string{PresetTLSHelloZero, PresetTLSHello, PresetUDPNoise, PresetUDPSTUN}
+}

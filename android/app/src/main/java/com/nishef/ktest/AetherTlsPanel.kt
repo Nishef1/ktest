@@ -385,6 +385,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
                     label = { Text(value) }, enabled = modernCore && canMeasure && !busy && antiDPI != "off")
             }
         }
+        Note("Auto enables STUN on Aether 2.5+ H3 profiles. KTest's built-in udp-stun exit-node also opens H3 flows with 2x STUN + fake QUIC v2.")
         }
         if (section in 13..17) {
         val group = listOf("Exit country", "Endpoint", "MTU", "TLS / ECH", "Upstream")[section - 13]

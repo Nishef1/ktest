@@ -241,9 +241,11 @@ func orderProfilesForFirewall(profiles []aether.Profile, fw pathdiag.FirewallPro
 		if fw.UDP15PacketDrop {
 			if method == "masque-h3" {
 				s += 20
-				if p.ExitNode() == "udp-noise" {
-					// Equivalent of Fast anti-DPI for UDP/H3: noise + STUN opener + resilience.
-					s -= 8
+				if p.ExitNode() == "udp-stun" {
+					// KTest's clean-room 2x STUN + fake QUIC v2 opener avoids the 15-packet drop.
+					s -= 12
+				} else if p.ExitNode() == "udp-noise" {
+					s -= 4
 				}
 			} else if method == "masque-h2" {
 				s -= 10
@@ -253,7 +255,7 @@ func orderProfilesForFirewall(profiles []aether.Profile, fw pathdiag.FirewallPro
 			// Give carried TCP Fast anti-DPI a fair edge when direct H2 is throttled.
 			s -= 5
 		}
-		if p.ExitNode() == "udp-noise" && (method == "wireguard" || method == "gool-h3") {
+		if (p.ExitNode() == "udp-stun" || p.ExitNode() == "udp-noise") && (method == "wireguard" || method == "gool-h3") {
 			s -= 3
 		}
 		if pen := penalties[p.Label]; pen > 0 {

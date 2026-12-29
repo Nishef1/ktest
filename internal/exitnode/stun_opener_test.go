@@ -150,3 +150,54 @@ func TestSTUNOpenerAndSilentServerDemux(t *testing.T) {
 		t.Fatalf("expected STUN to be dropped and real-reply delivered, got %q", buf[:n])
 	}
 }
+
+func TestPresetUDPSTUNEmitsSequenceWithoutNoiseFlood(t *testing.T) {
+	peer, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("listen peer: %v", err)
+	}
+	defer peer.Close()
+	raw, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("listen raw: %v", err)
+	}
+	defer raw.Close()
+
+	mask, err := Preset(PresetUDPSTUN)
+	if err != nil {
+		t.Fatalf("Preset(%s): %v", PresetUDPSTUN, err)
+	}
+	wrapped, err := mask.WrapUDP(raw)
+	if err != nil {
+		t.Fatalf("WrapUDP: %v", err)
+	}
+	payload := []byte("quic-initial")
+	if _, err := wrapped.WriteTo(payload, peer.LocalAddr()); err != nil {
+		t.Fatalf("WriteTo: %v", err)
+	}
+	var got [][]byte
+	buf := make([]byte, 2048)
+	_ = peer.SetReadDeadline(time.Now().Add(2 * time.Second))
+	for i := 0; i < 6; i++ {
+		n, _, err := peer.ReadFromUDP(buf)
+		if err != nil {
+			t.Fatalf("read packet %d: %v", i, err)
+		}
+		got = append(got, append([]byte(nil), buf[:n]...))
+	}
+	if !IsSTUNPacket(got[0]) || !VerifySTUNFingerprint(got[0]) ||
+		!IsSTUNPacket(got[1]) || !VerifySTUNFingerprint(got[1]) {
+		t.Fatalf("first two packets must be valid STUN Binding Requests")
+	}
+	if binary.BigEndian.Uint32(got[2][1:5]) != quicV2Version {
+		t.Fatalf("packet 2 must be fake QUIC v2 probe")
+	}
+	for i := 3; i <= 4; i++ {
+		if len(got[i]) < 32 || len(got[i]) >= 96 || IsSTUNPacket(got[i]) {
+			t.Fatalf("junk packet %d unexpected: len=%d first=0x%02x", i, len(got[i]), got[i][0])
+		}
+	}
+	if !bytes.Equal(got[5], payload) {
+		t.Fatalf("packet 5 payload mismatch: got %q want %q", got[5], payload)
+	}
+}

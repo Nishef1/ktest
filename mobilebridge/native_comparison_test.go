@@ -109,8 +109,8 @@ func TestTransportComparisonIncludesDirectAndUDPMask(t *testing.T) {
 	wg := aether.Profile{Label: "WG", Args: []string{"--wg"}}
 	profiles := aether.WithExitNodesOptions([]aether.Profile{h3, wg}, false)
 	got := transportComparisonCandidates(profiles, "masque-h3", 3)
-	if len(got) != 2 || got[0].OwnedUpstream() || got[1].ExitNode() != "udp-noise" {
-		t.Fatalf("H3 comparison lost direct or UDP mask: %v", got)
+	if len(got) != 2 || got[0].OwnedUpstream() || got[1].ExitNode() != "udp-stun" {
+		t.Fatalf("H3 comparison lost direct or UDP STUN mask: %v", got)
 	}
 	attempts := nativeAutoAttemptProfiles(profiles)
 	if len(attempts) != len(profiles)+4 {
@@ -120,7 +120,7 @@ func TestTransportComparisonIncludesDirectAndUDPMask(t *testing.T) {
 	if err := saveNativeTLSHistory(dir, nativeMeasuredKey("network", "masque-h3"), measuredNativeProfile(got[1])); err != nil {
 		t.Fatal(err)
 	}
-	if ranked := preferMeasuredNativeForMethod(attempts, dir, "network", "masque-h3"); ranked[0].ExitNode() != "udp-noise" || ranked[0].Method() != "masque-h3" {
+	if ranked := preferMeasuredNativeForMethod(attempts, dir, "network", "masque-h3"); ranked[0].ExitNode() != "udp-stun" || ranked[0].Method() != "masque-h3" {
 		t.Fatal("H3 winner was not reapplied")
 	}
 	if ranked := preferMeasuredNativeForMethod(attempts, dir, "network", "auto"); ranked[0].ExitNode() != "" {
@@ -129,7 +129,7 @@ func TestTransportComparisonIncludesDirectAndUDPMask(t *testing.T) {
 	if err := saveNativeTLSHistory(dir, "network", wg); err != nil {
 		t.Fatal(err)
 	}
-	if ranked := preferMeasuredNativeForMethod(got, dir, "network", "masque-h3"); ranked[0].ExitNode() != "udp-noise" {
+	if ranked := preferMeasuredNativeForMethod(got, dir, "network", "masque-h3"); ranked[0].ExitNode() != "udp-stun" {
 		t.Fatal("unrelated WireGuard success suppressed selected H3 benchmark")
 	}
 }
