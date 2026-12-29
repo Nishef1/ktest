@@ -864,7 +864,7 @@ private fun NativeMethodPanel(
                         runCatching { Mobilebridge.nativeLog() }.getOrDefault("")
                     }
                     if (state == LinkState.Idle || state == LinkState.Unavailable) break
-                    delay(2000)
+                    delay(if (state == LinkState.Active) 5_000L else 2_000L)
                 } while (true)
             }
         }

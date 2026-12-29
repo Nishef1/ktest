@@ -756,10 +756,16 @@ private fun privateScanCsv(filesDir: File, path: String): File {
 }
 
 @Composable
-private fun Stat(label: String, value: String, modifier: Modifier, color: androidx.compose.ui.graphics.Color = K.text) {
+private fun Stat(
+    label: String,
+    value: String,
+    modifier: Modifier,
+    color: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified
+) {
+    val resolved = if (color == androidx.compose.ui.graphics.Color.Unspecified) K.text else color
     Column(modifier.clip(RoundedCornerShape(14.dp)).background(K.bg).border(1.dp, K.stroke, RoundedCornerShape(14.dp))
         .padding(horizontal = 12.dp, vertical = 10.dp)) {
         Text(label, color = K.faint, fontSize = 11.sp)
-        Text(value, color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = K.mono)
+        Text(value, color = resolved, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = K.mono)
     }
 }

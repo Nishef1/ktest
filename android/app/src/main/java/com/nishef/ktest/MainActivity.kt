@@ -390,7 +390,8 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                     null
                 }
                 if (fresh != null && fresh.toString() != status.toString()) status = fresh
-                delay(2_000L)
+                // Sample fast during startup transitions; ease off to 10s while connected to save battery.
+                delay(if (serviceTransitioning) 2_000L else 10_000L)
             }
         }
     }

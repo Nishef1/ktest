@@ -60,22 +60,30 @@ import com.nishef.ktest.ui.theme.NoirTheme
  * both map to the Noir frost accent — use `LocalNoirColors.current.connected`
  * where the green "connected/good" meaning is intended.
  */
+/**
+ * Live theme-aware palette facade: every color property delegates to
+ * [LocalNoirColors.current] inside composition, so all screens (`Connect`,
+ * `Routes`, `Tools`, `Settings` and dialogs) follow [AppTheme.Glass],
+ * [AppTheme.Noir], [AppTheme.Dark] and [AppTheme.Light] automatically.
+ * [mono] stays a plain non-composable token.
+ */
 internal object K {
-    private val noir = DesignTokens.noir
-    val bg = noir.canvas
-    val bgGlow = noir.card
-    val surface = noir.card
-    val surfaceHigh = noir.surface
-    val stroke = noir.border
-    val strokeStrong = Color(0xFF2E3646)
-    val text = noir.textPrimary
-    val muted = noir.textSecondary
-    val faint = Color(0xFF7C8698) // >=4.5:1 on the Noir card background
-    val mint = noir.accent
-    val cyan = noir.accent
-    val amber = noir.probing
-    val red = noir.error
-    val accentBrush = Brush.linearGradient(listOf(noir.accent, noir.connected))
+    val bg: Color @Composable get() = LocalNoirColors.current.canvas
+    val bgGlow: Color @Composable get() = LocalNoirColors.current.card
+    val surface: Color @Composable get() = LocalNoirColors.current.card
+    val surfaceHigh: Color @Composable get() = LocalNoirColors.current.surface
+    val stroke: Color @Composable get() = LocalNoirColors.current.border
+    val strokeStrong: Color @Composable get() =
+        if (LocalAppTheme.current == AppTheme.Glass) Color(0x45FFFFFF) else LocalNoirColors.current.border
+    val text: Color @Composable get() = LocalNoirColors.current.textPrimary
+    val muted: Color @Composable get() = LocalNoirColors.current.textSecondary
+    val faint: Color @Composable get() = LocalNoirColors.current.textSecondary.copy(alpha = 0.85f)
+    val mint: Color @Composable get() = LocalNoirColors.current.connected
+    val cyan: Color @Composable get() = LocalNoirColors.current.accent
+    val amber: Color @Composable get() = LocalNoirColors.current.probing
+    val red: Color @Composable get() = LocalNoirColors.current.error
+    val accentBrush: Brush @Composable get() =
+        Brush.linearGradient(listOf(LocalNoirColors.current.accent, LocalNoirColors.current.connected))
     val mono = DesignTokens.monoFontFamily
 }
 

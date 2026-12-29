@@ -43,12 +43,18 @@ internal fun AutoConnectBadge(active: Boolean) {
     var switching by remember { mutableStateOf(false) }
     var switchError by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(active) {
-        while (active) {
-            snapshot = withContext(Dispatchers.IO) {
-                runCatching { JSONObject(Mobilebridge.autoConnectStatus()) }.getOrDefault(JSONObject())
+    // Battery-friendly: pause completely when backgrounded/screen off via
+    // WhileVisible, and slow down to 10s once stably connected.
+    if (active) {
+        WhileVisible {
+            while (true) {
+                val fresh = withContext(Dispatchers.IO) {
+                    runCatching { JSONObject(Mobilebridge.autoConnectStatus()) }.getOrDefault(JSONObject())
+                }
+                snapshot = fresh
+                val st = fresh.optString("stage").trim()
+                delay(if (st == "connected") 10_000L else 2_000L)
             }
-            delay(2000)
         }
     }
 
