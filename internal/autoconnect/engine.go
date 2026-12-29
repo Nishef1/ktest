@@ -37,11 +37,11 @@ type Event struct {
 
 // Result describes the verified winning connection recipe.
 type Result struct {
-	Recipe    CandidateRecipe                `json:"recipe"`
-	Profile   pathdiag.FirewallProfile       `json:"profile"`
-	Upload    egresscheck.UploadProbeResult  `json:"upload"`
-	FromCache bool                           `json:"from_cache"`
-	Attempts  int                            `json:"attempts"`
+	Recipe    CandidateRecipe               `json:"recipe"`
+	Profile   pathdiag.FirewallProfile      `json:"profile"`
+	Upload    egresscheck.UploadProbeResult `json:"upload"`
+	FromCache bool                          `json:"from_cache"`
+	Attempts  int                           `json:"attempts"`
 }
 
 // Engine orchestrates firewall classification, cached-winner fast reconnect,

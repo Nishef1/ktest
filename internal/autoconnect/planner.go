@@ -45,20 +45,20 @@ var MasquePorts = []int{443, 8443, 4443, 8095, 4500, 1701, 500}
 // CandidateRecipe describes one concrete connection strategy tried by the
 // closed-loop Auto-Connect engine.
 type CandidateRecipe struct {
-	ID            string                          `json:"id"`
-	Label         string                          `json:"label"`
-	Kind          string                          `json:"kind"` // aether, desync, psiphon, windscribe, fronting
-	Method        string                          `json:"method"`
-	Endpoints     []string                        `json:"endpoints,omitempty"`
-	Ports         []int                           `json:"ports,omitempty"`
-	SNI           string                          `json:"sni,omitempty"`
-	Fingerprint   string                          `json:"fingerprint,omitempty"`
-	STUNOpener    bool                            `json:"stun_opener,omitempty"`
-	HandshakeVia  string                          `json:"handshake_via,omitempty"`
-	NAT64         string                          `json:"nat64,omitempty"`
-	IPv6          bool                            `json:"ipv6,omitempty"`
-	Reason        string                          `json:"reason"`
-	EscalationKey smartproxy.EscalationStrategy   `json:"escalation_key,omitempty"`
+	ID            string                        `json:"id"`
+	Label         string                        `json:"label"`
+	Kind          string                        `json:"kind"` // aether, desync, psiphon, windscribe, fronting
+	Method        string                        `json:"method"`
+	Endpoints     []string                      `json:"endpoints,omitempty"`
+	Ports         []int                         `json:"ports,omitempty"`
+	SNI           string                        `json:"sni,omitempty"`
+	Fingerprint   string                        `json:"fingerprint,omitempty"`
+	STUNOpener    bool                          `json:"stun_opener,omitempty"`
+	HandshakeVia  string                        `json:"handshake_via,omitempty"`
+	NAT64         string                        `json:"nat64,omitempty"`
+	IPv6          bool                          `json:"ipv6,omitempty"`
+	Reason        string                        `json:"reason"`
+	EscalationKey smartproxy.EscalationStrategy `json:"escalation_key,omitempty"`
 }
 
 // PlanOptions controls platform capabilities and user policy when building the

@@ -51,7 +51,7 @@ import java.io.File
 import kotlin.math.roundToInt
 
 @Composable
-private fun FrontTargetInput(s: ToolsState, enabled: Boolean, showUrl: Boolean = true) {
+internal fun FrontTargetInput(s: ToolsState, enabled: Boolean, showUrl: Boolean = true) {
     Segmented(listOf("x" to "X", "youtube" to "YouTube", "custom" to "Custom URL"), s.frontTarget, {
         s.frontTarget = it
         when (it) {
@@ -65,7 +65,7 @@ private fun FrontTargetInput(s: ToolsState, enabled: Boolean, showUrl: Boolean =
 }
 
 @Composable
-private fun LoadFrontingPreset(s: ToolsState) {
+internal fun LoadFrontingPreset(s: ToolsState) {
     val url = s.frontUrl.trim()
     LaunchedEffect(url) {
         if (s.frontPresetFor == url && s.frontPreset != null) return@LaunchedEffect

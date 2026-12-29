@@ -25,11 +25,11 @@ type autoConnectState struct {
 }
 
 var (
-	autoStateMu   sync.Mutex
-	autoState     autoConnectState
-	autoProfiles  = autoconnect.NewClassifierCache(autoconnect.DefaultClassifierCacheTTL)
-	autoMemStore  = autoconnect.NewStore("")
-	autoWatchdog  *autoconnect.Watchdog
+	autoStateMu  sync.Mutex
+	autoState    autoConnectState
+	autoProfiles = autoconnect.NewClassifierCache(autoconnect.DefaultClassifierCacheTTL)
+	autoMemStore = autoconnect.NewStore("")
+	autoWatchdog *autoconnect.Watchdog
 )
 
 func activeAutoStore() *autoconnect.Store {
