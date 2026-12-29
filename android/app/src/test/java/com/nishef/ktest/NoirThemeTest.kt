@@ -25,12 +25,12 @@ class NoirThemeTest {
     }
 
     @Test
-    fun fromPrefDefaultsToNoirForMissingOrUnknownValues() {
-        assertEquals(AppTheme.Noir, AppTheme.fromPref(null))
-        assertEquals(AppTheme.Noir, AppTheme.fromPref(""))
-        assertEquals(AppTheme.Noir, AppTheme.fromPref("   "))
-        assertEquals(AppTheme.Noir, AppTheme.fromPref("sepia"))
-        assertEquals(AppTheme.Noir, AppTheme.fromPref("system"))
+    fun fromPrefDefaultsToGlassForMissingOrUnknownValues() {
+        assertEquals(AppTheme.Glass, AppTheme.fromPref(null))
+        assertEquals(AppTheme.Glass, AppTheme.fromPref(""))
+        assertEquals(AppTheme.Glass, AppTheme.fromPref("   "))
+        assertEquals(AppTheme.Glass, AppTheme.fromPref("sepia"))
+        assertEquals(AppTheme.Glass, AppTheme.fromPref("system"))
     }
 
     @Test

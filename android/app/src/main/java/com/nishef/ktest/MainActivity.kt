@@ -26,6 +26,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
@@ -496,25 +497,32 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     }
     Box(Modifier.fillMaxSize().background(LocalNoirColors.current.canvas)) {
         val isGlass = LocalAppTheme.current == AppTheme.Glass
-        // Soft ambient glow behind the header; Glass adds a layered liquid backdrop.
+        val themeColors = LocalNoirColors.current
+        // Layered liquid-glass ambient backdrop gives frosted cards real depth.
         val glow by animateColorAsState(
             when (linkState) {
-                LinkState.Active -> LocalNoirColors.current.connected
-                LinkState.Connecting -> LocalNoirColors.current.accent
+                LinkState.Active -> themeColors.connected
+                LinkState.Connecting -> themeColors.accent
                 else -> if (isGlass) DesignTokens.glassAmbientTop else K.bgGlow
             },
-            tween(240), label = "glow"
+            tween(280), label = "glow"
         )
-        Box(Modifier.fillMaxWidth().height(460.dp).background(
+        Box(Modifier.fillMaxWidth().height(500.dp).background(
             Brush.verticalGradient(listOf(glow.copy(alpha = when {
-                linkState == LinkState.Active || linkState == LinkState.Connecting -> if (isGlass) .24f else .14f
-                isGlass -> .45f
+                linkState == LinkState.Active || linkState == LinkState.Connecting -> if (isGlass) .34f else .14f
+                isGlass -> .58f
                 else -> .9f
             }), Color.Transparent))
         ))
         if (isGlass) {
             Box(Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color.Transparent, DesignTokens.glassAmbientBottom.copy(alpha = .35f)))
+                Brush.radialGradient(
+                    listOf(themeColors.accent.copy(alpha = if (linkState == LinkState.Active) 0.16f else 0.12f), Color.Transparent),
+                    radius = 780f
+                )
+            ))
+            Box(Modifier.fillMaxSize().background(
+                Brush.verticalGradient(listOf(Color.Transparent, DesignTokens.glassAmbientBottom.copy(alpha = .45f)))
             ))
         }
         Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
@@ -764,23 +772,24 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
 
 @Composable
 private fun Header(state: LinkState, proxy: ProxyServiceSnapshot, vpn: VpnServiceSnapshot) {
+    val colors = LocalNoirColors.current
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AppMark(34.dp)
         Spacer(Modifier.width(11.dp))
-        Text("KTest", color = K.text, fontSize = 19.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp,
+        Text("KTest", color = colors.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp,
             modifier = Modifier.weight(1f))
         when (state) {
             LinkState.Active -> {
                 val label = activeConnectionLabel(proxy, vpn)
-                StatusPill(label, when (label) { "Connected", "VPN active" -> K.mint; "Exit check failed", "VPN inactive" -> K.red; else -> K.amber })
+                StatusPill(label, when (label) { "Connected", "VPN active" -> colors.connected; "Exit check failed", "VPN inactive" -> colors.error; else -> colors.probing })
             }
-            LinkState.Connecting -> StatusPill(if (proxy.connectionState == "recovering") "Recovering" else "Connecting", K.cyan)
-            LinkState.Disconnecting -> StatusPill("Disconnecting", K.amber)
-            LinkState.Unavailable -> StatusPill("Unavailable", K.amber)
-            LinkState.Idle -> if (proxy.lastError != null || vpn.lastError != null) StatusPill("Failed", K.red) else StatusPill("Offline", K.muted)
+            LinkState.Connecting -> StatusPill(if (proxy.connectionState == "recovering") "Recovering" else "Connecting", colors.accent)
+            LinkState.Disconnecting -> StatusPill("Disconnecting", colors.probing)
+            LinkState.Unavailable -> StatusPill("Unavailable", colors.probing)
+            LinkState.Idle -> if (proxy.lastError != null || vpn.lastError != null) StatusPill("Failed", colors.error) else StatusPill("Offline", colors.textSecondary)
         }
     }
 }
@@ -795,7 +804,7 @@ private fun BottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier
     val shape = if (isGlass) CircleShape else RoundedCornerShape(26.dp)
     val itemShape = if (isGlass) CircleShape else RoundedCornerShape(20.dp)
     val containerMod = modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-        .padding(horizontal = if (isGlass) 22.dp else 20.dp, vertical = 12.dp).fillMaxWidth()
+        .padding(horizontal = if (isGlass) 20.dp else 20.dp, vertical = 12.dp).fillMaxWidth()
         .selectableGroup().clip(shape).background(if (isGlass) colors.surface else K.surface)
     val rimMod = if (isGlass) {
         containerMod
@@ -803,7 +812,7 @@ private fun BottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier
             .border(DesignTokens.hairline, DesignTokens.glassRimBrush, shape)
             .padding(6.dp)
     } else {
-        containerMod.border(1.dp, K.stroke, shape).padding(6.dp)
+        containerMod.border(1.dp, colors.border, shape).padding(6.dp)
     }
     Row(
         rimMod,
@@ -811,24 +820,25 @@ private fun BottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier
     ) {
         for ((index, item) in navigationItems.withIndex()) {
             val active = index == selected
+            val interaction = remember { MutableInteractionSource() }
             val bg by animateColorAsState(
-                if (active) colors.accent.copy(alpha = if (isGlass) .18f else .12f) else Color.Transparent,
+                if (active) colors.accent.copy(alpha = if (isGlass) .20f else .12f) else Color.Transparent,
                 label = "nav"
             )
             val fg by animateColorAsState(if (active) colors.accent else colors.textSecondary, label = "navFg")
             Column(
-                Modifier.weight(1f).heightIn(min = 52.dp).clip(itemShape).background(bg)
-                    .then(if (isGlass && active) Modifier.border(DesignTokens.hairline, Color(0x30FFFFFF), itemShape) else Modifier)
-                    .selectable(selected = active, role = Role.Tab) { onSelect(index) }
+                Modifier.weight(1f).pressSpring(interaction, 0.94f).heightIn(min = 52.dp).clip(itemShape).background(bg)
+                    .then(if (isGlass && active) Modifier.border(DesignTokens.hairline, Color(0x45FFFFFF), itemShape) else Modifier)
+                    .selectable(selected = active, interactionSource = interaction, indication = null, role = Role.Tab) { onSelect(index) }
                     .padding(horizontal = 2.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
                 Icon(item.second, null, tint = fg, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.height(3.dp))
-                Text(item.first, color = fg, fontSize = 12.sp,
+                Text(item.first, color = fg, fontSize = 11.sp,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
             }
         }
     }

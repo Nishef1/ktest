@@ -23,10 +23,10 @@ class NavigationTest {
     }
 
     @Test
-    fun themePrefMappingDefaultsToNoirAndRoundTrips() {
-        assertEquals(AppTheme.Noir, AppTheme.fromPref(null))
-        assertEquals(AppTheme.Noir, AppTheme.fromPref(""))
-        assertEquals(AppTheme.Noir, AppTheme.fromPref("unknown"))
+    fun themePrefMappingDefaultsToGlassAndRoundTrips() {
+        assertEquals(AppTheme.Glass, AppTheme.fromPref(null))
+        assertEquals(AppTheme.Glass, AppTheme.fromPref(""))
+        assertEquals(AppTheme.Glass, AppTheme.fromPref("unknown"))
         for (theme in AppTheme.values()) {
             assertEquals(theme, AppTheme.fromPref(theme.prefValue))
         }

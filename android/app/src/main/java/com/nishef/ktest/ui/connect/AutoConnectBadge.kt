@@ -3,20 +3,25 @@ package com.nishef.ktest
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nishef.ktest.ui.theme.AppTheme
 import com.nishef.ktest.ui.theme.DesignTokens
+import com.nishef.ktest.ui.theme.LocalAppTheme
+import com.nishef.ktest.ui.theme.LocalNoirColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -25,12 +30,14 @@ import mobilebridge.Mobilebridge
 import org.json.JSONObject
 
 /**
- * Compact Noir badge showing the live closed-loop Auto-Connect stage, active
- * winning technique (e.g. "masque-h3 · STUN", "masque-h2 · chatgpt.com"),
- * and a one-tap "Switch Route" pill wired to [Mobilebridge.forceSwitchRoute].
+ * Compact theme-aware pill showing the live closed-loop Auto-Connect stage,
+ * active winning technique (e.g. "masque-h3 · STUN"), and a one-tap
+ * "Switch" glass capsule wired to [Mobilebridge.forceSwitchRoute].
  */
 @Composable
 internal fun AutoConnectBadge(active: Boolean) {
+    val colors = LocalNoirColors.current
+    val isGlass = LocalAppTheme.current == AppTheme.Glass
     val scope = rememberCoroutineScope()
     var snapshot by remember { mutableStateOf(JSONObject()) }
     var switching by remember { mutableStateOf(false) }
@@ -41,7 +48,7 @@ internal fun AutoConnectBadge(active: Boolean) {
             snapshot = withContext(Dispatchers.IO) {
                 runCatching { JSONObject(Mobilebridge.autoConnectStatus()) }.getOrDefault(JSONObject())
             }
-            delay(2500)
+            delay(2000)
         }
     }
 
@@ -53,17 +60,19 @@ internal fun AutoConnectBadge(active: Boolean) {
         stage.isNotBlank() -> stage.replace('_', ' ')
         else -> "Auto-Connect ready"
     }
+    val switchInteraction = remember { MutableInteractionSource() }
 
     Panel(padding = DesignTokens.space12) {
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DesignTokens.space8)
+            horizontalArrangement = Arrangement.spacedBy(DesignTokens.space10)
         ) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(colors.connected))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     badgeText,
-                    color = K.text,
+                    color = colors.textPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -76,7 +85,7 @@ internal fun AutoConnectBadge(active: Boolean) {
                 if (subtitle.isNotBlank()) {
                     Text(
                         subtitle,
-                        color = K.muted,
+                        color = colors.textSecondary,
                         fontSize = 11.sp,
                         fontFamily = K.mono,
                         maxLines = 1,
@@ -85,10 +94,20 @@ internal fun AutoConnectBadge(active: Boolean) {
                 }
             }
             Row(
-                Modifier.clip(RoundedCornerShape(999.dp))
-                    .background(K.surfaceHigh)
-                    .border(1.dp, K.strokeStrong, RoundedCornerShape(999.dp))
-                    .clickable(enabled = !switching, role = Role.Button) {
+                Modifier.pressSpring(switchInteraction, 0.94f)
+                    .clip(CircleShape)
+                    .background(if (isGlass) colors.accent.copy(alpha = 0.16f) else colors.surface)
+                    .border(
+                        DesignTokens.hairline,
+                        if (isGlass) Color(0x40FFFFFF) else colors.border,
+                        CircleShape
+                    )
+                    .clickable(
+                        interactionSource = switchInteraction,
+                        indication = null,
+                        enabled = !switching,
+                        role = Role.Button
+                    ) {
                         switching = true
                         switchError = null
                         scope.launch {
@@ -109,11 +128,11 @@ internal fun AutoConnectBadge(active: Boolean) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (switching) {
-                    CircularProgressIndicator(Modifier.size(12.dp), color = K.cyan, strokeWidth = 1.5.dp)
+                    CircularProgressIndicator(Modifier.size(12.dp), color = colors.accent, strokeWidth = 1.5.dp)
                 }
                 Text(
-                    if (switching) "Switching…" else "Switch Route",
-                    color = K.cyan,
+                    if (switching) "Switching…" else "Switch",
+                    color = colors.accent,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
                 )

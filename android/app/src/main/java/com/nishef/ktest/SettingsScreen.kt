@@ -99,7 +99,7 @@ internal fun SettingsScreen(
     vpn: JSONObject, vpnServiceState: String, ipv6RouteInstalled: Boolean, vpnError: String?,
     openUrl: (String) -> Unit,
     category: Int, shapingEntry: String, fromConnectTuning: Boolean, onCategoryChange: (Int) -> Unit,
-    theme: AppTheme = AppTheme.Noir, onThemeChange: (AppTheme) -> Unit = {},
+    theme: AppTheme = AppTheme.Glass, onThemeChange: (AppTheme) -> Unit = {},
     onOpenRoutes: (String) -> Unit = {}
 ) {
     val context = LocalContext.current.applicationContext

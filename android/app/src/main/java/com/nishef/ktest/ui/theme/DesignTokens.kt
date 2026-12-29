@@ -7,31 +7,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * User-selectable app themes. [Noir] is the default and the fallback for any
- * missing or unrecognized persisted value, so installs that predate the theme
- * setting (or hold a value from a newer build) land on Noir.
- * [Glass] provides an iOS-inspired translucent liquid-glass appearance with
- * specular rim highlights, frosted cards and a floating pill tab bar.
+ * User-selectable app themes. [Glass] is the default iOS-inspired translucent
+ * liquid-glass appearance with specular rim highlights, frosted cards and a
+ * floating pill tab bar. [Noir], [Dark] and [Light] remain selectable.
  */
 enum class AppTheme {
-    Noir, Glass, Dark, Light;
+    Glass, Noir, Dark, Light;
 
     /** Stable value persisted in preferences; never rename these. */
     val prefValue: String
         get() = when (this) {
-            Noir -> "noir"
             Glass -> "glass"
+            Noir -> "noir"
             Dark -> "dark"
             Light -> "light"
         }
 
     companion object {
-        /** Parses a persisted [prefValue]; null/blank/unknown values fall back to [Noir]. */
+        /** Parses a persisted [prefValue]; null/blank/unknown values fall back to [Glass]. */
         fun fromPref(value: String?): AppTheme = when (value?.trim()?.lowercase()) {
-            "glass" -> Glass
+            "noir" -> Noir
             "dark" -> Dark
             "light" -> Light
-            else -> Noir
+            else -> Glass
         }
     }
 }
@@ -88,15 +86,15 @@ object DesignTokens {
         error = Color(0xFFF87171)
     )
 
-    /** iOS-inspired liquid-glass theme: deep obsidian base, translucent frosted panels, crisp specular rims. */
+    /** iOS-inspired liquid-glass theme: deep sapphire-obsidian base, translucent frosted panels, crisp specular rims. */
     val glass = NoirColors(
-        canvas = Color(0xFF06080D),
-        card = Color(0xB8141822),
-        surface = Color(0xCC1E2432),
-        border = Color(0x2EFFFFFF),
-        textPrimary = Color(0xFFF5F7FA),
-        textSecondary = Color(0xFFA1A8B8),
-        accent = Color(0xFF64D2FF),
+        canvas = Color(0xFF05070B),
+        card = Color(0x9E141926),
+        surface = Color(0xBD1E273A),
+        border = Color(0x33FFFFFF),
+        textPrimary = Color(0xFFF5F7FC),
+        textSecondary = Color(0xFFA6B0C3),
+        accent = Color(0xFF5AC8FA),
         connected = Color(0xFF30D158),
         probing = Color(0xFFFFD60A),
         error = Color(0xFFFF453A)
@@ -104,17 +102,17 @@ object DesignTokens {
 
     /** Specular top-to-bottom rim highlight for translucent glass cards and floating chrome. */
     val glassRimBrush = Brush.verticalGradient(
-        listOf(Color(0x4DFFFFFF), Color(0x14FFFFFF), Color(0x24FFFFFF))
+        listOf(Color(0x66FFFFFF), Color(0x16FFFFFF), Color(0x28FFFFFF))
     )
 
     /** Subtle interior sheen across frosted glass cards. */
     val glassCardSheen = Brush.verticalGradient(
-        listOf(Color(0x18FFFFFF), Color(0x05FFFFFF), Color.Transparent)
+        listOf(Color(0x1FFFFFFF), Color(0x06FFFFFF), Color.Transparent)
     )
 
     /** Ambient liquid-glass tint layer behind the canvas. */
-    val glassAmbientTop = Color(0xFF1A3A5A)
-    val glassAmbientBottom = Color(0xFF12282E)
+    val glassAmbientTop = Color(0xFF173E6E)
+    val glassAmbientBottom = Color(0xFF0C2E3A)
 
     /** Light variant; accent/status colors are darkened for contrast on light surfaces. */
     val light = NoirColors(

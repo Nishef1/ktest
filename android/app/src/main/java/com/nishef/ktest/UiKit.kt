@@ -1,10 +1,14 @@
 package com.nishef.ktest
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -16,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -27,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -73,10 +79,28 @@ internal object K {
     val mono = DesignTokens.monoFontFamily
 }
 
-/** Legacy entry point; delegates to [NoirTheme] with the default Noir theme. */
+/** Critically-damped iOS-style touch-down scale spring (Apple WWDC Fluid Interfaces). */
+@Composable
+internal fun Modifier.pressSpring(
+    interactionSource: MutableInteractionSource,
+    pressedScale: Float = 0.96f
+): Modifier {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) pressedScale else 1f,
+        animationSpec = spring(dampingRatio = 1.0f, stiffness = 700f),
+        label = "pressSpring"
+    )
+    return graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+/** Legacy entry point; delegates to [NoirTheme] with the default Glass theme. */
 @Composable
 internal fun KTheme(content: @Composable () -> Unit) {
-    NoirTheme(AppTheme.Noir, content)
+    NoirTheme(AppTheme.Glass, content)
 }
 
 @Composable
@@ -88,8 +112,10 @@ internal fun Panel(
 ) {
     val colors = LocalNoirColors.current
     val isGlass = LocalAppTheme.current == AppTheme.Glass
-    val shape = RoundedCornerShape(DesignTokens.radius24)
-    val baseMod = modifier.fillMaxWidth().clip(shape).background(colors.card)
+    val shape = RoundedCornerShape(if (isGlass) 28.dp else DesignTokens.radius24)
+    val interaction = remember { MutableInteractionSource() }
+    val scaleMod = if (onClick != null) modifier.pressSpring(interaction, 0.975f) else modifier
+    val baseMod = scaleMod.fillMaxWidth().clip(shape).background(colors.card)
     val styledMod = if (isGlass) {
         baseMod
             .background(DesignTokens.glassCardSheen)
@@ -99,7 +125,14 @@ internal fun Panel(
     }
     Column(
         styledMod
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(
+                if (onClick != null) Modifier.clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick
+                ) else Modifier
+            )
             .padding(padding),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.space12),
         content = content
@@ -206,14 +239,15 @@ internal fun PrimaryButton(
     val isGlass = LocalAppTheme.current == AppTheme.Glass
     val shape = if (isGlass) CircleShape else RoundedCornerShape(DesignTokens.radius16)
     val active = enabled && !busy
+    val interaction = remember { MutableInteractionSource() }
     Box(
-        modifier.fillMaxWidth().heightIn(min = DesignTokens.buttonHeight).clip(shape)
+        modifier.pressSpring(interaction, 0.96f).fillMaxWidth().heightIn(min = DesignTokens.buttonHeight).clip(shape)
             .background(
                 if (active) Brush.linearGradient(listOf(colors.accent, colors.connected))
                 else Brush.linearGradient(listOf(colors.surface, colors.surface))
             )
             .then(if (isGlass && active) Modifier.border(DesignTokens.hairline, DesignTokens.glassRimBrush, shape) else Modifier)
-            .clickable(enabled = active, role = Role.Button, onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, enabled = active, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Row(Modifier.padding(horizontal = DesignTokens.space12, vertical = DesignTokens.space8),
@@ -238,13 +272,16 @@ internal fun SecondaryButton(
     tint: Color = Color.Unspecified
 ) {
     val colors = LocalNoirColors.current
+    val isGlass = LocalAppTheme.current == AppTheme.Glass
+    val interaction = remember { MutableInteractionSource() }
     OutlinedButton(
         onClick = onClick, enabled = enabled && !busy,
-        modifier = modifier.heightIn(min = DesignTokens.touchTarget),
-        shape = RoundedCornerShape(DesignTokens.radius14),
-        border = BorderStroke(DesignTokens.hairline, colors.border),
+        interactionSource = interaction,
+        modifier = modifier.pressSpring(interaction, 0.97f).heightIn(min = DesignTokens.touchTarget),
+        shape = if (isGlass) CircleShape else RoundedCornerShape(DesignTokens.radius14),
+        border = BorderStroke(DesignTokens.hairline, if (isGlass) Color(0x38FFFFFF) else colors.border),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = colors.surface,
+            containerColor = if (isGlass) colors.surface else colors.surface,
             contentColor = if (tint == Color.Unspecified) colors.textPrimary else tint,
             disabledContainerColor = colors.card,
             disabledContentColor = colors.textSecondary.copy(alpha = .6f))
@@ -299,10 +336,14 @@ internal fun Segmented(
     enabled: Boolean = true
 ) {
     val colors = LocalNoirColors.current
-    val shape = RoundedCornerShape(DesignTokens.radius14)
+    val isGlass = LocalAppTheme.current == AppTheme.Glass
+    val shape = if (isGlass) CircleShape else RoundedCornerShape(DesignTokens.radius14)
+    val itemShape = if (isGlass) CircleShape else RoundedCornerShape(DesignTokens.radius10)
     BoxWithConstraints(
-        Modifier.fillMaxWidth().selectableGroup().clip(shape).background(colors.canvas)
-            .border(DesignTokens.hairline, colors.border, shape).padding(DesignTokens.space4)
+        Modifier.fillMaxWidth().selectableGroup().clip(shape)
+            .background(if (isGlass) Color(0x520D121D) else colors.canvas)
+            .border(DesignTokens.hairline, if (isGlass) DesignTokens.glassRimBrush else Brush.verticalGradient(listOf(colors.border, colors.border)), shape)
+            .padding(DesignTokens.space4)
     ) {
         val rows = when {
             (maxWidth < 244.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f) && options.size > 2 -> options.chunked(1)
@@ -317,9 +358,8 @@ internal fun Segmented(
                     val bg by animateColorAsState(if (active) colors.surface else Color.Transparent, label = "seg")
                     Box(
                         Modifier.weight(1f).heightIn(min = DesignTokens.touchTarget)
-                            .clip(RoundedCornerShape(DesignTokens.radius10)).background(bg)
-                            .then(if (active) Modifier.border(DesignTokens.hairline, colors.border,
-                                RoundedCornerShape(DesignTokens.radius10)) else Modifier)
+                            .clip(itemShape).background(bg)
+                            .then(if (active) Modifier.border(DesignTokens.hairline, if (isGlass) Color(0x3DFFFFFF) else colors.border, itemShape) else Modifier)
                             .selectable(selected = active, enabled = enabled, role = Role.RadioButton) { onSelect(value) }
                             .padding(horizontal = DesignTokens.space4, vertical = DesignTokens.space8),
                         contentAlignment = Alignment.Center

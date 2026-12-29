@@ -23,7 +23,7 @@ val LocalNoirColors: ProvidableCompositionLocal<NoirColors> =
 
 /** Active [AppTheme] so shared components can opt into translucent glass chrome. */
 val LocalAppTheme: ProvidableCompositionLocal<AppTheme> =
-    compositionLocalOf { AppTheme.Noir }
+    compositionLocalOf { AppTheme.Glass }
 
 /**
  * App theme entry point. Provides [LocalNoirColors] for UiKit/screens and a
@@ -32,7 +32,7 @@ val LocalAppTheme: ProvidableCompositionLocal<AppTheme> =
  */
 @Composable
 fun NoirTheme(
-    theme: AppTheme = AppTheme.Noir,
+    theme: AppTheme = AppTheme.Glass,
     content: @Composable () -> Unit
 ) {
     val colors = DesignTokens.colorsFor(theme)

@@ -37,12 +37,12 @@ class SettingsNavigationTest {
     }
 
     @Test
-    fun hubGroupsCoverEveryTopLevelCategoryExactlyOnce() {
+    fun hubGroupsOmitDuplicateRoutesRedirectsAndNeverRepeat() {
         assertEquals(
             listOf("Core & Protocol", "Network & DNS", "Identity & Backup", "Appearance & App"),
             settingsHubGroups.map { it.first })
         val grouped = settingsHubGroups.flatMap { it.second }
-        assertEquals((0..9).toList(), grouped.sorted())
+        assertEquals(listOf(0, 1, 2, 3, 5, 6, 8, 9), grouped.sorted())
         assertEquals(grouped.size, grouped.toSet().size)
     }
 
