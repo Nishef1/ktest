@@ -139,3 +139,26 @@ Completed, one commit per phase on `main`:
 - Live validation on MCI/Irancell for `MSG_ZEROCOPY` TTL/overwrite
   delay, upload-probe thresholds, and the UDP size-window prober
   against real exit nodes.
+
+## Phase 2–4 Follow-Up Addendum (2026-12-29, from `aba3dc8`)
+
+Audit of `eb85cff` and `aba3dc8` confirmed:
+- Desktop Aether lock is on `patterniha/Aether v2.5.4`.
+- Android CI workflows target `v2.5.4` (commit `84b2eb3c1a7d8f6135c5b1d40bb71baa0ecfaa6c`); `internal/aether/android-cores.json` was intentionally left untouched as requested until 16 KB CI assets are built.
+- `internal/exitnode/udp_resilience.go` was already wired into `conn.go`, `mask.go`, and `server.go`.
+- `internal/packetdesync/zerocopy_linux.go` / `dial.go` and `internal/smartproxy/desync.go` already wired `Decoy222` (`MSG_ZEROCOPY`) and `oob.0`.
+- `internal/egresscheck/upload_probe.go` was already wired into `egress.go`, `cmd/ktest/doctor.go`, and `mobilebridge/upload_probe.go`.
+
+New clean-room Go stdlib capabilities added on `main`:
+
+### Phase 2: Auto-TTL Calibration & `tls_split` Escalation Ladder
+- **`internal/packetdesync/autottl.go`** (+ `autottl_test.go`): probes decoy TTL `2..10`, picks the lowest working hop budget, falls back to `DefaultDecoyTTL` when none succeed, and caches results per network fingerprint with TTL expiry and explicit invalidation (`AutoTTLCache`, `ResolveZeroCopyTTL`).
+- **`internal/smartproxy/escalation.go`** (+ `escalation_test.go`): adds exact SNI-midpoint `SplitTLSMidSNI` / `SendTLSSplit` (wired into `DesyncUpstreams()` in `internal/smartproxy/desync.go`) and `EscalationLadder` ordering `Direct → tls_split → oob.0 (IPv6) → MSG_ZEROCOPY Decoy → F&F → Aether`, demoting strategies that fail `upload_probe` (`UploadStalled` +100 penalty, `UploadFailed` +25 penalty, `UploadHealthy` clears penalty).
+
+### Phase 3: Automated Firewall Classifier
+- **`internal/pathdiag/firewall_profile.go`** (+ `firewall_profile_test.go`): concurrent, 5 s-bounded auto-classifier probing `IPv6Available`, `IPv4WhitelistActive` (`chatgpt.com` vs `www.cloudflare.com`), `UploadPacketThrottle` (512 KiB fast stall probe), and `UDP15PacketDrop`, mapping traits to a ranked `RecommendedPlan`.
+- Wired into `cmd/ktest/doctor.go` and exported via `mobilebridge/firewall_profile.go` (`ClassifyFirewall()`) for Android Diagnostics / Auto-Connect.
+
+### Phase 4: `exitnode` STUN Opener & Adaptive Clean-Room XOR-FEC
+- **`internal/exitnode/stun_opener.go`** (+ `stun_opener_test.go`): RFC 8489 STUN Binding Request opener (magic cookie `0x2112A442`, ICE attributes, synthetic `MESSAGE-INTEGRITY`, CRC32 `FINGERPRINT` XOR `0x5354554e`) and optional fake QUIC v2 probe (`0x6b3343cf`), opt-in wired into `Mask.STUNOpener` / `noiseConn.WriteTo`. `internal/exitnode/server.go` silently drops incoming STUN-prefixed datagrams (`firstByte & 0xC0 == 0x00`, RFC 7983 demux).
+- **`internal/exitnode/fec.go`** (+ `fec_test.go`): zero-dependency block XOR parity FEC with `LossTracker`: 0% overhead below 2% loss, `K=8` for 2–8% loss, `K=4` above 8% loss, recovering single lost data packets per group without waiting for an RTT retransmission.
