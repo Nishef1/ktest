@@ -16,6 +16,7 @@ import (
 	"github.com/Nishef1/ktest/internal/dnscheck"
 	"github.com/Nishef1/ktest/internal/egresscheck"
 	"github.com/Nishef1/ktest/internal/localxray"
+	"github.com/Nishef1/ktest/internal/pathdiag"
 	"github.com/Nishef1/ktest/internal/quickcheck"
 	"github.com/Nishef1/ktest/internal/smartproxy"
 )
@@ -253,6 +254,13 @@ func runDoctorModeUpload(ctx context.Context, u *term, base string, noNet bool, 
 			default:
 				line(toneWarn, "Upload stall probe", upRes.Detail)
 			}
+		}
+		fw := pathdiag.ClassifyFirewall(ctx, pathdiag.DefaultFirewallProber{})
+		if len(fw.RecommendedPlan) > 0 {
+			top := fw.RecommendedPlan[0]
+			line(toneInfo, "Firewall profile", fmt.Sprintf("%s (%dms) · top: %s — %s", fw.Label, fw.DurationMS, top.Name, top.Reason))
+		} else {
+			line(toneInfo, "Firewall profile", fmt.Sprintf("%s (%dms)", fw.Label, fw.DurationMS))
 		}
 		if mode == ModeBalanced || mode == ModeFast {
 			if network := networkSignature(ctx); network != "" {
