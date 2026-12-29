@@ -31,12 +31,24 @@ const (
 
 // STUNOpenerConfig configures optional RFC 8489 STUN opener packets sent
 // before tunnel datagrams on the same UDP socket.
+// Matching field-tested order: STUNCount (default 2) Binding Requests with
+// Chrome ICE attributes, optional fake QUIC v2 probe (0x6b3343cf), and
+// optional small random junk datagrams.
 type STUNOpenerConfig struct {
 	Enabled      bool          `json:"enabled"`
+	STUNCount    int           `json:"stunCount,omitempty"`
 	FakeQUICv2   bool          `json:"fakeQuicV2,omitempty"`
+	JunkCount    int           `json:"junkCount,omitempty"`
 	ResetSeconds int           `json:"resetSeconds,omitempty"`
 	Username     string        `json:"username,omitempty"`
 	Reset        time.Duration `json:"-"`
+}
+
+func (c STUNOpenerConfig) stunCount() int {
+	if c.STUNCount > 0 {
+		return min(c.STUNCount, 4)
+	}
+	return 2 // proven 2x STUN Binding Request sequence for UDP ~15-packet drop
 }
 
 func (c STUNOpenerConfig) resetInterval() time.Duration {
@@ -149,26 +161,43 @@ func BuildFakeQUICv2Probe() ([]byte, error) {
 	return pkt, nil
 }
 
-// SendSTUNOpener writes an RFC 8489 STUN Binding Request (and optional fake
-// QUIC v2 probe) to addr over conn.
+// SendSTUNOpener writes STUNCount (default 2) RFC 8489 STUN Binding Requests,
+// an optional fake QUIC v2 probe, and optional small junk datagrams to addr
+// over the same UDP socket.
 func SendSTUNOpener(conn net.PacketConn, addr net.Addr, cfg STUNOpenerConfig) error {
 	if conn == nil || addr == nil {
 		return errors.New("exitnode: nil conn or addr for STUN opener")
 	}
-	pkt, err := BuildSTUNBindingRequest(cfg.Username)
-	if err != nil {
-		return err
-	}
-	if _, err := conn.WriteTo(pkt, addr); err != nil {
-		return err
+	for i := 0; i < cfg.stunCount(); i++ {
+		pkt, err := BuildSTUNBindingRequest(cfg.Username)
+		if err != nil {
+			return err
+		}
+		if _, err := conn.WriteTo(pkt, addr); err != nil {
+			return err
+		}
 	}
 	if cfg.FakeQUICv2 {
 		q, err := BuildFakeQUICv2Probe()
 		if err != nil {
 			return err
 		}
-		_, err = conn.WriteTo(q, addr)
-		return err
+		if _, err := conn.WriteTo(q, addr); err != nil {
+			return err
+		}
+	}
+	for i := 0; i < min(cfg.JunkCount, 4); i++ {
+		var sz [1]byte
+		_, _ = rand.Read(sz[:])
+		junk := make([]byte, 32+int(sz[0]%64))
+		if _, err := rand.Read(junk); err != nil {
+			return err
+		}
+		// Keep first two bits non-00 so junk isn't misclassified as STUN.
+		junk[0] |= 0x80
+		if _, err := conn.WriteTo(junk, addr); err != nil {
+			return err
+		}
 	}
 	return nil
 }

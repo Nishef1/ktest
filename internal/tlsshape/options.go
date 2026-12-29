@@ -33,7 +33,7 @@ func PreferredFingerprint(method string, ipv6 bool) string {
 // DefaultFragment is the core's own --fragment-size/--fragment-delay.
 const DefaultFragment = "8-16/2-10"
 
-var SNICandidates = []string{DefaultSNI, "www.chess.com", "cloudflareinsights.com", "chess.com", "static.cloudflareinsights.com", "microsoft.com", "cdnjs.cloudflare.com", "imagedelivery.net", "speed.cloudflare.com", "developers.cloudflare.com", "github.com", "cloudflare.com", "consumer-masque.cloudflareclient.com"}
+var SNICandidates = []string{DefaultSNI, "www.chess.com", "cloudflareinsights.com", "chat.openai.com", "grok.com", "chess.com", "static.cloudflareinsights.com", "microsoft.com", "cdnjs.cloudflare.com", "imagedelivery.net", "speed.cloudflare.com", "developers.cloudflare.com", "github.com", "speedtest.net", "npmjs.com", "sourceforge.net", "ilovepdf.com", "hcaptcha.com", "cloudflare.com", "consumer-masque.cloudflareclient.com"}
 
 var DiagnosticSNIs = append(append([]string(nil), SNICandidates...), "www.cloudflare.com", "blog.cloudflare.com", "dash.cloudflare.com", "www.microsoft.com", "www.github.com", "www.wikipedia.org", "www.apple.com", "www.google.com", "www.bing.com", "www.amazon.com", "www.mozilla.org", "www.reddit.com")
 

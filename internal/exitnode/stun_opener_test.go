@@ -76,7 +76,7 @@ func TestSTUNOpenerAndSilentServerDemux(t *testing.T) {
 	var got [][]byte
 	buf := make([]byte, 2048)
 	_ = peer.SetReadDeadline(time.Now().Add(2 * time.Second))
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 4; i++ {
 		n, _, err := peer.ReadFromUDP(buf)
 		if err != nil {
 			t.Fatalf("read packet %d: %v", i, err)
@@ -86,11 +86,14 @@ func TestSTUNOpenerAndSilentServerDemux(t *testing.T) {
 	if !IsSTUNPacket(got[0]) || !VerifySTUNFingerprint(got[0]) {
 		t.Fatalf("packet 0 is not a valid STUN opener")
 	}
-	if binary.BigEndian.Uint32(got[1][1:5]) != quicV2Version {
-		t.Fatalf("packet 1 is not a fake QUIC v2 probe")
+	if !IsSTUNPacket(got[1]) || !VerifySTUNFingerprint(got[1]) {
+		t.Fatalf("packet 1 is not the second valid STUN opener")
 	}
-	if !bytes.Equal(got[2], payload) {
-		t.Fatalf("packet 2 payload mismatch: got %q want %q", got[2], payload)
+	if binary.BigEndian.Uint32(got[2][1:5]) != quicV2Version {
+		t.Fatalf("packet 2 is not a fake QUIC v2 probe")
+	}
+	if !bytes.Equal(got[3], payload) {
+		t.Fatalf("packet 3 payload mismatch: got %q want %q", got[3], payload)
 	}
 
 	// Verify Server.associate silently ignores STUN datagrams from remote peer.

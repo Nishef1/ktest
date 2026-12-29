@@ -54,14 +54,14 @@ func TestExitNodeEndToEndSTUNResilienceAndFEC(t *testing.T) {
 		t.Fatalf("WrapUDP: %v", err)
 	}
 
-	// 1. Verify STUN opener + QUIC v2 + resized noise (320 bytes, outside [400,600]) + FEC data packet.
+	// 1. Verify 2x STUN opener + QUIC v2 + resized noise (320 bytes, outside [400,600]) + FEC data packet.
 	if _, err := wrappedOut.WriteTo([]byte("probe-0"), peer.LocalAddr()); err != nil {
 		t.Fatalf("WriteTo probe-0: %v", err)
 	}
 	buf := make([]byte, 2048)
 	_ = peer.SetReadDeadline(time.Now().Add(2 * time.Second))
 	var captured [][]byte
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 5; i++ {
 		n, _, err := peer.ReadFromUDP(buf)
 		if err != nil {
 			t.Fatalf("read packet %d: %v", i, err)
@@ -71,14 +71,17 @@ func TestExitNodeEndToEndSTUNResilienceAndFEC(t *testing.T) {
 	if !IsSTUNPacket(captured[0]) || !VerifySTUNFingerprint(captured[0]) {
 		t.Fatal("packet 0 must be a valid RFC 8489 STUN Binding Request")
 	}
-	if binary.BigEndian.Uint32(captured[1][1:5]) != quicV2Version {
-		t.Fatal("packet 1 must be a fake QUIC v2 probe")
+	if !IsSTUNPacket(captured[1]) || !VerifySTUNFingerprint(captured[1]) {
+		t.Fatal("packet 1 must be the second RFC 8489 STUN Binding Request")
 	}
-	if len(captured[2]) != 320 {
-		t.Fatalf("expected noise resized out of [400,600] to 320 bytes, got %d", len(captured[2]))
+	if binary.BigEndian.Uint32(captured[2][1:5]) != quicV2Version {
+		t.Fatal("packet 2 must be a fake QUIC v2 probe")
 	}
-	if captured[3][0] != fecMagic {
-		t.Fatalf("expected FEC-framed payload magic 0x%x, got 0x%x", fecMagic, captured[3][0])
+	if len(captured[3]) != 320 {
+		t.Fatalf("expected noise resized out of [400,600] to 320 bytes, got %d", len(captured[3]))
+	}
+	if captured[4][0] != fecMagic {
+		t.Fatalf("expected FEC-framed payload magic 0x%x, got 0x%x", fecMagic, captured[4][0])
 	}
 
 	// 2. Connect SOCKS5 UDP ASSOCIATE to server and verify:

@@ -22,12 +22,21 @@ const (
 	DefaultClassifierCacheTTL = 15 * time.Minute
 )
 
-// WhitelistedIPv4SNIs are safe default SNIs for IPv4 masque-h2; blocked
-// www.cloudflare.com is intentionally excluded on IPv4.
+// WhitelistedIPv4SNIs are field-tested safe SNIs for IPv4 masque-h2 (Dec 2026);
+// blocked www.cloudflare.com is intentionally excluded on IPv4.
 var WhitelistedIPv4SNIs = []string{
 	"chatgpt.com",
 	"www.chess.com",
 	"cloudflareinsights.com",
+	"chat.openai.com",
+	"grok.com",
+	"chess.com",
+	"github.com",
+	"speedtest.net",
+	"npmjs.com",
+	"sourceforge.net",
+	"ilovepdf.com",
+	"hcaptcha.com",
 }
 
 // MasqueEndpoints lists the known Cloudflare MASQUE endpoints probed for
