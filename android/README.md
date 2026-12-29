@@ -2,7 +2,7 @@
 
 > **Core update, 2026-12-10:** KTest now pins the PattNG lineage:
 > `patterniha/Xray-core v26.11.23` (Windows/Android ARM64),
-> `patterniha/Aether v2.5.2` for current CI APKs, and upstream HEV `2.21.0` as used by
+> `patterniha/Aether v2.5.4` for current CI APKs, and upstream HEV `2.21.0` as used by
 > PattNG (which has no separate HEV fork). Native preparation verifies
 > the pinned Xray release ZIP and writes its executable SHA-256 into
 > the Go manifest **before** `gomobile bind`. Historical version
@@ -298,6 +298,6 @@ No TUN or global network routing was enabled during these checks. Windscribe
 modes, remaining desktop strategy/tool parity, live native egress, full packet
 routing and final production signing/release remain incomplete.
 
-### Aether Android v2.5.2 packaging
+### Aether Android v2.5.4 packaging
 
-The Android APK CI builds unmodified Patterniha Aether source at commit `3834cfa5d74a01fee14f8bbd1c301f1663073e30` with Android NDK 28.2 and 16 KB linker alignment. The same-run archives are checked, hashed, and embedded in the Go mobile manifest before compilation; APK native files are checked again after signing. Cache entries use the exact source commit, ABI, NDK and build-workflow hash. The checked-in v2.4.0 lock is retained solely for historical artifact verification until the exact 2.5.2 executable hashes can be derived. Both APK and native smoke workflows generate the verified 2.5.2 manifest before compiling Go JNI. Local packaging now requires a verified 2.5.2 manifest as well; the old lock cannot silently package an older core. No component release or expiring cross-run artifact is required to build the CI APK.
+The Android APK CI builds unmodified Patterniha Aether source at commit `84b2eb3c1a7d8f6135c5b1d40bb71baa0ecfaa6c` with Android NDK 28.2 and 16 KB linker alignment. The same-run archives are checked, hashed, and embedded in the Go mobile manifest before compilation; APK native files are checked again after signing. Cache entries use the exact source commit, ABI, NDK and build-workflow hash. The checked-in v2.4.0 lock is retained solely for historical artifact verification until the exact 2.5.4 executable hashes can be derived. Both APK and native smoke workflows generate the verified 2.5.4 manifest before compiling Go JNI. Local packaging now requires a verified 2.5.4 manifest as well; the old lock cannot silently package an older core. No component release or expiring cross-run artifact is required to build the CI APK.

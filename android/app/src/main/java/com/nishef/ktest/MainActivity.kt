@@ -7,7 +7,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
@@ -46,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -57,6 +57,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nishef.ktest.ui.theme.AppTheme
+import com.nishef.ktest.ui.theme.DesignTokens
+import com.nishef.ktest.ui.theme.LocalNoirColors
+import com.nishef.ktest.ui.theme.NoirTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -73,16 +77,38 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-        )
+        // Theme is read before the first frame so edge-to-edge bars match
+        // the canvas (Noir by default) instead of flashing a scrim color.
+        val themePrefs = getSharedPreferences("ktest_android", Context.MODE_PRIVATE)
+        val initialTheme = AppTheme.fromPref(themePrefs.getString("app_theme", null))
+        val canvas = DesignTokens.colorsFor(initialTheme).canvas.toArgb()
+        if (initialTheme == AppTheme.Light) {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.light(canvas, canvas),
+                navigationBarStyle = SystemBarStyle.light(canvas, canvas)
+            )
+        } else {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.dark(canvas),
+                navigationBarStyle = SystemBarStyle.dark(canvas)
+            )
+        }
         // With 3-button navigation Android otherwise paints a translucent scrim
         // over the bar; the app already draws its own gradient behind it.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
         val appState = ViewModelProvider(this)[KTestActivityState::class.java]
-        setContent { KTheme { KTestApp(appState) } }
+        setContent {
+            // Hoisted theme state: the Settings switcher changes it live
+            // and persists AppTheme.prefValue under "app_theme".
+            var appTheme by remember { mutableStateOf(initialTheme) }
+            NoirTheme(appTheme) {
+                KTestApp(appState, appTheme) { next ->
+                    appTheme = next
+                    themePrefs.edit().putString("app_theme", next.prefValue).apply()
+                }
+            }
+        }
     }
 }
 
@@ -121,25 +147,26 @@ private fun validNativeMethod(mode: String, saved: String): String {
 }
 
 @Composable
-private fun KTestApp(appState: KTestActivityState) {
+private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeChange: (AppTheme) -> Unit) {
     val context = LocalContext.current
     val appContext = context.applicationContext
     val privateDir = remember(appContext) { appContext.filesDir.canonicalPath }
     val prefs = remember { context.getSharedPreferences("ktest_android", Context.MODE_PRIVATE) }
     val scope = appState.viewModelScope
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(TAB_CONNECT) }
+    var routesSection by rememberSaveable { mutableStateOf(ROUTES_SECTION_PLAN) }
     var settingsCategory by rememberSaveable { mutableIntStateOf(-1) }
     var shapingEntry by rememberSaveable { mutableStateOf("sni") }
     var fromConnectTuning by rememberSaveable { mutableStateOf(false) }
     fun selectTab(next: Int) {
-        if (fromConnectTuning || (next == 2 && tab == 2)) {
+        if (fromConnectTuning || (next == TAB_SETTINGS && tab == TAB_SETTINGS)) {
             settingsCategory = -1
             fromConnectTuning = false
         }
         tab = next
     }
-    BackHandler(enabled = tab != 0) { selectTab(0) }
-    val scrolls = listOf(rememberScrollState(), rememberScrollState(), rememberScrollState())
+    BackHandler(enabled = tab != TAB_CONNECT) { selectTab(TAB_CONNECT) }
+    val scrolls = listOf(rememberScrollState(), rememberScrollState(), rememberScrollState(), rememberScrollState())
     val pageState = rememberSaveableStateHolder()
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val wideNavigation = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
@@ -340,7 +367,7 @@ private fun KTestApp(appState: KTestActivityState) {
     // Settings gets one local report when opened or a session activates;
     // no recurring network probe or Settings polling is introduced.
     LaunchedEffect(tab, proxySnapshot.activeSettings) {
-        if (tab == 2 && proxySnapshot.activeSettings != null) {
+        if (tab == TAB_SETTINGS && proxySnapshot.activeSettings != null) {
             try { status = withContext(Dispatchers.IO) { JSONObject(Mobilebridge.proxyStatus()) } }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { status = JSONObject() }
@@ -349,7 +376,7 @@ private fun KTestApp(appState: KTestActivityState) {
 
     // Native startup details and counters are display-only telemetry. The Go
     // bridge exposes a pull API for them. Never sample while idle or off-screen.
-    if (tab == 0 && (running || serviceTransitioning)) {
+    if (tab == TAB_CONNECT && (running || serviceTransitioning)) {
         WhileVisible {
             while (isActive) {
                 val fresh = try {
@@ -419,14 +446,53 @@ private fun KTestApp(appState: KTestActivityState) {
         if (appState.routeReportSession != proxySnapshot.connectedAt) routeReport = null
     }
     LaunchedEffect(serviceConnectionState, tab) {
-        if (serviceConnectionState == "failed" && tab == 0) scrolls[0].animateScrollTo(0)
+        if (serviceConnectionState == "failed" && tab == TAB_CONNECT) scrolls[TAB_CONNECT].animateScrollTo(0)
         if (!running && !serviceTransitioning) {
             routeReport = null
             status = JSONObject()
         }
     }
 
-    Box(Modifier.fillMaxSize().background(K.bg)) {
+    val onTestRoutes: () -> Unit = {
+        if (canTestRoutes && canStartOffline()) {
+            routePlan.starting = true
+            routePlan.error = null
+            val mode = activeMode.id
+            val testUpstream = connectionUpstream(mode, upstream)
+            scope.launch {
+                try {
+                    val options = ConnectionOptions.read(appContext)
+                    routePlan.report = withContext(Dispatchers.IO) {
+                        val fronting = options.checkedFronting(privateDir)
+                        ProxyService.prepareUnderlyingNetwork(appContext)
+                        options.applyToBridge("both")
+                        Mobilebridge.startRouteTest(mode, testUpstream,
+                            appContext.applicationInfo.nativeLibraryDir, privateDir, fronting)
+                        JSONObject(Mobilebridge.routeTestStatus(privateDir, mode))
+                    }
+                    routePlan.readError = null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    routePlan.error = e.message ?: "Could not start manual route test"
+                } finally {
+                    routePlan.starting = false
+                }
+            }
+        }
+    }
+    val onCancelRouteTest: () -> Unit = {
+        if (routePlan.manualBusy && !routePlan.starting && !routePlan.canceling) {
+            routePlan.canceling = true
+            scope.launch {
+                try { withContext(Dispatchers.IO) { Mobilebridge.cancelRouteTest() } }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { routePlan.error = e.message ?: "Could not cancel manual route test" }
+                finally { routePlan.canceling = false }
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize().background(LocalNoirColors.current.canvas)) {
         // Soft accent glow behind the header; tinted by connection state.
         val glow by animateColorAsState(
             when (linkState) { LinkState.Active -> K.mint; LinkState.Connecting -> K.cyan; else -> K.bgGlow },
@@ -464,13 +530,13 @@ private fun KTestApp(appState: KTestActivityState) {
                 val gutter = if (maxWidth < 360.dp) 12.dp else 20.dp
                 Column(
                     Modifier.widthIn(max = 720.dp).fillMaxSize().then(
-                        if (page == 2) Modifier.padding(horizontal = gutter)
+                        if (page == TAB_SETTINGS) Modifier.padding(horizontal = gutter)
                         else Modifier.verticalScroll(scrolls[page]).padding(horizontal = gutter)
                             .padding(top = 8.dp, bottom = 24.dp)
                     )
                 ) {
                     when (page) {
-                        0 -> ConnectScreen(
+                        TAB_CONNECT -> ConnectScreen(
                             activeMode = activeMode, state = linkState, status = status,
                             exitReport = exitReport, exitBusy = exitBusy, exitError = exitError,
                             servicePhase = serviceConnectionState, connectedAt = proxySnapshot.connectedAt,
@@ -488,45 +554,8 @@ private fun KTestApp(appState: KTestActivityState) {
                             error = error, onDismissError = { error = null; ProxyService.lastError = null },
                             routePlan = routePlan, connectBlocked = connectBlocked, scanBusy = scanBusy,
                             canTestRoutes = canTestRoutes,
-                            onTestRoutes = {
-                                if (canTestRoutes && canStartOffline()) {
-                                    routePlan.starting = true
-                                    routePlan.error = null
-                                    val mode = activeMode.id
-                                    val testUpstream = connectionUpstream(mode, upstream)
-                                    scope.launch {
-                                        try {
-                                            val options = ConnectionOptions.read(appContext)
-                                            routePlan.report = withContext(Dispatchers.IO) {
-                                                val fronting = options.checkedFronting(privateDir)
-                                                ProxyService.prepareUnderlyingNetwork(appContext)
-                                                options.applyToBridge("both")
-                                                Mobilebridge.startRouteTest(mode, testUpstream,
-                                                    appContext.applicationInfo.nativeLibraryDir, privateDir, fronting)
-                                                JSONObject(Mobilebridge.routeTestStatus(privateDir, mode))
-                                            }
-                                            routePlan.readError = null
-                                        } catch (e: CancellationException) {
-                                            throw e
-                                        } catch (e: Exception) {
-                                            routePlan.error = e.message ?: "Could not start manual route test"
-                                        } finally {
-                                            routePlan.starting = false
-                                        }
-                                    }
-                                }
-                            },
-                            onCancelRouteTest = {
-                                if (routePlan.manualBusy && !routePlan.starting && !routePlan.canceling) {
-                                    routePlan.canceling = true
-                                    scope.launch {
-                                        try { withContext(Dispatchers.IO) { Mobilebridge.cancelRouteTest() } }
-                                        catch (e: CancellationException) { throw e }
-                                        catch (e: Exception) { routePlan.error = e.message ?: "Could not cancel manual route test" }
-                                        finally { routePlan.canceling = false }
-                                    }
-                                }
-                            },
+                            onTestRoutes = onTestRoutes,
+                            onCancelRouteTest = onCancelRouteTest,
                             routeReport = routeReport.takeIf { appState.routeReportSession == proxySnapshot.connectedAt && running }, checkingRoute = checkingRoute,
                             onCheckRoute = {
                                 if (running && !checkingRoute && !routePlan.busy) {
@@ -630,13 +659,36 @@ private fun KTestApp(appState: KTestActivityState) {
                                 shapingEntry = axis
                                 fromConnectTuning = true
                                 settingsCategory = 10
-                                tab = 2
+                                tab = TAB_SETTINGS
                             },
                             onSaveAether = {
                                 if (canStartOffline()) settings.tls.saveQuickOptions(prefs, nativeMethod)
+                            },
+                            onOpenRoutes = { section ->
+                                routesSection = section
+                                selectTab(TAB_ROUTES)
                             }
                         )
-                        1 -> ToolsScreen(tools, scope, copy, offlineAllowed = offline,
+                        TAB_ROUTES -> RoutesScreen(
+                            section = routesSection,
+                            onSectionChange = { routesSection = it },
+                            routePlan = routePlan,
+                            connected = linkState == LinkState.Active,
+                            connecting = linkState == LinkState.Connecting,
+                            canTestRoutes = canTestRoutes,
+                            onTestRoutes = onTestRoutes,
+                            onCancelRouteTest = onCancelRouteTest,
+                            planApplicable = (activeMode.id == "balanced" || activeMode.id == "fast") &&
+                                destinationFamily == "both",
+                            routeTargets = routeTargets, scope = scope, privateDir = privateDir,
+                            targetsEditable = offline, canStart = canStartOffline,
+                            caFingerprint = settings.caReport?.optString("fingerprint").orEmpty(),
+                            onTargetsChanged = {
+                                routePlan.changedProfileAt = routePlan.report?.optJSONObject("profile")?.optString("completed_at").orEmpty()
+                            },
+                            preferences = prefs
+                        )
+                        TAB_TOOLS -> ToolsScreen(tools, scope, copy, offlineAllowed = offline,
                             scanAllowed = offline && routeStatusReady && !routeTargets.busy,
                             canStart = canStartOffline)
                         else -> SettingsScreen(
@@ -664,11 +716,17 @@ private fun KTestApp(appState: KTestActivityState) {
                             shapingEntry = shapingEntry,
                             fromConnectTuning = fromConnectTuning,
                             onCategoryChange = { next ->
-                                if (next == -1 && fromConnectTuning) selectTab(0)
+                                if (next == -1 && fromConnectTuning) selectTab(TAB_CONNECT)
                                 else {
                                     if (next == 10 && settingsCategory != 10) shapingEntry = "sni"
                                     settingsCategory = next
                                 }
+                            },
+                            theme = appTheme,
+                            onThemeChange = onThemeChange,
+                            onOpenRoutes = { section ->
+                                routesSection = section
+                                selectTab(TAB_ROUTES)
                             }
                         )
                     }
@@ -711,7 +769,8 @@ private fun Header(state: LinkState, proxy: ProxyServiceSnapshot, vpn: VpnServic
     }
 }
 
-private val navigationItems = listOf("Connect" to KIcons.Power, "Tools" to KIcons.Wrench, "Settings" to KIcons.Settings)
+private val navigationItems = appTabLabels.zip(
+    listOf(KIcons.Power, KIcons.Route, KIcons.Wrench, KIcons.Settings))
 
 @Composable
 private fun BottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier) {

@@ -35,4 +35,34 @@ class SettingsNavigationTest {
         assertEquals(saved,
             pendingAetherQuickValues(saved, "masque-h3", "www.chess.com", "stun", false, false, true))
     }
+
+    @Test
+    fun hubGroupsCoverEveryTopLevelCategoryExactlyOnce() {
+        assertEquals(
+            listOf("Core & Protocol", "Network & DNS", "Identity & Backup", "Appearance & App"),
+            settingsHubGroups.map { it.first })
+        val grouped = settingsHubGroups.flatMap { it.second }
+        assertEquals((0..9).toList(), grouped.sorted())
+        assertEquals(grouped.size, grouped.toSet().size)
+    }
+
+    @Test
+    fun splitAndRouteTargetsRedirectToRoutesSections() {
+        assertEquals(ROUTES_SECTION_SPLIT, routesSectionForCategory(4))
+        assertEquals(ROUTES_SECTION_TARGETS, routesSectionForCategory(7))
+        for (category in listOf(-1, 0, 1, 2, 3, 5, 6, 8, 9, 10, 18)) {
+            assertEquals(null, routesSectionForCategory(category))
+        }
+    }
+
+    @Test
+    fun depthSemanticsUnchangedByHubRegrouping() {
+        assertEquals(0, settingsDepth(-1))
+        assertEquals(2, settingsDepth(2))
+        assertEquals(2, settingsDepth(10))
+        assertEquals(2, settingsDepth(18))
+        assertEquals(1, settingsDepth(1))
+        assertEquals(1, settingsDepth(4))
+        assertEquals(1, settingsDepth(7))
+    }
 }

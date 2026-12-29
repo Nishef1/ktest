@@ -230,21 +230,27 @@ func parseProvider(data []byte, format, family string) (ip, country string, err 
 	return ip, country, err
 }
 
+// uploadProbeConfig is the tier selection behind VerifyRouteUpload: the
+// fast ~2 MiB check by default, the 12 MiB deep diagnostic only on
+// request. Nothing here runs at startup; callers opt in explicitly.
+func uploadProbeConfig(socks string, deep bool) UploadProbeConfig {
+	cfg := UploadProbeConfig{
+		Endpoint:     DefaultUploadProbeURL,
+		TotalBytes:   QuickUploadProbeSize,
+		ChunkSize:    DefaultUploadChunkSize,
+		StallTimeout: DefaultUploadStallTimeout,
+		TotalTimeout: 20 * time.Second,
+		SOCKS:        socks,
+	}
+	if deep {
+		cfg.TotalBytes = FullUploadProbeSize
+		cfg.TotalTimeout = 45 * time.Second
+	}
+	return cfg
+}
+
 // VerifyRouteUpload runs a bounded sustained upload stall probe (2 MiB quick or
 // 12 MiB full diagnostic) with a 3s per-chunk stall watchdog.
 func VerifyRouteUpload(ctx context.Context, socks string, deep bool) UploadProbeResult {
-	size := QuickUploadProbeSize
-	totalTimeout := 20 * time.Second
-	if deep {
-		size = FullUploadProbeSize
-		totalTimeout = 45 * time.Second
-	}
-	return ProbeUpload(ctx, UploadProbeConfig{
-		Endpoint:     DefaultUploadProbeURL,
-		TotalBytes:   size,
-		ChunkSize:    DefaultUploadChunkSize,
-		StallTimeout: DefaultUploadStallTimeout,
-		TotalTimeout: totalTimeout,
-		SOCKS:        socks,
-	})
+	return ProbeUpload(ctx, uploadProbeConfig(socks, deep))
 }

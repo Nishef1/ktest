@@ -317,3 +317,38 @@ func TestUntrustedTerminalControlsNeverExecute(t *testing.T) {
 		}
 	}
 }
+
+func TestSectionTaxonomyMirrorsAndroidTabs(t *testing.T) {
+	want := []string{"Connect", "Routes", "Tools", "Settings"}
+	got := sectionLabels()
+	if len(got) != len(want) {
+		t.Fatalf("section labels %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("section labels %v, want %v", got, want)
+		}
+	}
+	// Split tunneling and route targets are grouped under Routes, and the
+	// Settings detail names the same four hub groups as Android.
+	byLabel := map[string]string{}
+	for _, section := range uiSections {
+		byLabel[section.label] = section.detail
+	}
+	for _, needle := range []string{"route targets", "split tunneling"} {
+		if !strings.Contains(byLabel["Routes"], needle) {
+			t.Fatalf("Routes detail %q lacks %q", byLabel["Routes"], needle)
+		}
+	}
+	for _, group := range []string{"Core & Protocol", "Network & DNS", "Identity & Backup", "Appearance & App"} {
+		if !strings.Contains(byLabel["Settings"], group) {
+			t.Fatalf("Settings detail %q lacks group %q", byLabel["Settings"], group)
+		}
+	}
+	var buf bytes.Buffer
+	u := plainTerm(&buf)
+	u.SectionHeading("Routes", "")
+	if !strings.Contains(buf.String(), "Routes") || !strings.Contains(buf.String(), "split tunneling") {
+		t.Fatalf("SectionHeading output lacks taxonomy label/detail: %q", buf.String())
+	}
+}

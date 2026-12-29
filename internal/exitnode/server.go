@@ -16,7 +16,10 @@ import (
 // finalMask, as PattNG gives every Aether core. It serves CONNECT and
 // UDP ASSOCIATE, without authentication, on a loopback address only.
 type Server struct {
-	mask     Mask
+	mask Mask
+	// res is the opt-in UDP resilience state shared by every ASSOCIATE
+	// of this server (failover/probe memory); nil when disabled.
+	res      *resilienceState
 	listener net.Listener
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -31,12 +34,16 @@ func Start(parent context.Context, address string, mask Mask) (*Server, error) {
 	if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {
 		return nil, errors.New("the exit-node listens on a loopback address only")
 	}
+	res, err := newResilienceState(mask.Resilience)
+	if err != nil {
+		return nil, err
+	}
 	l, err := net.Listen("tcp", address)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(parent)
-	s := &Server{mask: mask, listener: l, ctx: ctx, cancel: cancel,
+	s := &Server{mask: mask, res: res, listener: l, ctx: ctx, cancel: cancel,
 		dial:     (&net.Dialer{Timeout: 15 * time.Second}).DialContext,
 		listenUP: func() (net.PacketConn, error) { return net.ListenUDP("udp", nil) }}
 	s.wg.Add(1)
@@ -173,7 +180,7 @@ func (s *Server) associate(control net.Conn) error {
 		return err
 	}
 	defer raw.Close()
-	out := wrapUDP(raw, s.mask.UDP)
+	out := wrapUDP(raw, s.mask, s.res)
 	if _, err := control.Write(reply(0, relay.LocalAddr())); err != nil {
 		return err
 	}

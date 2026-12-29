@@ -133,21 +133,50 @@ type noiseConn struct {
 	cfg  Noise
 	mu   sync.Mutex
 	next map[string]time.Time
+	// res is the shared opt-in UDP resilience state, nil when disabled
+	// (the original path, byte for byte). resRecord marks the outermost
+	// layer so one datagram feeds the failover tracker exactly once,
+	// however many noise layers it crosses.
+	res       *resilienceState
+	resRecord bool
 }
 
 func (c *noiseConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	target := addr
+	var bounds SafePayloadBounds
+	if c.res != nil {
+		target = c.res.targetAddr(addr)
+		bounds = c.res.boundsFor(target)
+	}
 	key := addr.String()
 	t := c.next[key]
 	if t.IsZero() || (c.cfg.Reset.Max > 0 && time.Now().After(t)) {
 		for _, item := range c.cfg.Items {
-			_, _ = c.PacketConn.WriteTo(item.build(), addr)
+			noise := item.build()
+			if c.res != nil {
+				noise = resizeDatagram(noise, bounds)
+			}
+			_, _ = c.PacketConn.WriteTo(noise, target)
 			sleepBetween(item.Delay)
 		}
 	}
 	c.next[key] = time.Now().Add(time.Duration(randBetween(c.cfg.Reset.Min, c.cfg.Reset.Max)) * time.Second)
-	return c.PacketConn.WriteTo(p, addr)
+	payload := p
+	if c.res != nil && c.res.cfg.ClampPayload {
+		payload = resizeDatagram(p, bounds)
+	}
+	n, err := c.PacketConn.WriteTo(payload, target)
+	if c.res != nil && c.resRecord {
+		c.res.record(addr, err)
+	}
+	if err == nil && len(payload) != len(p) {
+		// The datagram went out resized (opt-in clamp); the caller
+		// handed over len(p) bytes and is told so, as fragmentConn does.
+		return len(p), nil
+	}
+	return n, err
 }
 
 func (it NoiseItem) build() []byte {
@@ -161,9 +190,20 @@ func (it NoiseItem) build() []byte {
 	return b
 }
 
-func wrapUDP(conn net.PacketConn, masks []Noise) net.PacketConn {
-	for _, m := range masks {
-		conn = &noiseConn{PacketConn: conn, cfg: m, next: map[string]time.Time{}}
+// wrapUDP stacks the noise masks over conn, first innermost. With no
+// noise masks and resilience disabled it returns conn itself, exactly as
+// before; resilience alone still needs a carrier layer to act in.
+func wrapUDP(conn net.PacketConn, mask Mask, res *resilienceState) net.PacketConn {
+	masks := mask.UDP
+	if len(masks) == 0 {
+		if res == nil {
+			return conn
+		}
+		masks = []Noise{{}}
+	}
+	for i, m := range masks {
+		conn = &noiseConn{PacketConn: conn, cfg: m, next: map[string]time.Time{},
+			res: res, resRecord: i == len(masks)-1}
 	}
 	return conn
 }
@@ -171,3 +211,14 @@ func wrapUDP(conn net.PacketConn, masks []Noise) net.PacketConn {
 // WrapTCP gives an outgoing TCP connection this mask's TCP fragments, as the
 // exit-node's own dials carry them (used to measure a mask before using it).
 func (m Mask) WrapTCP(conn net.Conn) net.Conn { return wrapTCP(conn, m.TCP) }
+
+// WrapUDP gives an outgoing UDP socket this mask's noise bursts and, when
+// the mask opts in, its UDP resilience behaviour, with fresh failover and
+// probe state for this conn. A disabled opt-in is the original wrap.
+func (m Mask) WrapUDP(conn net.PacketConn) (net.PacketConn, error) {
+	res, err := newResilienceState(m.Resilience)
+	if err != nil {
+		return nil, err
+	}
+	return wrapUDP(conn, m, res), nil
+}

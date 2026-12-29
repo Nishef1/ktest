@@ -177,10 +177,12 @@ def version_tuple(version):
     return tuple(int(part) for part in version.lstrip("v").split("."))
 
 
-def refuse_downgrade(version, android_only):
+def refuse_downgrade(version, android_only, desktop_only=False):
     """Never move a lock backwards (e.g. --version v2.5.0 would downgrade
-    the desktop lock from v2.5.2 while upgrading Android)."""
-    locks = [("Android", LOCK)]
+    the desktop lock while upgrading Android)."""
+    locks = []
+    if not desktop_only:
+        locks.append(("Android", LOCK))
     if not android_only:
         locks.append(("desktop", DESKTOP_LOCK))
     for label, path in locks:
@@ -199,27 +201,36 @@ def main():
     parser.add_argument("--local-archives", type=Path)
     parser.add_argument("--source-commit")
     parser.add_argument("--android-only", action="store_true")
+    parser.add_argument("--desktop-only", action="store_true",
+                        help="update only the desktop lock (e.g. while Android "
+                             "release assets fail 16 KB alignment)")
     args = parser.parse_args()
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.version):
         raise ValueError("expected an explicit stable semver tag")
     if args.local_archives and not args.android_only:
         raise ValueError("local rebuilds must be Android-only")
-    refuse_downgrade(args.version, args.android_only)
-    updated = update_manifest(args.version, args.local_archives, args.source_commit)
-    result = json.dumps(updated, indent=2) + "\n"
+    if args.android_only and args.desktop_only:
+        raise ValueError("--android-only and --desktop-only are mutually exclusive")
+    refuse_downgrade(args.version, args.android_only, args.desktop_only)
+    result = None
+    if not args.desktop_only:
+        updated = update_manifest(args.version, args.local_archives, args.source_commit)
+        result = json.dumps(updated, indent=2) + "\n"
     desktop_text = None if args.android_only else json.dumps(update_desktop_manifest(args.version), indent=2) + "\n"
     if not args.write:
-        print(result)
+        if result is not None:
+            print(result)
         if desktop_text is not None:
             print(desktop_text)
         print("Dry run: no files changed; pass --write only after reviewing provenance.")
         return
     # The version contract is enforced by Go tests. An interrupted update
     # produces a visible manifest diff but never replaces an installed core.
-    atomic_write(LOCK, result)
+    if result is not None:
+        atomic_write(LOCK, result)
     if desktop_text is not None:
         atomic_write(DESKTOP_LOCK, desktop_text)
-    print("Wrote reviewed native and desktop locks:", LOCK, DESKTOP_LOCK)
+    print("Wrote reviewed locks:", [str(p) for p in (LOCK, DESKTOP_LOCK) if p == LOCK and result or p == DESKTOP_LOCK and desktop_text])
 
 
 if __name__ == "__main__":

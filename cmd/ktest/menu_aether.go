@@ -137,6 +137,15 @@ func (t *terminal) aetherMenu(base string, in *input) bool {
 	}
 }
 
+// savedAetherValue is the persisted spelling of a normalized transport
+// option whose empty form means a named default ("off" / "auto").
+func savedAetherValue(v, empty string) string {
+	if v == "" {
+		return empty
+	}
+	return v
+}
+
 func autoIfEmpty(v string) string {
 	if strings.TrimSpace(v) == "" {
 		return tlsshape.Auto
@@ -152,10 +161,25 @@ func (t *terminal) tlsChoiceSummary() string {
 	if r, err := aether.ParseRouteOptions(o.aetherRouteOptions); err == nil && r != (aether.RouteOptions{}) {
 		return "custom transport policies"
 	}
-	if autoIfEmpty(o.aetherFingerprint) == "auto" && autoIfEmpty(o.masqueSNI) == "auto" && autoIfEmpty(o.aetherFragment) == "auto" {
+	handshake := autoIfEmpty(o.aetherHandshakeVia)
+	if handshake == "auto" {
+		handshake = "off"
+	}
+	if autoIfEmpty(o.aetherFingerprint) == "auto" && autoIfEmpty(o.masqueSNI) == "auto" && autoIfEmpty(o.aetherFragment) == "auto" &&
+		handshake == "off" && autoIfEmpty(o.aetherNAT64) == "auto" && autoIfEmpty(o.aetherOpener) == "auto" {
 		return "auto"
 	}
-	return autoIfEmpty(o.aetherFingerprint) + " · " + autoIfEmpty(o.masqueSNI) + " · " + autoIfEmpty(o.aetherFragment)
+	summary := autoIfEmpty(o.aetherFingerprint) + " · " + autoIfEmpty(o.masqueSNI) + " · " + autoIfEmpty(o.aetherFragment)
+	if handshake != "off" {
+		summary += " · handshake " + handshake
+	}
+	if autoIfEmpty(o.aetherNAT64) != "auto" {
+		summary += " · NAT64 " + o.aetherNAT64
+	}
+	if autoIfEmpty(o.aetherOpener) != "auto" {
+		summary += " · opener " + o.aetherOpener
+	}
+	return summary
 }
 
 // aetherTLSMenu sets F&F (fingerprint, fragment) and the MASQUE server name.
@@ -182,7 +206,8 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 		t.ui.menuOption("0", "Back", backHint)
 		t.ui.Printf("\n")
 		t.ui.Note("Gool: select H2 or H3 to require a country; NAT64 Auto is recommended.")
-		t.ui.Note("SNI: one name, or names separated by commas to measure among. Fragment: off, or size/delay in bytes/ms such as 8-16/2-10.")
+		t.ui.Note("SNI: auto (whitelisted IPv4 names first: %s), one name, or up to %d names separated by commas. Fragment: off, or size/delay in bytes/ms such as 8-16/2-10.",
+			strings.Join(aether.DefaultIPv4SNIs, ", "), aether.MaxMultiSNI)
 		t.ui.Printf("\n  F&F > ")
 		answer, ok := in.read()
 		if !ok {
@@ -198,7 +223,7 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 			prompt = "auto / none / chrome / firefox / semi-python / go"
 		case "2":
 			flagName, current = "masque-sni", t.options.masqueSNI
-			prompt = "auto / name / name1,name2,..."
+			prompt = fmt.Sprintf("auto / name / name1,name2,... (up to %d)", aether.MaxMultiSNI)
 		case "3":
 			flagName, current = "aether-fragment", t.options.aetherFragment
 			prompt = "auto / off / size/delay"
@@ -270,22 +295,33 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 		default:
 			next.aetherFragment = value
 		}
+		if flagName == "masque-sni" {
+			// Multi-SNI parity with the core: at most MaxMultiSNI names,
+			// normalized exactly as persisted.
+			normalized, err := aether.NormalizeMultiSNI(value)
+			if err != nil {
+				message = err.Error()
+				continue
+			}
+			next.masqueSNI = normalized
+		}
 		opts, err := aetherTLSOptions(next)
 		if err != nil {
 			message = err.Error()
 			continue
 		}
+		// Keep the in-memory options identical to the persisted values:
+		// a raw entry ("de", "nl, gb", "auto" for handshake) must not
+		// display or re-validate differently from what a restart loads.
 		next.aetherFingerprint, next.masqueSNI, next.aetherFragment = opts.Fingerprint, opts.SNI, opts.Fragment
+		next.aetherHandshakeVia = savedAetherValue(opts.Transport.HandshakeVia, "off")
+		next.aetherNAT64 = savedAetherValue(opts.Transport.NAT64, "auto")
+		next.aetherOpener = savedAetherValue(opts.Transport.Opener, "auto")
+		next.aetherGoolExitLoc = savedAetherValue(opts.Transport.GoolExitLoc, "auto")
 		t.options = next
-		saved := map[string]string{"aether-fingerprint": opts.Fingerprint, "masque-sni": opts.SNI, "aether-fragment": opts.Fragment,
-			"aether-handshake-via": opts.Transport.HandshakeVia, "aether-nat64": opts.Transport.NAT64, "aether-opener": opts.Transport.Opener,
-			"aether-gool-exit-loc": opts.Transport.GoolExitLoc}[flagName]
-		if saved == "" {
-			saved = "auto"
-			if flagName == "aether-handshake-via" {
-				saved = "off"
-			}
-		}
+		saved := map[string]string{"aether-fingerprint": next.aetherFingerprint, "masque-sni": next.masqueSNI, "aether-fragment": next.aetherFragment,
+			"aether-handshake-via": next.aetherHandshakeVia, "aether-nat64": next.aetherNAT64, "aether-opener": next.aetherOpener,
+			"aether-gool-exit-loc": next.aetherGoolExitLoc}[flagName]
 		if t.rememberConnect(flagName, saved) {
 			t.notice, t.noticeTone = "Saved: "+flagName+" "+saved+" · applies on next connect", toneInfo
 		}

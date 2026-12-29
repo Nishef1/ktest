@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ktest_background">#FF05080C</color>
-    <color name="ktest_accent">#FF5EF2C4</color>
+    <!-- Noir design tokens; keep in sync with ui/theme/DesignTokens.kt. -->
+    <color name="noir_canvas">#FF090B0E</color>
+    <color name="noir_card">#FF11141A</color>
+    <color name="noir_surface">#FF171B23</color>
+    <color name="noir_border">#FF232936</color>
+    <color name="noir_text_primary">#FFF2F4F8</color>
+    <color name="noir_text_secondary">#FF8E98A8</color>
+    <color name="noir_accent">#FF88C0D0</color>
+    <color name="noir_connected">#FF34D399</color>
+    <color name="noir_probing">#FFFBBF24</color>
+    <color name="noir_error">#FFF87171</color>
+
+    <!-- Legacy names, now Noir canvas/accent. -->
+    <color name="ktest_background">#FF090B0E</color>
+    <color name="ktest_accent">#FF88C0D0</color>
 </resources>

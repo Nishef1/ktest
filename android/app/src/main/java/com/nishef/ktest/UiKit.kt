@@ -5,12 +5,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +32,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -37,109 +40,152 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.nishef.ktest.ui.theme.AppTheme
+import com.nishef.ktest.ui.theme.DesignTokens
+import com.nishef.ktest.ui.theme.LocalNoirColors
+import com.nishef.ktest.ui.theme.NoirTheme
 
-// One dark palette: the app is used at night, on OLED phones, often outdoors.
+/**
+ * Legacy static palette, kept so screens that still reference `K.*` compile
+ * unchanged and instantly render in Noir. Values are the Noir design tokens;
+ * new code should read [LocalNoirColors] instead so it follows the selected
+ * theme. Note `mint`/`cyan` were the old primary/secondary accents and now
+ * both map to the Noir frost accent — use `LocalNoirColors.current.connected`
+ * where the green "connected/good" meaning is intended.
+ */
 internal object K {
-    val bg = Color(0xFF05080C)
-    val bgGlow = Color(0xFF0B1A24)
-    val surface = Color(0xFF0D151D)
-    val surfaceHigh = Color(0xFF142029)
-    val stroke = Color(0xFF1C2A36)
-    val strokeStrong = Color(0xFF2A3B4A)
-    val text = Color(0xFFEEF3F6)
-    val muted = Color(0xFF8C9DAB)
-    val faint = Color(0xFF748694) // >=4.5:1 on the dark panel background
-    val mint = Color(0xFF5EF2C4)
-    val cyan = Color(0xFF3FC2F5)
-    val amber = Color(0xFFFFC27A)
-    val red = Color(0xFFFF8F84)
-    val accentBrush = Brush.linearGradient(listOf(mint, cyan))
-    val mono = FontFamily.Monospace
+    private val noir = DesignTokens.noir
+    val bg = noir.canvas
+    val bgGlow = noir.card
+    val surface = noir.card
+    val surfaceHigh = noir.surface
+    val stroke = noir.border
+    val strokeStrong = Color(0xFF2E3646)
+    val text = noir.textPrimary
+    val muted = noir.textSecondary
+    val faint = Color(0xFF7C8698) // >=4.5:1 on the Noir card background
+    val mint = noir.accent
+    val cyan = noir.accent
+    val amber = noir.probing
+    val red = noir.error
+    val accentBrush = Brush.linearGradient(listOf(noir.accent, noir.connected))
+    val mono = DesignTokens.monoFontFamily
 }
 
+/** Legacy entry point; delegates to [NoirTheme] with the default Noir theme. */
 @Composable
 internal fun KTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            background = K.bg, surface = K.surface, primary = K.mint, onPrimary = K.bg,
-            onBackground = K.text, onSurface = K.text, secondary = K.cyan, onSecondary = K.bg,
-            secondaryContainer = K.surfaceHigh, onSecondaryContainer = K.text, tertiary = K.mint,
-            outline = K.strokeStrong, outlineVariant = K.stroke, surfaceVariant = K.surfaceHigh,
-            onSurfaceVariant = K.muted, error = K.red, surfaceContainer = K.surface,
-            surfaceContainerHigh = K.surfaceHigh, surfaceContainerHighest = K.surfaceHigh,
-            surfaceContainerLow = K.surface, surfaceContainerLowest = K.bg
-        ),
-        typography = Typography(
-            bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-            bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 17.sp, color = K.muted)
-        ),
-        content = content
-    )
+    NoirTheme(AppTheme.Noir, content)
 }
 
 @Composable
 internal fun Panel(
     modifier: Modifier = Modifier,
-    padding: Dp = 18.dp,
+    padding: Dp = DesignTokens.space18,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(24.dp)
+    val colors = LocalNoirColors.current
+    val shape = RoundedCornerShape(DesignTokens.radius24)
     Column(
-        modifier.fillMaxWidth().clip(shape).background(K.surface)
-            .border(1.dp, K.stroke, shape)
+        modifier.fillMaxWidth().clip(shape).background(colors.card)
+            .border(DesignTokens.hairline, colors.border, shape)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(padding),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(DesignTokens.space12),
         content = content
     )
 }
 
+/** Card container for new code; same visuals as [Panel], named for the token role. */
 @Composable
-internal fun SectionLabel(text: String, color: Color = K.mint) {
-    Text(text, color = color, fontSize = 13.sp, letterSpacing = 0.2.sp,
+internal fun NoirCard(
+    modifier: Modifier = Modifier,
+    padding: Dp = DesignTokens.space18,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Panel(modifier = modifier, padding = padding, onClick = onClick, content = content)
+}
+
+@Composable
+internal fun SectionLabel(text: String, color: Color = Color.Unspecified) {
+    val colors = LocalNoirColors.current
+    Text(text, color = if (color == Color.Unspecified) colors.accent else color,
+        fontSize = DesignTokens.textBodySmall, letterSpacing = DesignTokens.trackingLabel,
         fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
 }
 
 @Composable
 internal fun ScreenTitle(title: String, subtitle: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, color = K.text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-0.5).sp, modifier = Modifier.semantics { heading() })
-        Text(subtitle, color = K.muted, fontSize = 13.sp, lineHeight = 18.sp)
+    val colors = LocalNoirColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.space4)) {
+        Text(title, color = colors.textPrimary, fontSize = DesignTokens.textTitle,
+            fontWeight = FontWeight.SemiBold, letterSpacing = DesignTokens.trackingTitle,
+            modifier = Modifier.semantics { heading() })
+        Text(subtitle, color = colors.textSecondary, fontSize = DesignTokens.textBodySmall,
+            lineHeight = DesignTokens.lineMedium)
     }
 }
 
 @Composable
-internal fun IconTile(icon: ImageVector, tint: Color = K.mint, size: Dp = 40.dp) {
+internal fun IconTile(icon: ImageVector, tint: Color = Color.Unspecified, size: Dp = DesignTokens.iconTileSize) {
+    val colors = LocalNoirColors.current
+    val resolvedTint = if (tint == Color.Unspecified) colors.accent else tint
     Box(
         Modifier.size(size).clip(RoundedCornerShape(size * 0.32f))
-            .background(tint.copy(alpha = .12f)),
+            .background(resolvedTint.copy(alpha = .12f)),
         contentAlignment = Alignment.Center
-    ) { Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.52f)) }
+    ) { Icon(icon, null, tint = resolvedTint, modifier = Modifier.size(size * 0.52f)) }
 }
 
 @Composable
 internal fun StatusPill(text: String, color: Color, modifier: Modifier = Modifier) {
     Row(
         modifier.clip(CircleShape).background(color.copy(alpha = .12f))
-            .border(1.dp, color.copy(alpha = .25f), CircleShape)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
+            .border(DesignTokens.hairline, color.copy(alpha = .25f), CircleShape)
+            .padding(horizontal = DesignTokens.space12, vertical = DesignTokens.space6),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(7.dp).background(color, CircleShape))
-        Spacer(Modifier.width(7.dp))
-        Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.1.sp)
+        Spacer(Modifier.width(DesignTokens.space8))
+        Text(text, color = color, fontSize = DesignTokens.textSmall,
+            fontWeight = FontWeight.SemiBold, letterSpacing = DesignTokens.trackingPill)
     }
 }
 
 @Composable
-internal fun Tag(text: String, color: Color = K.muted) {
-    Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.Medium,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(color.copy(alpha = .1f))
-            .padding(horizontal = 8.dp, vertical = 4.dp))
+internal fun Tag(text: String, color: Color = Color.Unspecified) {
+    val colors = LocalNoirColors.current
+    val resolvedColor = if (color == Color.Unspecified) colors.textSecondary else color
+    Text(text, color = resolvedColor, fontSize = DesignTokens.textCaption,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier.clip(RoundedCornerShape(DesignTokens.radius8))
+            .background(resolvedColor.copy(alpha = .1f))
+            .padding(horizontal = DesignTokens.space8, vertical = DesignTokens.space4))
+}
+
+/** Monospace technical badge for protocol names, addresses, versions and the like. */
+@Composable
+internal fun MonoBadge(text: String, color: Color = Color.Unspecified, dot: Boolean = false) {
+    val colors = LocalNoirColors.current
+    val resolvedColor = if (color == Color.Unspecified) colors.accent else color
+    Row(
+        Modifier.clip(RoundedCornerShape(DesignTokens.radius8))
+            .background(resolvedColor.copy(alpha = .1f))
+            .border(DesignTokens.hairline, resolvedColor.copy(alpha = .25f),
+                RoundedCornerShape(DesignTokens.radius8))
+            .padding(horizontal = DesignTokens.space8, vertical = DesignTokens.space4),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (dot) {
+            Box(Modifier.size(6.dp).background(resolvedColor, CircleShape))
+            Spacer(Modifier.width(DesignTokens.space6))
+        }
+        Text(text, color = resolvedColor, fontSize = DesignTokens.textCaption,
+            fontFamily = K.mono, fontWeight = FontWeight.SemiBold,
+            letterSpacing = DesignTokens.trackingPill)
+    }
 }
 
 @Composable
@@ -147,21 +193,29 @@ internal fun PrimaryButton(
     text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, busy: Boolean = false
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val colors = LocalNoirColors.current
+    val shape = RoundedCornerShape(DesignTokens.radius16)
+    val active = enabled && !busy
     Box(
-        modifier.fillMaxWidth().heightIn(min = 50.dp).clip(shape)
-            .background(if (enabled && !busy) K.accentBrush else Brush.linearGradient(listOf(K.surfaceHigh, K.surfaceHigh)))
-            .clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick),
+        modifier.fillMaxWidth().heightIn(min = DesignTokens.buttonHeight).clip(shape)
+            .background(
+                if (active) Brush.linearGradient(listOf(colors.accent, colors.connected))
+                else Brush.linearGradient(listOf(colors.surface, colors.surface))
+            )
+            .clickable(enabled = active, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.padding(horizontal = DesignTokens.space12, vertical = DesignTokens.space8),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center) {
             if (busy) {
-                CircularProgressIndicator(Modifier.size(16.dp), color = K.mint, strokeWidth = 2.dp)
-                Spacer(Modifier.width(10.dp))
+                CircularProgressIndicator(Modifier.size(DesignTokens.iconSm),
+                    color = colors.accent, strokeWidth = 2.dp)
+                Spacer(Modifier.width(DesignTokens.space10))
             }
-            Text(text, color = if (enabled && !busy) K.bg else K.muted, fontWeight = FontWeight.SemiBold,
-                fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text(text, color = if (active) colors.canvas else colors.textSecondary,
+                fontWeight = FontWeight.SemiBold, fontSize = DesignTokens.textButton,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }
@@ -170,22 +224,28 @@ internal fun PrimaryButton(
 internal fun SecondaryButton(
     text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, icon: ImageVector? = null, busy: Boolean = false,
-    tint: Color = K.text
+    tint: Color = Color.Unspecified
 ) {
+    val colors = LocalNoirColors.current
     OutlinedButton(
-        onClick = onClick, enabled = enabled && !busy, modifier = modifier.heightIn(min = 48.dp),
-        shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, K.strokeStrong),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = K.surfaceHigh, contentColor = tint,
-            disabledContainerColor = K.surface, disabledContentColor = K.faint)
+        onClick = onClick, enabled = enabled && !busy,
+        modifier = modifier.heightIn(min = DesignTokens.touchTarget),
+        shape = RoundedCornerShape(DesignTokens.radius14),
+        border = BorderStroke(DesignTokens.hairline, colors.border),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = colors.surface,
+            contentColor = if (tint == Color.Unspecified) colors.textPrimary else tint,
+            disabledContainerColor = colors.card,
+            disabledContentColor = colors.textSecondary.copy(alpha = .6f))
     ) {
         if (busy) {
-            CircularProgressIndicator(Modifier.size(15.dp), color = K.mint, strokeWidth = 2.dp)
-            Spacer(Modifier.width(9.dp))
+            CircularProgressIndicator(Modifier.size(15.dp), color = colors.accent, strokeWidth = 2.dp)
+            Spacer(Modifier.width(DesignTokens.space8))
         } else if (icon != null) {
             Icon(icon, null, Modifier.size(17.dp))
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(DesignTokens.space8))
         }
-        Text(text, fontWeight = FontWeight.Medium, fontSize = 14.sp,
+        Text(text, fontWeight = FontWeight.Medium, fontSize = DesignTokens.textBody,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
@@ -197,20 +257,26 @@ internal fun KField(
     keyboardType: KeyboardType = KeyboardType.Text, mono: Boolean = false,
     supporting: String? = null, minLines: Int = 1
 ) {
+    val colors = LocalNoirColors.current
     OutlinedTextField(
         value = value, onValueChange = onValueChange, enabled = enabled,
         singleLine = singleLine, minLines = minLines,
         label = { Text(label) }, modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        textStyle = TextStyle(fontSize = 14.sp, fontFamily = if (mono) K.mono else FontFamily.Default),
+        shape = RoundedCornerShape(DesignTokens.radius14),
+        textStyle = TextStyle(fontSize = DesignTokens.textBody,
+            fontFamily = if (mono) K.mono else FontFamily.Default),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, autoCorrectEnabled = false),
-        supportingText = supporting?.let { { Text(it, fontSize = 12.sp, lineHeight = 17.sp) } },
+        supportingText = supporting?.let {
+            { Text(it, fontSize = DesignTokens.textSmall, lineHeight = DesignTokens.lineSmall) }
+        },
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = K.mint, unfocusedBorderColor = K.stroke,
-            disabledBorderColor = K.stroke, focusedLabelColor = K.mint,
-            unfocusedLabelColor = K.muted, focusedTextColor = K.text, unfocusedTextColor = K.text,
-            disabledTextColor = K.muted, cursorColor = K.mint,
-            focusedContainerColor = K.bg, unfocusedContainerColor = K.bg, disabledContainerColor = K.bg
+            focusedBorderColor = colors.accent, unfocusedBorderColor = colors.border,
+            disabledBorderColor = colors.border, focusedLabelColor = colors.accent,
+            unfocusedLabelColor = colors.textSecondary, focusedTextColor = colors.textPrimary,
+            unfocusedTextColor = colors.textPrimary, disabledTextColor = colors.textSecondary,
+            cursorColor = colors.accent,
+            focusedContainerColor = colors.canvas, unfocusedContainerColor = colors.canvas,
+            disabledContainerColor = colors.canvas
         )
     )
 }
@@ -221,32 +287,40 @@ internal fun Segmented(
     options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit,
     enabled: Boolean = true
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val colors = LocalNoirColors.current
+    val shape = RoundedCornerShape(DesignTokens.radius14)
     BoxWithConstraints(
-        Modifier.fillMaxWidth().selectableGroup().clip(shape).background(K.bg).border(1.dp, K.stroke, shape).padding(4.dp)
+        Modifier.fillMaxWidth().selectableGroup().clip(shape).background(colors.canvas)
+            .border(DesignTokens.hairline, colors.border, shape).padding(DesignTokens.space4)
     ) {
         val rows = when {
             (maxWidth < 244.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f) && options.size > 2 -> options.chunked(1)
             maxWidth < 440.dp && options.size == 4 -> options.chunked(2)
             else -> listOf(options)
         }
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.space4)) {
         for (row in rows) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DesignTokens.space4)) {
                 for ((value, label) in row) {
                     val active = value == selected
-                    val bg by animateColorAsState(if (active) K.surfaceHigh else Color.Transparent, label = "seg")
+                    val bg by animateColorAsState(if (active) colors.surface else Color.Transparent, label = "seg")
                     Box(
-                        Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(bg)
-                            .then(if (active) Modifier.border(1.dp, K.strokeStrong, RoundedCornerShape(10.dp)) else Modifier)
+                        Modifier.weight(1f).heightIn(min = DesignTokens.touchTarget)
+                            .clip(RoundedCornerShape(DesignTokens.radius10)).background(bg)
+                            .then(if (active) Modifier.border(DesignTokens.hairline, colors.border,
+                                RoundedCornerShape(DesignTokens.radius10)) else Modifier)
                             .selectable(selected = active, enabled = enabled, role = Role.RadioButton) { onSelect(value) }
-                            .padding(horizontal = 4.dp, vertical = 9.dp),
+                            .padding(horizontal = DesignTokens.space4, vertical = DesignTokens.space8),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(label, fontSize = 13.sp,
+                        Text(label, fontSize = DesignTokens.textBodySmall,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            color = when { !enabled -> K.faint; active -> K.mint; else -> K.muted })
+                            color = when {
+                                !enabled -> colors.textSecondary.copy(alpha = .6f)
+                                active -> colors.accent
+                                else -> colors.textSecondary
+                            })
                     }
                 }
             }
@@ -255,53 +329,192 @@ internal fun Segmented(
     }
 }
 
+/** Pill-shaped single-choice control for 2–4 short options; see [Segmented] for the boxed variant. */
+@Composable
+internal fun SegmentedPills(
+    options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit,
+    enabled: Boolean = true, modifier: Modifier = Modifier
+) {
+    val colors = LocalNoirColors.current
+    Row(
+        modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(DesignTokens.space8)
+    ) {
+        for ((value, label) in options) {
+            val active = value == selected
+            val bg by animateColorAsState(
+                if (active) colors.accent.copy(alpha = .14f) else Color.Transparent, label = "pill")
+            Box(
+                Modifier.weight(1f).heightIn(min = DesignTokens.touchTarget)
+                    .clip(CircleShape).background(bg)
+                    .border(DesignTokens.hairline,
+                        if (active) colors.accent.copy(alpha = .45f) else colors.border, CircleShape)
+                    .selectable(selected = active, enabled = enabled, role = Role.RadioButton) { onSelect(value) }
+                    .padding(horizontal = DesignTokens.space8, vertical = DesignTokens.space8),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(label, fontSize = DesignTokens.textBodySmall,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    color = when {
+                        !enabled -> colors.textSecondary.copy(alpha = .6f)
+                        active -> colors.accent
+                        else -> colors.textSecondary
+                    })
+            }
+        }
+    }
+}
+
+/**
+ * Modal bottom-sheet single-choice selector. The caller owns visibility:
+ * compose this only while the sheet should be shown, and hide it from
+ * [onSelect]/[onDismiss]. Options are value-to-label pairs, as in [Segmented].
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BottomSheetSelector(
+    title: String,
+    options: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+    subtitle: String? = null,
+    enabled: Boolean = true
+) {
+    val colors = LocalNoirColors.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.card,
+        contentColor = colors.textPrimary,
+        scrimColor = DesignTokens.scrim
+    ) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 620.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = DesignTokens.space18)
+                .padding(bottom = DesignTokens.space24),
+            verticalArrangement = Arrangement.spacedBy(DesignTokens.space8)
+        ) {
+            Text(title, color = colors.textPrimary, fontSize = DesignTokens.textSheetTitle,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+            if (subtitle != null) {
+                Text(subtitle, color = colors.textSecondary,
+                    fontSize = DesignTokens.textBodySmall, lineHeight = DesignTokens.lineMedium)
+            }
+            Spacer(Modifier.height(DesignTokens.space4))
+            for ((value, label) in options) {
+                val isSelected = value == selected
+                val shape = RoundedCornerShape(DesignTokens.radius18)
+                Row(
+                    Modifier.fillMaxWidth().clip(shape)
+                        .background(if (isSelected) colors.accent.copy(alpha = .08f) else colors.canvas)
+                        .border(DesignTokens.hairline,
+                            if (isSelected) colors.accent.copy(alpha = .45f) else colors.border, shape)
+                        .clickable(enabled = enabled, role = Role.RadioButton) { onSelect(value) }
+                        .semantics { this.selected = isSelected }
+                        .heightIn(min = DesignTokens.touchTarget)
+                        .padding(DesignTokens.space14),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(DesignTokens.iconMd).clip(CircleShape)
+                            .border(2.dp, if (isSelected) colors.accent else colors.border, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isSelected) Box(Modifier.size(8.dp).background(colors.accent, CircleShape))
+                    }
+                    Spacer(Modifier.width(DesignTokens.space12))
+                    Text(label, fontSize = DesignTokens.textButton,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (enabled) colors.textPrimary
+                            else colors.textSecondary.copy(alpha = .6f),
+                        modifier = Modifier.weight(1f))
+                    if (isSelected) Tag("Selected", colors.accent)
+                }
+            }
+        }
+    }
+}
+
 internal enum class Tone { Info, Warn, Danger, Good }
 
 @Composable
 internal fun Note(text: String, tone: Tone = Tone.Info, modifier: Modifier = Modifier) {
-    val color = when (tone) { Tone.Info -> K.muted; Tone.Warn -> K.amber; Tone.Danger -> K.red; Tone.Good -> K.mint }
+    val colors = LocalNoirColors.current
+    val color = when (tone) {
+        Tone.Info -> colors.textSecondary
+        Tone.Warn -> colors.probing
+        Tone.Danger -> colors.error
+        Tone.Good -> colors.connected
+    }
     val icon = when (tone) { Tone.Info -> KIcons.Info; Tone.Warn, Tone.Danger -> KIcons.Warning; Tone.Good -> KIcons.Check }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Icon(icon, null, tint = color, modifier = Modifier.padding(top = 1.dp).size(14.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(text, color = if (tone == Tone.Info) K.muted else color, fontSize = 13.sp, lineHeight = 19.sp)
+        Icon(icon, null, tint = color, modifier = Modifier.padding(top = DesignTokens.space2).size(14.dp))
+        Spacer(Modifier.width(DesignTokens.space8))
+        Text(text, color = color, fontSize = DesignTokens.textBodySmall,
+            lineHeight = DesignTokens.lineBodySmall)
     }
 }
 
 @Composable
 internal fun Banner(text: String, tone: Tone, onDismiss: (() -> Unit)? = null) {
-    val color = if (tone == Tone.Danger) K.red else if (tone == Tone.Warn) K.amber else K.mint
-    val shape = RoundedCornerShape(18.dp)
+    val colors = LocalNoirColors.current
+    val color = when (tone) {
+        Tone.Danger -> colors.error
+        Tone.Warn -> colors.probing
+        Tone.Good -> colors.connected
+        Tone.Info -> colors.accent
+    }
+    val icon = when (tone) {
+        Tone.Warn, Tone.Danger -> KIcons.Warning
+        Tone.Good -> KIcons.Check
+        Tone.Info -> KIcons.Info
+    }
+    val shape = RoundedCornerShape(DesignTokens.radius18)
     Row(
         Modifier.fillMaxWidth().clip(shape).background(color.copy(alpha = .09f))
-            .border(1.dp, color.copy(alpha = .28f), shape).padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+            .border(DesignTokens.hairline, color.copy(alpha = .28f), shape)
+            .padding(start = DesignTokens.space14, top = DesignTokens.space12,
+                bottom = DesignTokens.space12, end = DesignTokens.space6),
         verticalAlignment = Alignment.Top
     ) {
-        Icon(KIcons.Warning, null, tint = color, modifier = Modifier.padding(top = 1.dp).size(18.dp))
-        Spacer(Modifier.width(10.dp))
-        Text(text, color = K.text, fontSize = 13.sp, lineHeight = 18.sp,
-            modifier = Modifier.weight(1f).padding(top = 1.dp).semantics { liveRegion = LiveRegionMode.Polite })
-        if (onDismiss != null) IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-            Icon(KIcons.Close, "Dismiss", tint = K.muted, modifier = Modifier.size(16.dp))
+        Icon(icon, null, tint = color,
+            modifier = Modifier.padding(top = DesignTokens.space2).size(DesignTokens.iconMd))
+        Spacer(Modifier.width(DesignTokens.space10))
+        Text(text, color = colors.textPrimary, fontSize = DesignTokens.textBodySmall,
+            lineHeight = DesignTokens.lineMedium,
+            modifier = Modifier.weight(1f).padding(top = DesignTokens.space2)
+                .semantics { liveRegion = LiveRegionMode.Polite })
+        if (onDismiss != null) IconButton(onClick = onDismiss, modifier = Modifier.size(DesignTokens.touchTarget)) {
+            Icon(KIcons.Close, "Dismiss", tint = colors.textSecondary,
+                modifier = Modifier.size(DesignTokens.iconSm))
         }
     }
 }
 
 @Composable
-internal fun KeyValue(label: String, value: String, valueColor: Color = K.text, mono: Boolean = false) {
+internal fun KeyValue(label: String, value: String, valueColor: Color = Color.Unspecified, mono: Boolean = false) {
+    val colors = LocalNoirColors.current
+    val resolvedValueColor = if (valueColor == Color.Unspecified) colors.textPrimary else valueColor
     val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if (maxWidth < 280.dp || fontScale >= 1.3f || value.length > 48 || value.contains('\n')) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(label, color = K.muted, fontSize = 13.sp)
-                Text(value, color = valueColor, fontSize = 14.sp, lineHeight = 20.sp,
-                    fontWeight = FontWeight.Medium, fontFamily = if (mono) K.mono else FontFamily.Default)
+            Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.space4)) {
+                Text(label, color = colors.textSecondary, fontSize = DesignTokens.textBodySmall)
+                Text(value, color = resolvedValueColor, fontSize = DesignTokens.textBody,
+                    lineHeight = DesignTokens.lineBody, fontWeight = FontWeight.Medium,
+                    fontFamily = if (mono) K.mono else FontFamily.Default)
             }
         } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(label, color = K.muted, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(end = 12.dp))
-                Text(value, color = valueColor, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1.35f),
+                Text(label, color = colors.textSecondary, fontSize = DesignTokens.textBodySmall,
+                    modifier = Modifier.weight(1f).padding(end = DesignTokens.space12))
+                Text(value, color = resolvedValueColor, fontSize = DesignTokens.textBody,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    modifier = Modifier.weight(1.35f),
                     fontFamily = if (mono) K.mono else FontFamily.Default)
             }
         }
@@ -311,22 +524,36 @@ internal fun KeyValue(label: String, value: String, valueColor: Color = K.text, 
 /** Ok/fail/neutral result badge for diagnostic stages. */
 @Composable
 internal fun ResultBadge(ok: Boolean?, text: String) {
-    val color = when (ok) { true -> K.mint; false -> K.amber; null -> K.faint }
+    val colors = LocalNoirColors.current
+    val color = when (ok) { true -> colors.connected; false -> colors.probing; null -> colors.textSecondary }
     Tag(text, color)
 }
 
+/** Hairline divider in the active theme's border color. */
 @Composable
-internal fun Hairline() = HorizontalDivider(color = K.stroke, thickness = 1.dp)
+internal fun HairlineDivider(modifier: Modifier = Modifier) {
+    HorizontalDivider(modifier = modifier, color = LocalNoirColors.current.border,
+        thickness = DesignTokens.hairline)
+}
+
+@Composable
+internal fun Hairline() = HairlineDivider()
 
 @Composable
 internal fun TestActivity(label: String, detail: String) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CircularProgressIndicator(Modifier.size(16.dp), color = K.cyan, strokeWidth = 2.dp)
-            Text(label, color = K.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    val colors = LocalNoirColors.current
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DesignTokens.space8)) {
+        Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(DesignTokens.space8)) {
+            CircularProgressIndicator(Modifier.size(DesignTokens.iconSm),
+                color = colors.accent, strokeWidth = 2.dp)
+            Text(label, color = colors.textPrimary, fontSize = DesignTokens.textBodySmall,
+                fontWeight = FontWeight.SemiBold)
         }
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp), color = K.cyan, trackColor = K.stroke)
-        Text(detail, color = K.muted, fontSize = 12.sp, lineHeight = 17.sp)
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp),
+            color = colors.accent, trackColor = colors.border)
+        Text(detail, color = colors.textSecondary, fontSize = DesignTokens.textSmall,
+            lineHeight = DesignTokens.lineSmall)
     }
 }
 

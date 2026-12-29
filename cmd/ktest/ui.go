@@ -406,6 +406,49 @@ var asciiFallback = strings.NewReplacer("→", "->", "←", "<-", "…", "...", 
 // Println writes a line.
 func (t *term) Println(s string) { t.Printf("%s\n", s) }
 
+// uiSection is one top-level area of the app. The desktop labels and
+// grouping mirror the Android tab taxonomy (Phase B2) so both front ends
+// name the same things the same way: Connect, Routes, Tools, Settings.
+// Route planning/targets and split tunneling belong to Routes, not to
+// Settings; diagnostics belong to Tools. Menu call sites in other files
+// keep their existing headings; new or regrouped menus should title
+// themselves from this list via SectionHeading.
+type uiSection struct {
+	label  string
+	detail string
+}
+
+var uiSections = []uiSection{
+	{"Connect", "Mode, coverage and connection status"},
+	{"Routes", "Route plan tests, route targets and split tunneling"},
+	{"Tools", "Network diagnosis, DNS, CDN, fronting and ECH tests"},
+	{"Settings", "Core & Protocol, Network & DNS, Identity & Backup, Appearance & App"},
+}
+
+// sectionLabels returns the top-level section labels in display order.
+func sectionLabels() []string {
+	labels := make([]string, len(uiSections))
+	for i, section := range uiSections {
+		labels[i] = section.label
+	}
+	return labels
+}
+
+// SectionHeading prints the banner for a top-level section, using the
+// shared taxonomy detail as the subtitle when none is given. Unknown
+// labels fall back to a plain Heading so callers are never blocked.
+func (t *term) SectionHeading(label, subtitle string) {
+	if subtitle == "" {
+		for _, section := range uiSections {
+			if section.label == label {
+				subtitle = section.detail
+				break
+			}
+		}
+	}
+	t.Heading(label, subtitle)
+}
+
 // Heading prints the program banner for a view.
 func (t *term) Heading(title, subtitle string) {
 	line := t.Bold(t.Cyan("ktest")) + t.Dim("  ·  ") + t.Bold(title)

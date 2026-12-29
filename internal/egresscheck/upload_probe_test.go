@@ -98,3 +98,19 @@ func TestProbeUploadHTTPError(t *testing.T) {
 		t.Fatalf("expected HTTP 500, got %d", res.HTTPStatus)
 	}
 }
+
+// The exposed tiers stay bounded and opt-in: quick is the ~2 MiB check,
+// deep is 12 MiB, and a zero config defaults to the quick tier.
+func TestUploadProbeTiers(t *testing.T) {
+	quick := uploadProbeConfig("127.0.0.1:1080", false)
+	if quick.TotalBytes != 2<<20 || quick.SOCKS != "127.0.0.1:1080" {
+		t.Fatalf("quick tier = %+v", quick)
+	}
+	deep := uploadProbeConfig("", true)
+	if deep.TotalBytes != 12<<20 {
+		t.Fatalf("deep tier = %+v", deep)
+	}
+	if defaults := (UploadProbeConfig{}).withDefaults(); defaults.TotalBytes != QuickUploadProbeSize {
+		t.Fatalf("zero config defaults to %d bytes, want quick tier %d", defaults.TotalBytes, QuickUploadProbeSize)
+	}
+}

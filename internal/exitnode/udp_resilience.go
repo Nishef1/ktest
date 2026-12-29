@@ -1,10 +1,14 @@
 package exitnode
 
 // Clean-room UDP resilience helpers, written from scratch against the Go
-// standard library only. They are advisory pre-flight tools: callers probe,
-// then choose payload bounds / ports; nothing here rewrites live SOCKS
-// ASSOCIATE traffic, whose destination port and reply origin must stay
-// exactly as the core requested.
+// standard library only. By default they change nothing: live SOCKS
+// ASSOCIATE traffic keeps the destination port and reply origin exactly as
+// the core requested. Only an explicit opt-in (Mask.Resilience, parsed from
+// the mask JSON "udpResilience" object) wires them into the live path:
+// noise datagrams are resized out of a detected size-drop window, real
+// payloads are resized only when ClampPayload is also set, and destination
+// ports are rewritten only for destinations whose requested port is itself
+// one of the configured candidate ports.
 
 import (
 	"context"
@@ -15,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -374,4 +379,284 @@ func (f *PortFailover) TryPorts(ctx context.Context, attempt func(ctx context.Co
 		f.RecordFailure()
 	}
 	return 0, errors.Join(errs...)
+}
+
+// UDPResilience is the explicit opt-in that wires the helpers above into
+// the live exit-node UDP path (noiseConn.WriteTo, hence SOCKS ASSOCIATE).
+// The zero value, and Enabled=false in any form, preserve existing
+// behaviour exactly: no probing, no resizing, no port rewriting.
+//
+// When Enabled:
+//   - Noise datagrams (junk this package generates itself) are resized out
+//     of Bounds' drop window, or out of a window probed per destination
+//     host when ProbeSizes is set and no static window is configured.
+//     Probing assumes an echo peer (see UDPEchoProbe); against a peer that
+//     never echoes it finds no window and changes nothing.
+//   - Real payloads are resized the same way only when ClampPayload is
+//     also set. Resizing truncates to MaxBelowWindow or zero-pads to
+//     MinAboveWindow, which corrupts length-sensitive protocols
+//     (WireGuard, QUIC); it is for peers known to tolerate it, and the
+//     caller still sees the original length reported as written.
+//   - CandidatePorts enables port failover for destinations whose
+//     requested port is one of the candidates (the service is assumed to
+//     listen on every candidate): the destination port is rewritten to
+//     the failover tracker's current candidate, advancing after
+//     FailoverThreshold consecutive WriteTo errors. With ProbePorts, the
+//     first datagram to a host first sweeps the candidates with echo
+//     probes (TryPorts) and starts on the first that answers. Replies
+//     then arrive from the rewritten port, so this too is opt-in only.
+//     Destinations on any other port (e.g. a gateway scan) are untouched.
+type UDPResilience struct {
+	Enabled bool
+	// Bounds is a statically configured drop window; zero means none.
+	Bounds SafePayloadBounds
+	// ClampPayload also resizes real payloads, not only noise.
+	ClampPayload bool
+	// ProbeSizes, when set and Bounds has no window, are echo-probed once
+	// per destination host before its first datagram.
+	ProbeSizes    []int
+	ProbeAttempts int           // default 2
+	ProbeTimeout  time.Duration // per echo probe, default 2s
+	// CandidatePorts is the failover candidate list (see ParsePortList).
+	CandidatePorts    []int
+	FailoverThreshold int // default 3
+	ProbePorts        bool
+}
+
+// Validate reports a misconfigured opt-in. It is checked when the mask
+// JSON carries a udpResilience object and again when a server starts with
+// Enabled set; a disabled programmatic config is never consulted.
+func (c UDPResilience) Validate() error {
+	b := c.Bounds
+	if b.HasDropWindow() {
+		if b.DropWindowLo < 1 || b.DropWindowHi < b.DropWindowLo || b.DropWindowHi > 65507 {
+			return fmt.Errorf("exitnode: invalid UDP drop window [%d, %d]", b.DropWindowLo, b.DropWindowHi)
+		}
+		if b.MaxBelowWindow < 0 || b.MaxBelowWindow >= b.DropWindowLo {
+			return fmt.Errorf("exitnode: maxBelowWindow %d must be below the drop window", b.MaxBelowWindow)
+		}
+		if b.MinAboveWindow != 0 && (b.MinAboveWindow <= b.DropWindowHi || b.MinAboveWindow > 65507) {
+			return fmt.Errorf("exitnode: minAboveWindow %d must be above the drop window", b.MinAboveWindow)
+		}
+		if b.MaxBelowWindow == 0 && b.MinAboveWindow == 0 {
+			return errors.New("exitnode: drop window needs maxBelowWindow or minAboveWindow to clamp to")
+		}
+	}
+	if len(c.ProbeSizes) > 64 {
+		return errors.New("exitnode: at most 64 UDP probe sizes")
+	}
+	for _, size := range c.ProbeSizes {
+		if size < 1 || size > 65507 {
+			return fmt.Errorf("exitnode: UDP probe size %d out of range", size)
+		}
+	}
+	if c.ProbeAttempts < 0 || c.ProbeAttempts > 10 {
+		return errors.New("exitnode: probeAttempts must be 0-10")
+	}
+	if c.ProbeTimeout < 0 || c.ProbeTimeout > 30*time.Second {
+		return errors.New("exitnode: probeTimeout must be 0-30s")
+	}
+	if len(c.CandidatePorts) > 0 {
+		if _, err := NewPortFailover(c.CandidatePorts, c.FailoverThreshold); err != nil {
+			return err
+		}
+		if len(c.CandidatePorts) > 64 {
+			return errors.New("exitnode: at most 64 candidate ports")
+		}
+	}
+	if c.FailoverThreshold < 0 || c.FailoverThreshold > 100 {
+		return errors.New("exitnode: failoverThreshold must be 0-100")
+	}
+	if c.ProbePorts && len(c.CandidatePorts) == 0 {
+		return errors.New("exitnode: probePorts needs candidatePorts")
+	}
+	if c.ClampPayload && !b.HasDropWindow() && len(c.ProbeSizes) == 0 {
+		return errors.New("exitnode: clampPayload needs a dropWindow or probeSizes")
+	}
+	return nil
+}
+
+// resilienceState is the shared live state behind one server (or one
+// Mask.WrapUDP conn): the failover tracker and per-host probed bounds.
+type resilienceState struct {
+	cfg      UDPResilience
+	mu       sync.Mutex
+	failover *PortFailover
+	bounds   map[string]SafePayloadBounds
+	probed   map[string]bool
+	portSeen map[string]bool
+	// probe builds the echo probe for one address; nil uses UDPEchoProbe.
+	// Tests inject a fake so no real UDP socket is needed.
+	probe func(addr string) UDPProbeFunc
+}
+
+// newResilienceState returns nil, nil when the opt-in is off, so callers
+// can branch on a nil state and keep the original path untouched.
+func newResilienceState(cfg UDPResilience) (*resilienceState, error) {
+	if !cfg.Enabled {
+		return nil, nil
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	s := &resilienceState{cfg: cfg, bounds: map[string]SafePayloadBounds{},
+		probed: map[string]bool{}, portSeen: map[string]bool{}}
+	if len(cfg.CandidatePorts) > 0 {
+		failover, err := NewPortFailover(cfg.CandidatePorts, cfg.FailoverThreshold)
+		if err != nil {
+			return nil, err
+		}
+		s.failover = failover
+	}
+	return s, nil
+}
+
+func (s *resilienceState) probeFunc(addr string) UDPProbeFunc {
+	if s.probe != nil {
+		return s.probe(addr)
+	}
+	return UDPEchoProbe(addr, s.cfg.ProbeTimeout)
+}
+
+func (s *resilienceState) probeBudget() time.Duration {
+	timeout := s.cfg.ProbeTimeout
+	if timeout <= 0 {
+		timeout = 2 * time.Second
+	}
+	attempts := s.cfg.ProbeAttempts
+	if attempts <= 0 {
+		attempts = 2
+	}
+	return timeout*time.Duration(attempts)*time.Duration(len(s.cfg.ProbeSizes)+len(s.cfg.CandidatePorts)) + timeout
+}
+
+func hostOf(addr net.Addr) string {
+	if udp, ok := addr.(*net.UDPAddr); ok {
+		return udp.IP.String()
+	}
+	host, _, err := net.SplitHostPort(addr.String())
+	if err != nil {
+		return addr.String()
+	}
+	return host
+}
+
+func portOf(addr net.Addr) int {
+	if udp, ok := addr.(*net.UDPAddr); ok {
+		return udp.Port
+	}
+	_, port, err := net.SplitHostPort(addr.String())
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(port)
+	return n
+}
+
+func (s *resilienceState) isCandidate(port int) bool {
+	for _, candidate := range s.cfg.CandidatePorts {
+		if candidate == port {
+			return true
+		}
+	}
+	return false
+}
+
+// targetAddr rewrites a candidate-port destination to the current failover
+// candidate, sweeping the candidates with echo probes first when
+// ProbePorts is set. Any other destination is returned unchanged.
+func (s *resilienceState) targetAddr(addr net.Addr) net.Addr {
+	if s.failover == nil || !s.isCandidate(portOf(addr)) {
+		return addr
+	}
+	host := hostOf(addr)
+	// mu is held across the sweep: the failover tracker is shared by
+	// every ASSOCIATE of the server, and probing is a once-per-host,
+	// opt-in stall on the first datagram either way.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cfg.ProbePorts && !s.portSeen[host] {
+		s.portSeen[host] = true
+		ctx, cancel := context.WithTimeout(context.Background(), s.probeBudget())
+		// Advisory: if no candidate echoes, keep the current candidate
+		// and let the real datagram (and WriteTo errors) decide.
+		_, _ = s.failover.TryPorts(ctx, func(ctx context.Context, port int) error {
+			target := net.JoinHostPort(host, strconv.Itoa(port))
+			ok, err := s.probeFunc(target)(ctx, 64, []byte("ktest-udp-port-probe"))
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return errors.New("no echo")
+			}
+			return nil
+		})
+		cancel()
+	}
+	current := s.failover.Current()
+	if udp, ok := addr.(*net.UDPAddr); ok {
+		if udp.Port == current {
+			return addr
+		}
+		rewritten := *udp
+		rewritten.Port = current
+		return &rewritten
+	}
+	return &net.UDPAddr{IP: net.ParseIP(host), Port: current}
+}
+
+// boundsFor returns the drop-window bounds for a destination: the static
+// config, or a once-per-host echo probe (ProbeUDPSizes + DetectDropWindow)
+// when ProbeSizes is set. A failed probe caches "no window" so a dead or
+// non-echoing peer is not re-probed before every datagram.
+func (s *resilienceState) boundsFor(addr net.Addr) SafePayloadBounds {
+	if s.cfg.Bounds.HasDropWindow() || len(s.cfg.ProbeSizes) == 0 {
+		return s.cfg.Bounds
+	}
+	host := hostOf(addr)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.probed[host] {
+		return s.bounds[host]
+	}
+	s.probed[host] = true
+	ctx, cancel := context.WithTimeout(context.Background(), s.probeBudget())
+	results, err := ProbeUDPSizes(ctx, s.probeFunc(addr.String()), s.cfg.ProbeSizes, s.cfg.ProbeAttempts)
+	cancel()
+	if err == nil {
+		s.bounds[host] = DetectDropWindow(results)
+	}
+	return s.bounds[host]
+}
+
+// record feeds one real datagram's outcome into the failover tracker.
+// Only candidate-port destinations count; a success resets the streak.
+func (s *resilienceState) record(addr net.Addr, err error) {
+	if s.failover == nil || !s.isCandidate(portOf(addr)) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err != nil {
+		s.failover.RecordFailure()
+	} else {
+		s.failover.RecordSuccess()
+	}
+}
+
+// resizeDatagram moves a datagram out of the drop window: truncated to
+// MaxBelowWindow or zero-padded to MinAboveWindow, per ClampPayloadSize.
+// Sizes already allowed (or no window) return the slice unchanged.
+func resizeDatagram(p []byte, bounds SafePayloadBounds) []byte {
+	size := bounds.ClampPayloadSize(len(p))
+	switch {
+	case size == len(p):
+		return p
+	case size < len(p):
+		return p[:size]
+	default:
+		out := make([]byte, size)
+		copy(out, p)
+		return out
+	}
 }

@@ -126,3 +126,68 @@ func TestValidateTransportForMethod(t *testing.T) {
 		t.Fatal("unsupported NAT64 country must error even for auto")
 	}
 }
+
+// Persistence round-trip: normalized handshake-via / NAT64 / multi-SNI
+// values reload to themselves, so a saved menu choice is the choice the
+// next launch validates and applies.
+func TestTransportOptionsPersistenceRoundTrip(t *testing.T) {
+	first, err := ParseTransportOptionsWithExit("de", "nl, gb", "auto", "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.HandshakeVia != "DE" || first.NAT64 != "NL,GB" {
+		t.Fatalf("normalized = %+v", first)
+	}
+	second, err := ParseTransportOptionsWithExit(first.HandshakeVia, first.NAT64, first.Opener, first.GoolExitLoc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second != first {
+		t.Fatalf("round trip changed options: %+v -> %+v", first, second)
+	}
+	// Off/auto spellings persist as the empty normalized form and back.
+	off, err := ParseTransportOptions("off", "auto", "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if off.HandshakeVia != "" || off.NAT64 != "" {
+		t.Fatalf("off/auto normalized = %+v", off)
+	}
+	if again, err := ParseTransportOptions(off.HandshakeVia, off.NAT64, off.Opener); err != nil || again != off {
+		t.Fatalf("off/auto round trip: %+v, %v", again, err)
+	}
+
+	sni, err := NormalizeMultiSNI("ChatGPT.com, www.chess.com,cloudflareinsights.com, chatgpt.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sni != "chatgpt.com,www.chess.com,cloudflareinsights.com" {
+		t.Fatalf("normalized SNI = %q", sni)
+	}
+	if again, err := NormalizeMultiSNI(sni); err != nil || again != sni {
+		t.Fatalf("SNI round trip: %q, %v", again, err)
+	}
+	if auto, err := NormalizeMultiSNI(""); err != nil || auto != "auto" {
+		t.Fatalf("empty SNI = %q, %v", auto, err)
+	}
+	if auto, err := NormalizeMultiSNI("auto"); err != nil || auto != "auto" {
+		t.Fatalf("auto SNI = %q, %v", auto, err)
+	}
+}
+
+func TestMultiSNICapAndDefaults(t *testing.T) {
+	want := []string{"chatgpt.com", "www.chess.com", "cloudflareinsights.com"}
+	if !reflect.DeepEqual(DefaultIPv4SNIs, want) {
+		t.Fatalf("DefaultIPv4SNIs = %v, want %v", DefaultIPv4SNIs, want)
+	}
+	if _, err := ParseMultiSNI("a1.example.com,a2.example.com,a3.example.com,a4.example.com," +
+		"a5.example.com,a6.example.com,a7.example.com,a8.example.com,a9.example.com," +
+		"a10.example.com,a11.example.com,a12.example.com"); err != nil {
+		t.Fatalf("12 names must be accepted: %v", err)
+	}
+	if _, err := ParseMultiSNI("a1.example.com,a2.example.com,a3.example.com,a4.example.com," +
+		"a5.example.com,a6.example.com,a7.example.com,a8.example.com,a9.example.com," +
+		"a10.example.com,a11.example.com,a12.example.com,a13.example.com"); err == nil {
+		t.Fatal("13 names must exceed the multi-SNI cap")
+	}
+}

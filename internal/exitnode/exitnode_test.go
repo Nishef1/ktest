@@ -140,7 +140,7 @@ func TestNoiseBeforeFirstDatagram(t *testing.T) {
 		m.UDP[0].Items[i].Delay = Range{}
 	}
 	raw := &countPacketConn{}
-	c := wrapUDP(raw, m.UDP)
+	c := wrapUDP(raw, m, nil)
 	addr := &net.UDPAddr{IP: net.IPv4(1, 2, 3, 4), Port: 2408}
 	_, _ = c.WriteTo([]byte("hello"), addr)
 	_, _ = c.WriteTo([]byte("again"), addr)

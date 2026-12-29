@@ -86,6 +86,14 @@ func ValidateNAT64ForProfile(p Profile, spec string) error {
 	return nil
 }
 
+// MaxMultiSNI is the core's cap on --masque-sni names (v2.5.0+).
+const MaxMultiSNI = 12
+
+// DefaultIPv4SNIs are the whitelisted IPv4 MASQUE SNI defaults, in
+// preference order: the names the auto measurement tries first when the
+// user has not chosen their own list.
+var DefaultIPv4SNIs = []string{"chatgpt.com", "www.chess.com", "cloudflareinsights.com"}
+
 // ParseMultiSNI validates a comma-separated list of domain names for Aether's
 // multi-SNI --masque-sni flag (v2.5.0+).
 func ParseMultiSNI(spec string) ([]string, error) {
@@ -101,15 +109,15 @@ func ParseMultiSNI(spec string) ([]string, error) {
 			continue
 		}
 		if len(name) > 253 || net.ParseIP(name) != nil || !strings.Contains(name, ".") {
-			return nil, fmt.Errorf("invalid MASQUE SNI domain %q", raw)
+			return nil, fmt.Errorf("invalid MASQUE SNI domain %q: not a server name (no IP addresses, schemes or ports)", raw)
 		}
 		for _, label := range strings.Split(name, ".") {
 			if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-				return nil, fmt.Errorf("invalid MASQUE SNI domain %q", raw)
+				return nil, fmt.Errorf("invalid MASQUE SNI domain %q: not a server name (no IP addresses, schemes or ports)", raw)
 			}
 			for _, ch := range label {
 				if !(ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '-') {
-					return nil, fmt.Errorf("invalid MASQUE SNI domain %q", raw)
+					return nil, fmt.Errorf("invalid MASQUE SNI domain %q: not a server name (no IP addresses, schemes or ports)", raw)
 				}
 			}
 		}
@@ -121,10 +129,25 @@ func ParseMultiSNI(spec string) ([]string, error) {
 	if len(out) == 0 {
 		return nil, errors.New("MASQUE SNI list is empty")
 	}
-	if len(out) > 12 {
+	if len(out) > MaxMultiSNI {
 		return nil, errors.New("MASQUE SNI accepts at most 12 domains")
 	}
 	return out, nil
+}
+
+// NormalizeMultiSNI is the persisted form of a multi-SNI choice: "auto"
+// for empty/auto (the measured defaults, DefaultIPv4SNIs first), else the
+// validated names joined by commas. It is idempotent, so a saved value
+// reloads to itself.
+func NormalizeMultiSNI(spec string) (string, error) {
+	names, err := ParseMultiSNI(spec)
+	if err != nil {
+		return "", err
+	}
+	if len(names) == 0 {
+		return "auto", nil
+	}
+	return strings.Join(names, ","), nil
 }
 
 // ValidateTransportForMethod checks transport options against an explicitly
