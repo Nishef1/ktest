@@ -99,19 +99,19 @@ jobs:
           pattern: aether-android-*.tar.gz
           path: aether-dist
           merge-multiple: true
-      - name: Pin verified Aether 2.5.2 archives for this APK
+      - name: Pin verified Aether 2.5.4 archives for this APK
         run: |
           set -euo pipefail
-          python3 android/scripts/update-aether-release.py --version v2.5.2 --android-only --local-archives aether-dist --source-commit 3834cfa5d74a01fee14f8bbd1c301f1663073e30 --write
-          cache=dist/android-native-cache/ktest/aether-android-v2.5.2-16k
+          python3 android/scripts/update-aether-release.py --version v2.5.4 --android-only --local-archives aether-dist --source-commit 84b2eb3c1a7d8f6135c5b1d40bb71baa0ecfaa6c --write
+          cache=dist/android-native-cache/ktest/aether-android-v2.5.4-16k
           mkdir -p "$cache"
           cp aether-dist/*.tar.gz "$cache/"
           python3 android/scripts/prepare-native-cores.py --abis arm64-v8a
           python3 - <<'PY'
           import json, pathlib
           manifest = json.loads(pathlib.Path("internal/aether/android-cores.json").read_text())
-          assert manifest["version"] == "v2.5.2"
-          assert manifest["source_commit"] == "3834cfa5d74a01fee14f8bbd1c301f1663073e30"
+          assert manifest["version"] == "v2.5.4"
+          assert manifest["source_commit"] == "84b2eb3c1a7d8f6135c5b1d40bb71baa0ecfaa6c"
           assert manifest["abis"]["arm64-v8a"]["min_load_alignment"] == 16384
           print("APK Aether:", manifest["version"], manifest["source_commit"])
           PY
