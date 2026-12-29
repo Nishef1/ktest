@@ -4,9 +4,11 @@ package packetdesync
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"runtime"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -20,13 +22,18 @@ const (
 
 // ZeroCopySupported reports whether the running Linux/Android kernel supports
 // non-root SO_ZEROCOPY / MSG_ZEROCOPY (>= 4.19).
-func ZeroCopySupported() bool {
+var zeroCopySupported = sync.OnceValue(func() bool {
 	data, err := os.ReadFile("/proc/sys/kernel/osrelease")
 	if err != nil {
 		return false
 	}
 	return KernelSupportsZeroCopy(string(data))
-}
+})
+
+func ZeroCopySupported() bool { return zeroCopySupported() }
+
+// OOBSupported reports whether MSG_OOB urgent-byte splitting is available.
+func OOBSupported() bool { return true }
 
 // SendZeroCopyDecoy sends a short-TTL exact-length decoy ClientHello using
 // MSG_ZEROCOPY, immediately restores the original TTL, waits OverwriteDelay,
@@ -76,16 +83,20 @@ func SendZeroCopyDecoy(conn *net.TCPConn, real []byte, cfg ZeroCopyConfig) error
 			sendErr = err
 			return
 		}
-		_, err = syscall.SendmsgN(int(fd), buf, nil, nil, msgZeroCopy)
-		// Restore original TTL immediately even if SendmsgN returned an error.
+		n, err := syscall.SendmsgN(int(fd), buf, nil, nil, msgZeroCopy)
+		// Restore original TTL immediately in every path, even if SendmsgN
+		// failed or sent partially, so later packets never inherit the
+		// short decoy TTL/hop limit.
 		restoreErr := syscall.SetsockoptInt(int(fd), level, opt, origTTL)
-		if err != nil {
+		switch {
+		case n > 0 && (err != nil || n != len(buf)):
+			sendErr = fmt.Errorf("%w: decoy sent %d of %d bytes: %v", ErrHelloPartiallySent, n, len(buf), err)
+		case err != nil:
 			sendErr = err
-			return
-		}
-		if restoreErr != nil {
-			sendErr = restoreErr
-			return
+		case restoreErr != nil:
+			// The decoy is on the wire; a plain-write fallback would
+			// duplicate the flight, so report it as partially sent.
+			sendErr = fmt.Errorf("%w: restoring TTL after decoy: %v", ErrHelloPartiallySent, restoreErr)
 		}
 	})
 	if ctlErr != nil {
@@ -108,6 +119,14 @@ func SendZeroCopyDecoy(conn *net.TCPConn, real []byte, cfg ZeroCopyConfig) error
 
 func drainErrQueue(raw syscall.RawConn, buf []byte, timeout time.Duration) {
 	defer runtime.KeepAlive(buf)
+	// The decoy is the only zerocopy send on this socket; turn SO_ZEROCOPY
+	// back off once its completion is drained so later writes do not pile
+	// up undrained errqueue notifications.
+	defer func() {
+		_ = raw.Control(func(fd uintptr) {
+			_ = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, soZeroCopy, 0)
+		})
+	}()
 	deadline := time.Now().Add(timeout)
 	var scratch [64]byte
 	var oob [256]byte
@@ -141,14 +160,20 @@ func SendOOBSplit(conn *net.TCPConn, real []byte) error {
 		return err
 	}
 	var oobErr error
+	var sent int
 	if err := raw.Control(func(fd uintptr) {
-		_, oobErr = syscall.SendmsgN(int(fd), real[:1], nil, nil, msgOOB)
+		sent, oobErr = syscall.SendmsgN(int(fd), real[:1], nil, nil, msgOOB)
 	}); err != nil {
 		return err
 	}
 	if oobErr != nil {
+		if sent > 0 {
+			return fmt.Errorf("%w: oob.0 first byte: %v", ErrHelloPartiallySent, oobErr)
+		}
 		return oobErr
 	}
-	_, err = conn.Write(real[1:])
-	return err
+	if _, err := conn.Write(real[1:]); err != nil {
+		return fmt.Errorf("%w: oob.0 remainder: %v", ErrHelloPartiallySent, err)
+	}
+	return nil
 }

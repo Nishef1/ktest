@@ -173,6 +173,25 @@ def atomic_write(path, contents):
     os.replace(tmp_name, path)
 
 
+def version_tuple(version):
+    return tuple(int(part) for part in version.lstrip("v").split("."))
+
+
+def refuse_downgrade(version, android_only):
+    """Never move a lock backwards (e.g. --version v2.5.0 would downgrade
+    the desktop lock from v2.5.2 while upgrading Android)."""
+    locks = [("Android", LOCK)]
+    if not android_only:
+        locks.append(("desktop", DESKTOP_LOCK))
+    for label, path in locks:
+        current = json.loads(path.read_text(encoding="utf-8")).get("version", "")
+        if version_tuple(version) < version_tuple(current):
+            raise ValueError(
+                f"refusing to downgrade {label} lock {current} -> {version}; "
+                "use --android-only or a version at least as new as both locks"
+            )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", required=True)
@@ -185,6 +204,7 @@ def main():
         raise ValueError("expected an explicit stable semver tag")
     if args.local_archives and not args.android_only:
         raise ValueError("local rebuilds must be Android-only")
+    refuse_downgrade(args.version, args.android_only)
     updated = update_manifest(args.version, args.local_archives, args.source_commit)
     result = json.dumps(updated, indent=2) + "\n"
     desktop_text = None if args.android_only else json.dumps(update_desktop_manifest(args.version), indent=2) + "\n"

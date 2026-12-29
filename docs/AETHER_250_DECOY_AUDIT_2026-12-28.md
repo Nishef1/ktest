@@ -72,3 +72,70 @@ Audit and updates targeting December 2026 Iran firewall conditions:
 - Android unit tests (`./gradlew testDebugUnitTest` in `android/`) require an environment with the Android SDK and Gradle cache.
 - Standalone `internal/aether/android-cores.json` remains pinned to `v2.4.0` until durable 16 KB page-aligned rebuilt Android release assets for `v2.5.x` are published and verified with `android/scripts/update-aether-release.py`.
 - Live validation on MCI and Irancell networks is recommended for `MSG_ZEROCOPY` decoy TTL/overwrite delay tuning and `ProbeUpload` thresholds.
+
+## Completion Addendum (2026-12-29, from `040cf21`)
+
+Correction to the audit above: at `040cf21`,
+`internal/egresscheck/upload_probe.go` and
+`internal/packetdesync/zerocopy_test.go` did **not** exist, although this
+document described them as added. The missing `upload_probe.go` left
+`main` unbuildable (red CI on Dependabot PR #32). Both files were
+implemented in the completion work below; the phase descriptions above
+now match the tree.
+
+Completed, one commit per phase on `main`:
+
+- **Phase 3 (first, to unblock the build):** `upload_probe.go`
+  implemented as described (2 MiB quick / 12 MiB full, 3 s per-chunk
+  stall watchdog, SOCKS-routed). Full tier exposed via
+  `ktest doctor -upload-probe-full` and a 12 MiB Android diagnostics
+  button. Probe remains opt-in; quick startup checks are unaffected.
+- **Phase 1:** `aether.ValidateTransportForMethod` +
+  `mobilebridge.ValidateAetherTransportForMethod` reject
+  `--handshake-via` on non-`masque-h3` and `--nat64` on non-gool
+  explicit methods instead of silently dropping them; multi-SNI lists
+  are validated by `ParseMultiSNI` on both Android save paths; IPv4
+  defaults remain the whitelisted `chatgpt.com`, `www.chess.com`,
+  `cloudflareinsights.com`; IPv4 calibration tie-breaks the alt
+  fingerprint to `firefox`. Desktop lock stays `patterniha/Aether
+  v2.5.2` (not downgraded to CluvexStudio v2.5.0).
+- **Phase 2:** `MSG_ZEROCOPY` decoy and `oob.0` are live members of
+  `smartproxy.DesyncUpstreams()` where the OS/kernel supports them,
+  with plain-write fallback only when nothing was sent
+  (`ErrHelloPartiallySent` prevents flight duplication) and TTL/hop
+  restoration in every path. `zerocopy_test.go` added.
+- **Phase 4:** No `Chocolate4U` references existed to replace; the
+  split-preset dataset is a Surge domainset, so `FDeghy/Iran-v2ray-rules`
+  (protobuf `.dat`) is not a drop-in and remains the recommendation
+  only for external/manual Xray geo updates. Hardening instead:
+  `refreshFrom` now fetches the checksum from **both** mirrors and
+  requires agreement before downloading (single-mirror checksum was
+  self-referential), and the update client refuses HTTPS-downgrade
+  redirects. SHA-256 verification and offline/bundled fallback are
+  unchanged. Stale `internal/xraycfg/android.go` comments corrected to
+  `patterniha/Xray-core v26.12.15`.
+- **Phase 5:** Clean-room, stdlib-only `internal/exitnode/udp_resilience.go`:
+  UDP size-blackhole prober (`ProbeUDPSizes`, `DetectDropWindow`,
+  `LargestPassingSize` binary search, `SafePayloadBounds.ClampPayloadSize`,
+  real `UDPEchoProbe`) and multi-port failover (`ParsePortList`,
+  `PortFailover` with consecutive-failure threshold and `TryPorts`).
+  Advisory/pre-flight only; live SOCKS ASSOCIATE semantics untouched.
+
+### Remaining manual steps
+
+- Android Aether lock: upstream `patterniha/Aether v2.5.2` Android
+  assets still fail the 16 KB ELF alignment contract
+  (`pt/lyrebird`), verified 2026-12-29 with a dry run. Do not bump
+  `internal/aether/android-cores.json` from `v2.4.0` until aligned
+  assets exist, then run and review:
+  `python3 android/scripts/update-aether-release.py --version v2.5.2 --android-only`
+  followed by the same command with `--write` after reviewing the diff.
+  Until then, `--handshake-via`/`--nat64`/core multi-SNI stay gated off
+  on Android (`AetherModernOptionsAvailable`), while desktop (v2.5.2)
+  uses them.
+- Android unit tests require a machine with Java/Android SDK/Gradle
+  (none in the completion sandbox): run `./gradlew testDebugUnitTest`
+  inside `android/` where the wrapper/SDK are available, or rely on CI.
+- Live validation on MCI/Irancell for `MSG_ZEROCOPY` TTL/overwrite
+  delay, upload-probe thresholds, and the UDP size-window prober
+  against real exit nodes.

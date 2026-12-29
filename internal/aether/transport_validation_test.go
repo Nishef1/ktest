@@ -94,3 +94,35 @@ func TestParseMultiSNI(t *testing.T) {
 		t.Error("expected URL scheme to be rejected")
 	}
 }
+
+func TestValidateTransportForMethod(t *testing.T) {
+	handshake := TransportOptions{HandshakeVia: "DE"}
+	if err := ValidateTransportForMethod("masque-h3", handshake); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateTransportForMethod("auto", handshake); err != nil {
+		t.Fatal("auto race must accept handshake-via", err)
+	}
+	for _, method := range []string{"masque-h2", "gool-h3", "wireguard", "wiw"} {
+		if err := ValidateTransportForMethod(method, handshake); err == nil {
+			t.Errorf("%s must reject --handshake-via", method)
+		}
+	}
+	nat64 := TransportOptions{NAT64: "NL,GB"}
+	for _, method := range []string{"gool-h2", "gool-h3", "auto"} {
+		if err := ValidateTransportForMethod(method, nat64); err != nil {
+			t.Errorf("%s must accept --nat64: %v", method, err)
+		}
+	}
+	for _, method := range []string{"masque-h3", "masque-h2", "mim-h3"} {
+		if err := ValidateTransportForMethod(method, nat64); err == nil {
+			t.Errorf("%s must reject --nat64", method)
+		}
+	}
+	if err := ValidateTransportForMethod("bogus", TransportOptions{}); err == nil {
+		t.Fatal("unknown method must error")
+	}
+	if err := ValidateTransportForMethod("auto", TransportOptions{NAT64: "DE"}); err == nil {
+		t.Fatal("unsupported NAT64 country must error even for auto")
+	}
+}

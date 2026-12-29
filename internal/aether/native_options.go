@@ -497,6 +497,7 @@ func (r RouteOptions) ValidateListeners(addresses ...string) error {
 	}
 	return nil
 }
+
 // ValidateTransportForProfile checks mode-specific transport constraints
 // (--handshake-via only on masque-h3; --nat64 only on gool-h2/gool-h3).
 func ValidateTransportForProfile(p Profile, o TransportOptions) error {

@@ -15,6 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import mobilebridge.Mobilebridge
 
+/** Whitelisted IPv4 multi-SNI defaults for masque-h2 (Aether v2.5.0+ comma list). */
+internal const val DefaultMasqueMultiSni = "chatgpt.com,www.chess.com,cloudflareinsights.com"
+
 internal fun AetherTlsState.quickValues(method: String): AetherQuickValues {
     val saved = AetherQuickValues(savedSni, savedOpener)
     if (quickSni == null && quickOpener == null) return saved
@@ -38,7 +41,9 @@ internal fun AetherTlsState.saveQuickOptions(preferences: SharedPreferences, met
         val nextSni = if (sniChanged) desired.sni else current.sni
         val nextOpener = if (openerChanged) desired.opener else current.h3Opener
         Mobilebridge.validateAetherTLS(current.fingerprint, nextSni, current.fragmentation)
+        if (nextSni.contains(",")) Mobilebridge.validateAetherMultiSNI(nextSni)
         Mobilebridge.validateAetherTransportLocation(current.handshakeVia, current.nat64, nextOpener, current.goolExitLoc)
+        Mobilebridge.validateAetherTransportForMethod(method, current.handshakeVia, current.nat64, nextOpener)
         Mobilebridge.normalizeAetherRouteSettings(current.aetherRoutes, nextSni, current.socksPort.toLong(), current.httpPort.toLong())
         preferences.edit().apply {
             if (sniChanged) putString("masque_sni", nextSni)
@@ -90,7 +95,7 @@ internal fun AetherQuickEditor(
         onValueChange = { state.quickSni = it; clearFeedback() },
         enabled = editSni, singleLine = true, modifier = Modifier.fillMaxWidth(),
         label = { Text("MASQUE SNI") },
-        supportingText = { Text(if (echRequired) "Required ECH uses Auto SNI" else "Auto, hostname, or comma-separated list") }
+        supportingText = { Text(if (echRequired) "Required ECH uses Auto SNI" else "Auto, hostname, or comma-separated list (e.g. $DefaultMasqueMultiSni)") }
     )
     MenuDisclosureBody(controls.opener) {
         SectionLabel("HTTP/3 opener")

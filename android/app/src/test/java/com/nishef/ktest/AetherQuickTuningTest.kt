@@ -36,6 +36,12 @@ class AetherQuickTuningTest {
     }
 
     @Test
+    fun defaultMultiSniUsesWhitelistedIpv4Names() {
+        assertEquals("chatgpt.com,www.chess.com,cloudflareinsights.com", DefaultMasqueMultiSni)
+        assertFalse(DefaultMasqueMultiSni.contains("www.cloudflare.com"))
+    }
+
+    @Test
     fun quickSaveDoesNotOverwriteAnUnrelatedAdvancedDraft() {
         assertEquals("new", refreshAetherQuickDraft("old", "old", "new"))
         assertEquals("draft", refreshAetherQuickDraft("draft", "old", "new"))

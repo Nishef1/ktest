@@ -126,3 +126,40 @@ func ParseMultiSNI(spec string) ([]string, error) {
 	}
 	return out, nil
 }
+
+// ValidateTransportForMethod checks transport options against an explicitly
+// selected method. Auto/empty selects a racing profile set, where
+// --handshake-via and --nat64 legitimately apply only to the masque-h3 and
+// gool members respectively, so only the option values themselves are
+// validated. An explicit incompatible method is rejected instead of the
+// option being silently dropped at connect time.
+func ValidateTransportForMethod(method string, o TransportOptions) error {
+	if _, err := ParseHandshakeVia(o.HandshakeVia); err != nil {
+		return err
+	}
+	method = strings.ToLower(strings.TrimSpace(method))
+	var profile Profile
+	switch method {
+	case "", "auto":
+		return ValidateNAT64ForProfile(Profile{Args: []string{"--gool", "--h3"}}, o.NAT64)
+	case "masque-h3":
+		profile = Profile{Args: []string{"--masque", "--h3"}}
+	case "masque-h2":
+		profile = Profile{Args: []string{"--masque", "--h2"}}
+	case "gool-h3":
+		profile = Profile{Args: []string{"--gool", "--h3"}}
+	case "gool-h2":
+		profile = Profile{Args: []string{"--gool", "--h2"}}
+	case "mim-h3":
+		profile = Profile{Args: []string{"--mim", "--h3"}}
+	case "mim-h2":
+		profile = Profile{Args: []string{"--mim", "--h2"}}
+	case "wireguard":
+		profile = Profile{Args: []string{"--wg"}}
+	case "wiw":
+		profile = Profile{Args: []string{"--wiw"}}
+	default:
+		return fmt.Errorf("unknown Aether method %q", method)
+	}
+	return ValidateTransportForProfile(profile, o)
+}

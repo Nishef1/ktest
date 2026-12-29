@@ -257,6 +257,7 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
         if (!canStart() || busy) return false
         return try {
             Mobilebridge.validateAetherTLS(fp, name, frag)
+            if (name.contains(",")) Mobilebridge.validateAetherMultiSNI(name)
             val helper = handshakeVia.trim().ifBlank { "off" }
             val nat = nat64.trim().ifBlank { "auto" }
             val opening = opener.trim().ifBlank { "auto" }

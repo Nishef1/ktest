@@ -19,8 +19,8 @@ import (
 //go:embed android-cores.json
 var pinnedAndroid []byte
 
-// AndroidBinary accepts only the exact ELF shipped from XTLS/Xray-core's
-// versioned official archive and extracted into ApplicationInfo.nativeLibraryDir.
+// AndroidBinary accepts only the exact ELF shipped from patterniha/Xray-core's
+// versioned pinned archive and extracted into ApplicationInfo.nativeLibraryDir.
 func AndroidBinary(nativeDir, goarch string) (string, error) {
 	if !filepath.IsAbs(nativeDir) {
 		return "", errors.New("Xray requires an absolute read-only APK native directory")
@@ -178,7 +178,7 @@ func tunConfigForFamily(socksPort, mtu int, family string, nativeProfile, split 
 			"tag":      "ktest-go-socks",
 			"protocol": "socks",
 			"settings": map[string]any{
-				// Pinned Xray 26.12.8 removed the old settings.servers array.
+				// Pinned Xray v26.12.15 removed the old settings.servers array.
 				"address": "127.0.0.1",
 				"port":    socksPort,
 			},

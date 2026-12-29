@@ -133,6 +133,9 @@ func withH3HelperCandidates(profiles []aether.Profile, region string) []aether.P
 			p.Has("--ech") || p.Has("--handshake-via") {
 			continue
 		}
+		if p.Transport() != "masque-h3" {
+			continue
+		}
 		seen[method] = true
 		q := p
 		q.Label += " · handshake helper " + region
@@ -197,7 +200,9 @@ func applyTransportOptions(profiles []aether.Profile, o aether.TransportOptions,
 			p.Args = append(removeTLSFlags(p.Args, false, "--upstream"), "--upstream", o.Routes.H2Upstream)
 		}
 		gool := p.Transport() == "gool-h2" || p.Transport() == "gool-h3"
-		handshake := h3 && p.ChainFlag() == "" && o.HandshakeVia != ""
+		// --handshake-via is masque-h3 only (QUIC connection migration);
+		// gool-h3/mim-h3 profiles must not receive it.
+		handshake := p.Transport() == "masque-h3" && p.ChainFlag() == "" && o.HandshakeVia != ""
 		nat64 := gool && o.NAT64 != ""
 		country, peerFlag, peer := o.Routes.ForTransport(p.Transport())
 		if gool {
@@ -263,6 +268,9 @@ func orderedSNIs(o Options, r *Result) []string {
 		if name != first || len(out) == 0 {
 			out = append(out, name)
 		}
+	}
+	if len(out) > 12 { // core multi-SNI accepts at most 12 names
+		out = out[:12]
 	}
 	return out
 }

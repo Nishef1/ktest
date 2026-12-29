@@ -51,6 +51,12 @@ func DefaultIrancellFFProfile() FFProfile {
 // current OS or kernel version.
 var ErrZeroCopyUnsupported = errors.New("MSG_ZEROCOPY SNI spoofing is unsupported on this OS or kernel")
 
+// ErrHelloPartiallySent means some ClientHello bytes already reached the
+// socket, so callers must not fall back to writing the whole flight again
+// (that would corrupt the TLS stream); the connection should be abandoned
+// and another racing path allowed to win.
+var ErrHelloPartiallySent = errors.New("ClientHello partially sent")
+
 // ZeroCopyConfig configures the non-root Decoy222-style MSG_ZEROCOPY strategy.
 type ZeroCopyConfig struct {
 	DecoySNI       string

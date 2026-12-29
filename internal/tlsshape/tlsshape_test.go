@@ -399,7 +399,7 @@ func TestNativeAutoSNIWithoutCalibration(t *testing.T) {
 	o, _ := ParseOptions("chrome", "auto", "off")
 	p := aether.Profile{Label: "H2", Args: []string{"--masque", "--h2"}}
 	got := applyProfiles([]aether.Profile{p}, o, nil, true)
-	if len(got) != 1 || got[0].Value("--masque-sni") != strings.Join(SNICandidates, ",") {
+	if len(got) != 1 || got[0].Value("--masque-sni") != strings.Join(SNICandidates[:12], ",") {
 		t.Fatalf("auto fallback inventory missing: %+v", got)
 	}
 }
@@ -416,10 +416,11 @@ func TestModernTransportOptionsRespectProtocolAndCoreVersion(t *testing.T) {
 		{Label: "H3", Args: []string{"--masque", "--h3"}},
 		{Label: "H3 v6", Args: []string{"--masque", "--h3", "-6"}},
 		{Label: "Gool", Args: []string{"--gool", "--h2"}},
+		{Label: "Gool H3", Args: []string{"--gool", "--h3"}},
 		{Label: "WG", Args: []string{"--wg"}},
 	}
 	modern := ApplyForCore(profiles, o, nil, "v2.5.1")
-	if len(modern) != 4 {
+	if len(modern) != 5 {
 		t.Fatalf("unexpected eligible profiles: %+v", modern)
 	}
 	for _, p := range modern {
@@ -428,8 +429,11 @@ func TestModernTransportOptionsRespectProtocolAndCoreVersion(t *testing.T) {
 			if p.Value("--handshake-via") != "DE" || p.Value("--opener") != "stun" || p.Has("--nat64") {
 				t.Fatalf("incorrect H3 options: %+v", p)
 			}
-		case "Gool":
-			if p.Value("--nat64") != "GB,NL" || p.Has("--handshake-via") || p.Has("--opener") {
+		case "Gool", "Gool H3":
+			if p.Value("--nat64") != "GB,NL" || p.Has("--handshake-via") {
+				t.Fatalf("incorrect Gool options: %+v", p)
+			}
+			if p.Label == "Gool" && p.Has("--opener") {
 				t.Fatalf("incorrect Gool options: %+v", p)
 			}
 		default:

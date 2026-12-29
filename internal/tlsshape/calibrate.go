@@ -311,7 +311,13 @@ func calibrateFamily(ctx context.Context, o Options, c Config) Result {
 				alts = append(alts, t)
 			}
 		}
-		r.AltFingerprint = best(alts, SemiPython, func(t Trial) string { return t.Fingerprint })
+		// On IPv4, prefer the non-Chrome preset that survives Irancell's
+		// masque-h2 filter when measured alt fingerprints tie.
+		preferredAlt := SemiPython
+		if ipv4OnlyGateways(c.Gateways) {
+			preferredAlt = PreferredFingerprint("masque-h2", false)
+		}
+		r.AltFingerprint = best(alts, preferredAlt, func(t Trial) string { return t.Fingerprint })
 	} else if t, ok := r.Lookup(Shape{sni, fp, baseFragment}); ok && t.OK > 0 {
 		r.Fingerprint = fp
 	}
@@ -584,4 +590,24 @@ func between(r Range) int {
 		return r.Min
 	}
 	return r.Min + int(time.Now().UnixNano()%int64(r.Max-r.Min+1))
+}
+
+// ipv4OnlyGateways reports whether every parseable gateway is IPv4.
+func ipv4OnlyGateways(gateways []string) bool {
+	seen := false
+	for _, addr := range gateways {
+		host, _, err := net.SplitHostPort(addr)
+		if err != nil {
+			host = addr
+		}
+		ip := net.ParseIP(host)
+		if ip == nil {
+			continue
+		}
+		if ip.To4() == nil {
+			return false
+		}
+		seen = true
+	}
+	return seen
 }

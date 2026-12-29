@@ -23,8 +23,26 @@ var (
 )
 
 func ValidateAetherTLS(fingerprint, masqueSNI, fragment string) error {
-	_, err := tlsshape.ParseOptions(fingerprint, masqueSNI, fragment)
-	return err
+	if _, err := tlsshape.ParseOptions(fingerprint, masqueSNI, fragment); err != nil {
+		return err
+	}
+	// A comma-separated list is the Aether v2.5.0+ multi-SNI form; validate
+	// it with the same parser the core options use.
+	if strings.Contains(masqueSNI, ",") {
+		return ValidateAetherMultiSNI(masqueSNI)
+	}
+	return nil
+}
+
+// ValidateAetherTransportForMethod rejects --handshake-via / --nat64 values
+// that cannot apply to the explicitly selected method (handshake-via needs
+// masque-h3, nat64 needs gool), instead of silently dropping them.
+func ValidateAetherTransportForMethod(method, handshakeVia, nat64, opener string) error {
+	o, err := aether.ParseTransportOptions(handshakeVia, nat64, opener)
+	if err != nil {
+		return err
+	}
+	return aether.ValidateTransportForMethod(method, o)
 }
 
 func AetherCoreVersion() string {

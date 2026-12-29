@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+
+	"github.com/Nishef1/ktest/internal/packetdesync"
 	"time"
 )
 
@@ -175,8 +177,12 @@ func TestDesyncFamiliesIncludeIPv6Twins(t *testing.T) {
 			v6++
 		}
 	}
-	if v6 != 2 {
-		t.Fatalf("expected 2 IPv6 families, got %d", v6)
+	want := 2 // IPv6 twins of the record-splitting families
+	if packetdesync.OOBSupported() {
+		want++ // oob.0 urgent-byte family is IPv6-only
+	}
+	if v6 != want {
+		t.Fatalf("expected %d IPv6 families, got %d", want, v6)
 	}
 }
 

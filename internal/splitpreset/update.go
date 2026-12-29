@@ -153,7 +153,7 @@ func refresh(ctx context.Context, dir, socks string, force bool) (string, error)
 	if socks != "" {
 		transport.Proxy = http.ProxyURL(&url.URL{Scheme: "socks5h", Host: socks})
 	}
-	client := &http.Client{Transport: transport, Timeout: 12 * time.Second}
+	client := newIranClient(transport)
 	summary, err := refreshFrom(ctx, dir, client, iranSources)
 	if ctx.Err() == nil || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		state, _ := json.Marshal(checkState{At: time.Now(), OK: err == nil})
@@ -188,8 +188,31 @@ func AutoRefresh(ctx context.Context, dir, socks string) {
 	}
 }
 
+// newIranClient builds the update client with a redirect guard: an HTTPS
+// source must never downgrade to plain HTTP, and redirect chains are capped.
+func newIranClient(transport http.RoundTripper) *http.Client {
+	return &http.Client{
+		Transport: transport,
+		Timeout:   12 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("Iran rules update: too many redirects")
+			}
+			if len(via) > 0 && via[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
+				return errors.New("Iran rules update: refusing HTTPS downgrade redirect")
+			}
+			return nil
+		},
+	}
+}
+
 func refreshFrom(ctx context.Context, dir string, client *http.Client, sources []string) (string, error) {
 	const path = "surge_domainset_other.txt"
+	// Fetch the checksum from every reachable source first and require
+	// agreement: data and checksum from a single mirror only prove
+	// integrity, not authenticity, so a lone compromised mirror must not
+	// be able to substitute a hostile domain list.
+	var agreedSHA, agreedSum string
 	var last error
 	for _, base := range sources {
 		sum, err := fetchFile(ctx, client, base+path+".sha256", 512)
@@ -198,20 +221,34 @@ func refreshFrom(ctx context.Context, dir string, client *http.Client, sources [
 			continue
 		}
 		fields := strings.Fields(string(sum))
-		if len(fields) > 0 && fields[0] == IranSet().sha {
-			return IranSet().Summary(), nil
+		if len(fields) == 0 {
+			last = errors.New("Iran rules checksum file is empty")
+			continue
 		}
+		if agreedSHA == "" {
+			agreedSHA, agreedSum = fields[0], string(sum)
+		} else if fields[0] != agreedSHA {
+			return "", errors.New("Iran rules sources disagree on checksum; previous rules retained")
+		}
+	}
+	if agreedSHA == "" {
+		return "", fmt.Errorf("Iran rules unchanged: %w", last)
+	}
+	if agreedSHA == IranSet().sha {
+		return IranSet().Summary(), nil
+	}
+	for _, base := range sources {
 		data, err := fetchFile(ctx, client, base+path, maxDataSize)
 		if err != nil {
 			last = err
 			continue
 		}
-		d, err := parseDataset(string(data), string(sum))
+		d, err := parseDataset(string(data), agreedSum)
 		if err != nil {
 			last = err
 			continue
 		}
-		raw, err := json.Marshal(cacheFile{Data: string(data), SHA: string(sum)})
+		raw, err := json.Marshal(cacheFile{Data: string(data), SHA: agreedSum})
 		if err != nil {
 			return "", err
 		}

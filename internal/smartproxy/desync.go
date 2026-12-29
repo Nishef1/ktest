@@ -6,6 +6,8 @@ import (
 	"math/rand/v2"
 	"net"
 	"time"
+
+	"github.com/Nishef1/ktest/internal/packetdesync"
 )
 
 // This file is ktest's own, dependency-free ClientHello desync: it needs no
@@ -187,7 +189,69 @@ func DesyncUpstreams() []Upstream {
 		u.Network, u.Rank = "tcp6", 3
 		out = append(out, u)
 	}
+	out = append(out, packetDesyncUpstreams()...)
 	return out
+}
+
+// packetDesyncUpstreams adds the non-root Linux/Android packet families to
+// the live race: MSG_ZEROCOPY decoy SNI spoofing (Decoy222) and oob.0
+// urgent-byte splitting for IPv6 blacklist firewalls. Each family is only
+// offered where the OS/kernel can actually run it, and its Send falls back
+// to a plain ClientHello write when the strategy fails before any byte was
+// sent; a partially sent flight is never rewritten.
+func packetDesyncUpstreams() []Upstream {
+	var out []Upstream
+	if packetdesync.ZeroCopySupported() {
+		out = append(out, Upstream{
+			Name: "self: MSG_ZEROCOPY decoy SNI (zerocopy)", LocalDNS: true, Rank: 3, Family: FamilyFake,
+			Send: func(c net.Conn, f []byte) error {
+				return sendPacketDesync(c, f, func(tc *net.TCPConn) error {
+					return packetdesync.SendZeroCopyDecoy(tc, f, packetdesync.ZeroCopyConfig{})
+				})
+			},
+		})
+	}
+	if packetdesync.OOBSupported() {
+		out = append(out, Upstream{
+			Name: "self6: oob.0 urgent-byte split", LocalDNS: true, Network: "tcp6", Rank: 3, Family: FamilyOOB,
+			Send: func(c net.Conn, f []byte) error {
+				return sendPacketDesync(c, f, func(tc *net.TCPConn) error {
+					return packetdesync.SendOOBSplit(tc, f)
+				})
+			},
+		})
+	}
+	return out
+}
+
+func sendPacketDesync(c net.Conn, f []byte, send func(*net.TCPConn) error) error {
+	tc, ok := c.(*net.TCPConn)
+	if !ok {
+		_, err := c.Write(f)
+		return err
+	}
+	// The short-TTL decoy is meant to expire before a public destination;
+	// on loopback/LAN it would reach the server and poison the handshake,
+	// so packet families only engage for public unicast destinations.
+	if addr, ok := tc.RemoteAddr().(*net.TCPAddr); ok && addr.IP != nil &&
+		(!addr.IP.IsGlobalUnicast() || addr.IP.IsPrivate()) {
+		_, err := c.Write(f)
+		return err
+	}
+	return packetDesyncSend(c, tc, f, send)
+}
+
+func packetDesyncSend(c net.Conn, tc *net.TCPConn, f []byte, send func(*net.TCPConn) error) error {
+	if err := send(tc); err != nil {
+		if errors.Is(err, packetdesync.ErrHelloPartiallySent) {
+			return err
+		}
+		// Nothing reached the wire (unsupported kernel/OS, decoy build
+		// failure, socket option refused): clean plain fallback.
+		_, werr := c.Write(f)
+		return werr
+	}
+	return nil
 }
 
 // PlainUpstreams is the baseline: an ordinary connection with the ClientHello

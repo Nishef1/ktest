@@ -31,6 +31,7 @@ func runDoctor(args []string) int {
 	base := fs.String("base", defaultBase(), "portable folder holding cores/ and profiles/")
 	noNet := fs.Bool("no-net", false, "skip the network characterization")
 	uploadProbe := fs.Bool("upload-probe", false, "run a 2 MiB upload stall probe (detects packet-count throttling)")
+	uploadProbeFull := fs.Bool("upload-probe-full", false, "run the full 12 MiB upload stall probe diagnostic (implies -upload-probe)")
 	modeText := fs.String("mode", "balanced", "balanced, fast, aether, psiphon, tor, or windscribe; check the relevant prerequisites")
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "usage: ktest doctor [-mode balanced|fast|aether|psiphon|tor|windscribe] [-no-net]")
@@ -43,7 +44,7 @@ func runDoctor(args []string) int {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
-	if runDoctorModeUpload(ctx, newTerm(os.Stdout), *base, *noNet, mode, *uploadProbe) {
+	if runDoctorModeUpload(ctx, newTerm(os.Stdout), *base, *noNet, mode, *uploadProbe || *uploadProbeFull, *uploadProbeFull) {
 		return 1
 	}
 	return 0
@@ -53,10 +54,10 @@ func runDoctor(args []string) int {
 // changing anything, and says which layer to look at first. It reports whether
 // a blocking problem was found.
 func runDoctorMode(ctx context.Context, u *term, base string, noNet bool, mode ConnectionMode) (failed bool) {
-	return runDoctorModeUpload(ctx, u, base, noNet, mode, false)
+	return runDoctorModeUpload(ctx, u, base, noNet, mode, false, false)
 }
 
-func runDoctorModeUpload(ctx context.Context, u *term, base string, noNet bool, mode ConnectionMode, uploadProbe bool) (failed bool) {
+func runDoctorModeUpload(ctx context.Context, u *term, base string, noNet bool, mode ConnectionMode, uploadProbe, uploadProbeFull bool) (failed bool) {
 	description := "Reads the package and measures this network. Changes nothing."
 	if noNet {
 		description = "Reads the package and checks local ports. Network tests are disabled."
@@ -243,7 +244,7 @@ func runDoctorModeUpload(ctx context.Context, u *term, base string, noNet bool, 
 		printFronts(u, checks)
 		printECHDoH(ctx, u)
 		if uploadProbe {
-			upRes := egresscheck.VerifyRouteUpload(ctx, "", false)
+			upRes := egresscheck.VerifyRouteUpload(ctx, "", uploadProbeFull)
 			switch upRes.Status {
 			case egresscheck.UploadHealthy:
 				line(toneOK, "Upload stall probe", upRes.Detail)

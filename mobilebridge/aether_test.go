@@ -87,3 +87,36 @@ func TestRegisterAetherIdentityKindValidationPrecedesNativeBundle(t *testing.T) 
 		t.Fatal("invalid private directory accepted")
 	}
 }
+
+func TestValidateAetherTransportForMethod(t *testing.T) {
+	if err := ValidateAetherTransportForMethod("masque-h3", "DE", "auto", "auto"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateAetherTransportForMethod("masque-h3", "socks5://127.0.0.1:1080", "auto", "auto"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateAetherTransportForMethod("masque-h2", "DE", "auto", "auto"); err == nil {
+		t.Fatal("masque-h2 must reject handshake-via")
+	}
+	if err := ValidateAetherTransportForMethod("gool-h2", "off", "NL", "auto"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateAetherTransportForMethod("masque-h3", "off", "NL", "auto"); err == nil {
+		t.Fatal("masque must reject nat64")
+	}
+	if err := ValidateAetherTransportForMethod("auto", "DE", "GB", "auto"); err != nil {
+		t.Fatal("auto race must accept both", err)
+	}
+}
+
+func TestValidateAetherTLSMultiSNI(t *testing.T) {
+	if err := ValidateAetherTLS("firefox", "chatgpt.com,www.chess.com,cloudflareinsights.com", "auto"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateAetherTLS("auto", "chatgpt.com,1.1.1.1", "auto"); err == nil {
+		t.Fatal("multi-SNI with IP must be rejected")
+	}
+	if got := PreferredAetherFingerprint("masque-h2", false); got != "firefox" {
+		t.Fatalf("IPv4 masque-h2 preferred fingerprint = %q, want firefox", got)
+	}
+}

@@ -52,6 +52,7 @@ internal class ToolsState {
     var diagBusy by mutableStateOf(false)
     var diagReport by mutableStateOf<JSONObject?>(null)
     var diagError by mutableStateOf<String?>(null)
+    var uploadReport by mutableStateOf<JSONObject?>(null)
 
     var dnsInput by mutableStateOf("1.1.1.1\n8.8.8.8\n9.9.9.9\n223.5.5.5")
     var dnsBusy by mutableStateOf(false)
@@ -214,10 +215,29 @@ private fun DiagnoseTool(s: ToolsState, scope: CoroutineScope, allowed: Boolean,
     OutlinedButton(onClick = {
         if (!canStart()) return@OutlinedButton
         scope.runTool({ s.diagBusy = it }, { s.diagError = it }, "Upload stall probe failed",
-            { Mobilebridge.probeUploadHealth("", false) }) { s.diagReport = it }
-        s.diagReport = null
+            { Mobilebridge.probeUploadHealth("", false) }) { s.uploadReport = it }
+        s.uploadReport = null
     }, enabled = allowed && !s.diagBusy, modifier = Modifier.fillMaxWidth()) {
         Text("Run upload stall probe (2 MiB)")
+    }
+    OutlinedButton(onClick = {
+        if (!canStart()) return@OutlinedButton
+        scope.runTool({ s.diagBusy = it }, { s.diagError = it }, "Upload stall probe failed",
+            { Mobilebridge.probeUploadHealth("", true) }) { s.uploadReport = it }
+        s.uploadReport = null
+    }, enabled = allowed && !s.diagBusy, modifier = Modifier.fillMaxWidth()) {
+        Text("Run full upload stall probe (12 MiB)")
+    }
+    s.uploadReport?.let { r ->
+        val status = r.optString("status", "failed")
+        KeyValue("Upload probe", status.replaceFirstChar { it.uppercase() })
+        KeyValue("Sent", "${r.optLong("bytes_sent")} of ${r.optLong("target_bytes")} bytes", mono = true)
+        KeyValue("Rate", "${r.optDouble("bytes_per_sec").roundToInt()} B/s · ${r.optLong("duration_ms")} ms", mono = true)
+        if (r.optInt("http_status") != 0) KeyValue("HTTP status", "${r.optInt("http_status")}", mono = true)
+        KeyValue("Score", "${r.optInt("score")}", mono = true)
+        r.optString("detail").takeIf { it.isNotBlank() }?.let {
+            Note(it, if (status == "healthy") Tone.Good else Tone.Danger)
+        }
     }
     if (s.diagBusy) TestActivity("Network diagnosis running", "Checking DNS, TCP and TLS. Results appear when the checks finish.")
     s.diagError?.let { Note(it, Tone.Danger) }

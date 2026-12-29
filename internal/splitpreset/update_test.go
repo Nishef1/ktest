@@ -75,3 +75,50 @@ func TestAutomaticIranUpdateSkipsFreshCheck(t *testing.T) {
 		t.Fatal("fresh check should not dial the proxy", err)
 	}
 }
+
+func TestIranChecksumDisagreementRetainsPreviousRules(t *testing.T) {
+	before := IranSet().sha
+	mk := func(sha string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !strings.HasSuffix(r.URL.Path, ".sha256") {
+				t.Error("dataset downloaded despite checksum disagreement")
+				http.Error(w, "unexpected download", 500)
+				return
+			}
+			_, _ = w.Write([]byte(sha + "  surge_domainset_other.txt"))
+		}))
+	}
+	a := mk(strings.Repeat("a", 64))
+	defer a.Close()
+	b := mk(strings.Repeat("b", 64))
+	defer b.Close()
+	if _, err := refreshFrom(context.Background(), t.TempDir(), a.Client(),
+		[]string{a.URL + "/", b.URL + "/"}); err == nil {
+		t.Fatal("expected disagreement error")
+	}
+	if IranSet().sha != before {
+		t.Fatal("rules changed despite disagreement")
+	}
+}
+
+func TestIranClientRefusesHTTPSDowngradeRedirect(t *testing.T) {
+	client := newIranClient(nil)
+	req, err := http.NewRequest(http.MethodGet, "http://example.com/rules.txt", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	viaReq, err := http.NewRequest(http.MethodGet, "https://example.com/rules.txt", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.CheckRedirect(req, []*http.Request{viaReq}); err == nil {
+		t.Fatal("expected HTTPS downgrade to be refused")
+	}
+	httpsReq, err := http.NewRequest(http.MethodGet, "https://cdn.example.com/rules.txt", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.CheckRedirect(httpsReq, []*http.Request{viaReq}); err != nil {
+		t.Fatalf("HTTPS redirect refused: %v", err)
+	}
+}

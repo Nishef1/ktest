@@ -115,6 +115,7 @@ func (c *shapedConn) Close() error {
 	cleanup := c.finishFilter()
 	return errors.Join(cleanup, c.Conn.Close())
 }
+
 type helloStrategyConn struct {
 	net.Conn
 	strategy Strategy
@@ -138,6 +139,9 @@ func (c *helloStrategyConn) Write(p []byte) (int, error) {
 		}
 		if err == nil {
 			return len(p), nil
+		}
+		if errors.Is(err, ErrHelloPartiallySent) {
+			return 0, err
 		}
 		// Clean fallback to standard ClientHello delivery on unsupported OS/kernel.
 	}

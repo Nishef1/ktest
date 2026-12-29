@@ -4,11 +4,17 @@ import (
 	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/Nishef1/ktest/internal/packetdesync"
 )
 
 // capturedClientHello returns the first flight a real Go TLS client sends.
@@ -74,6 +80,12 @@ func TestEveryDesyncFamilyCompletesARealHandshake(t *testing.T) {
 	pool.AddCert(srv.Certificate())
 	for _, u := range DesyncUpstreams() {
 		u := u
+		if strings.Contains(u.Name, "zerocopy") || strings.Contains(u.Name, "oob.0") {
+			// Packet families are designed so the decoy/urgent byte never
+			// reaches the server (short TTL / OOB); on loopback it would,
+			// so they are covered by the fallback tests below instead.
+			continue
+		}
 		t.Run(u.Name, func(t *testing.T) {
 			raw, err := net.Dial("tcp", srv.Listener.Addr().String())
 			if err != nil {
@@ -105,4 +117,150 @@ func (c *firstWriteConn) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 	return c.Conn.Write(p)
+}
+
+func TestPacketDesyncFamiliesMatchPlatformSupport(t *testing.T) {
+	names := map[string]bool{}
+	for _, u := range DesyncUpstreams() {
+		names[u.Name] = true
+		if u.Send == nil {
+			t.Errorf("upstream %q has no Send", u.Name)
+		}
+	}
+	hasZeroCopy, hasOOB := false, false
+	for name := range names {
+		hasZeroCopy = hasZeroCopy || strings.Contains(name, "zerocopy")
+		hasOOB = hasOOB || strings.Contains(name, "oob.0")
+	}
+	if hasZeroCopy != packetdesync.ZeroCopySupported() {
+		t.Fatalf("zerocopy family present=%v, supported=%v", hasZeroCopy, packetdesync.ZeroCopySupported())
+	}
+	if hasOOB != packetdesync.OOBSupported() {
+		t.Fatalf("oob.0 family present=%v, supported=%v", hasOOB, packetdesync.OOBSupported())
+	}
+}
+
+func TestSendPacketDesyncFallsBackBeforeAnyByteSent(t *testing.T) {
+	flight := capturedClientHello(t, "example.com")
+	// Non-TCP conn: plain fallback writes the flight untouched.
+	a, b := net.Pipe()
+	go func() {
+		_ = sendPacketDesync(a, flight, func(*net.TCPConn) error {
+			return errors.New("must not be called for non-TCP")
+		})
+	}()
+	got := make([]byte, len(flight))
+	_ = b.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := io.ReadFull(b, got); err != nil || !bytes.Equal(got, flight) {
+		t.Fatalf("fallback flight mismatch err=%v", err)
+	}
+	a.Close()
+	b.Close()
+
+	// TCP conn where the strategy fails before sending: plain fallback.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("loopback TCP unavailable: %v", err)
+	}
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			defer c.Close()
+			buf := make([]byte, len(flight))
+			_, _ = io.ReadFull(c, buf)
+			_, _ = c.Write(buf)
+		}
+	}()
+	raw, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if err := sendPacketDesync(raw, flight, func(*net.TCPConn) error {
+		return packetdesync.ErrZeroCopyUnsupported
+	}); err != nil {
+		t.Fatalf("fallback send: %v", err)
+	}
+	echo := make([]byte, len(flight))
+	_ = raw.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := io.ReadFull(raw, echo); err != nil || !bytes.Equal(echo, flight) {
+		t.Fatalf("echo mismatch err=%v", err)
+	}
+}
+
+func TestSendPacketDesyncNeverRewritesPartialFlight(t *testing.T) {
+	flight := capturedClientHello(t, "example.com")
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("loopback TCP unavailable: %v", err)
+	}
+	defer ln.Close()
+	received := make(chan []byte, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		_ = c.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+		buf, _ := io.ReadAll(c)
+		received <- buf
+	}()
+	raw, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tcpConn, ok := raw.(*net.TCPConn)
+	if !ok {
+		t.Fatal("loopback dial did not return TCPConn")
+	}
+	err = packetDesyncSend(raw, tcpConn, flight, func(*net.TCPConn) error {
+		return fmt.Errorf("%w: simulated", packetdesync.ErrHelloPartiallySent)
+	})
+	if !errors.Is(err, packetdesync.ErrHelloPartiallySent) {
+		t.Fatalf("expected partial-send error, got %v", err)
+	}
+	raw.Close()
+	if buf := <-received; len(buf) != 0 {
+		t.Fatalf("partial flight was rewritten: %d bytes received", len(buf))
+	}
+}
+
+func TestSendPacketDesyncSkipsLoopbackDestinations(t *testing.T) {
+	flight := capturedClientHello(t, "example.com")
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("loopback TCP unavailable: %v", err)
+	}
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			defer c.Close()
+			buf := make([]byte, len(flight))
+			_, _ = io.ReadFull(c, buf)
+			_, _ = c.Write(buf)
+		}
+	}()
+	raw, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	called := false
+	if err := sendPacketDesync(raw, flight, func(*net.TCPConn) error {
+		called = true
+		return errors.New("packet strategy must not engage on loopback")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if called {
+		t.Fatal("packet strategy engaged for loopback destination")
+	}
+	echo := make([]byte, len(flight))
+	_ = raw.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := io.ReadFull(raw, echo); err != nil || !bytes.Equal(echo, flight) {
+		t.Fatalf("plain flight not delivered err=%v", err)
+	}
 }
