@@ -388,7 +388,7 @@ class ProxyService : Service() {
                                     runCatching {
                                         getSystemService(ConnectivityManager::class.java).activeNetwork
                                     }.getOrNull()?.let { watchBalancedNetwork(it.networkHandle) }
-                                    val viaFast = mode !in listOf("lantern", "mozilla") && options.viaFast(mode)
+                                    val viaFast = options.viaFast(mode)
                                     if (viaFast) Mobilebridge.startNativeModeViaFast(mode, method,
                                         applicationInfo.nativeLibraryDir,
                                         File(filesDir, "aether").absolutePath, filesDir.canonicalPath)

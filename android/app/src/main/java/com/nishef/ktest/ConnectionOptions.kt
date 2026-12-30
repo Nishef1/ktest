@@ -29,7 +29,8 @@ internal data class ConnectionOptions(
     val goolExitLoc: String = "auto",
     val aetherRoutes: String = "{}",
     val splitBlockedDomains: String = "",
-    val splitBlockedCIDRs: String = ""
+    val splitBlockedCIDRs: String = "",
+    val mozillaViaFast: Boolean = false
 ) {
     companion object {
         const val DEFAULT_DNS = "94.140.14.14:53"
@@ -67,7 +68,8 @@ internal data class ConnectionOptions(
                 goolExitLoc = string("aether_gool_exit_loc", "auto"),
                 aetherRoutes = string("aether_route_options", "{}"),
                 splitBlockedDomains = string("split_block_domains", ""),
-                splitBlockedCIDRs = string("split_block_cidrs", "")
+                splitBlockedCIDRs = string("split_block_cidrs", ""),
+                mozillaViaFast = flag("mozilla_via_fast", false)
             )
         }
     }
@@ -75,6 +77,7 @@ internal data class ConnectionOptions(
     fun viaFast(mode: String): Boolean = when (mode) {
         "aether" -> aetherViaFast
         "psiphon", "tor" -> nativeViaFast
+        "mozilla" -> mozillaViaFast
         else -> false
     }
 

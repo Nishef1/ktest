@@ -124,6 +124,7 @@ internal fun ActiveSettingsPanel(
             Triple("Native via Aether", yesNo(saved.nativeViaAether), session?.nativeViaAether?.let(::yesNo)),
             Triple("Aether via Fast", yesNo(saved.aetherViaFast), session?.aetherViaFast?.let(::yesNo)),
             Triple("Native via Fast", yesNo(saved.nativeViaFast), session?.nativeViaFast?.let(::yesNo)),
+            Triple("Mozilla via Fast", yesNo(saved.mozillaViaFast), session?.mozillaViaFast?.let(::yesNo)),
             Triple("SOCKS5 port", saved.socksPort.toString(), session?.socksPort?.toString()),
             Triple("HTTP port", saved.httpPort.toString(), session?.httpPort?.toString()),
             Triple("Fronting opt-in", yesNo(saved.fronting), session?.fronting?.let(::yesNo)),

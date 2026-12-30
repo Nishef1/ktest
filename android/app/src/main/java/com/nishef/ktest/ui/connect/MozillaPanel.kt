@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +45,8 @@ internal fun MozillaPanel(
     val privateDir = remember(context) { context.applicationContext.filesDir.canonicalPath }
     val scope = rememberCoroutineScope()
     val colors = LocalNoirColors.current
+    val prefs = remember(context) { context.getSharedPreferences("ktest_android", android.content.Context.MODE_PRIVATE) }
+    var viaFast by remember(prefs) { mutableStateOf(prefs.getBoolean("mozilla_via_fast", false)) }
 
     var status by remember { mutableStateOf<JSONObject?>(null) }
     var countries by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -102,6 +106,20 @@ internal fun MozillaPanel(
                 defaultValue = "auto",
                 allowed = countries.takeIf { it.isNotEmpty() }
             )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Reach the edge through local Fast anti-DPI", color = colors.textPrimary, fontSize = 13.sp)
+                    Text("For SNI filtering only. It cannot open a blocked edge IP, and sign-in does not use it.",
+                        color = colors.textSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+                }
+                Switch(
+                    viaFast,
+                    { viaFast = it; prefs.edit().putBoolean("mozilla_via_fast", it).apply() },
+                    enabled = enabled && !busy,
+                    colors = SwitchDefaults.colors(checkedThumbColor = K.bg, checkedTrackColor = K.mint,
+                        uncheckedThumbColor = K.muted, uncheckedTrackColor = K.surfaceHigh, uncheckedBorderColor = K.strokeStrong)
+                )
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SecondaryButton(
                     text = if (busy) "Refreshing…" else "Refresh servers",

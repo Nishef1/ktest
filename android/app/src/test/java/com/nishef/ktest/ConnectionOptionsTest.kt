@@ -34,6 +34,8 @@ class ConnectionOptionsTest {
         assertFalse(options.viaFast("aether"))
         assertTrue(options.viaFast("psiphon"))
         assertTrue(options.viaFast("tor"))
+        assertFalse(options.viaFast("mozilla"))
+        assertTrue(ConnectionOptions.from(mapOf("mozilla_via_fast" to true)).viaFast("mozilla"))
         assertFalse(options.viaFast("sni-spoof"))
     }
 
