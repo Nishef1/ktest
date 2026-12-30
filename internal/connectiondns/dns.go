@@ -69,14 +69,9 @@ func MobileResolversPolicy(mode, exitSOCKS, customDNS string, encryptedOnly bool
 		System: system,
 		DoH:    smartproxy.NewDoH(endpoints, dial, nil),
 	}
-	if filteringDNS(customDNS) {
-		options.DoH = nil
-		options.DisableGoogleFallback = true
-	}
+	options.Filtering = filteringDNS(customDNS)
 	a := smartproxy.NewTrusted(options)
-	if !filteringDNS(customDNS) {
-		options.DoH = smartproxy.NewDoHType(endpoints, dial, nil, "AAAA")
-	}
+	options.DoH = smartproxy.NewDoHType(endpoints, dial, nil, "AAAA")
 	options.IPv6 = true
 	aaaa := smartproxy.NewTrusted(options)
 	return a, aaaa, nil
@@ -132,8 +127,8 @@ func MobilePacketDNSWithCustom(mode, exitSOCKS, customDNS string) (func(context.
 		customCtx, cancel := context.WithTimeout(ctx, 2600*time.Millisecond)
 		response, customErr := customExchange(customCtx, query)
 		cancel()
-		if customErr == nil || filteringDNS(customDNS) {
-			return response, customErr
+		if customErr == nil && !hijacked(response) {
+			return response, nil
 		}
 		return exchange(ctx, query)
 	}, closeIdle, nil

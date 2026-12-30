@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,8 @@ func Bogus(ip net.IP) bool {
 
 var ErrPoisoned = errors.New("system DNS answered with private or reserved addresses only (poisoned)")
 
+var ErrFiltered = errors.New("blocked by the selected DNS filter")
+
 var googleFamily = []string{
 	"youtube.com", "youtu.be", "ytimg.com", "ggpht.com",
 	"googleusercontent.com", "gstatic.com", "googleapis.com", "google.com",
@@ -50,12 +53,12 @@ func inGoogleFamily(host string) bool {
 }
 
 type TrustedOptions struct {
-	DisableGoogleFallback bool
-	System                func(ctx context.Context, network, host string) ([]net.IP, error)
-	DoH                   Resolver
-	DoHGeneration         func() uint64
-	IPv6                  bool
-	Logf                  func(format string, args ...any)
+	Filtering     bool
+	System        func(ctx context.Context, network, host string) ([]net.IP, error)
+	DoH           Resolver
+	DoHGeneration func() uint64
+	IPv6          bool
+	Logf          func(format string, args ...any)
 }
 
 func NewTrusted(o TrustedOptions) Resolver {
@@ -128,11 +131,14 @@ func NewTrusted(o TrustedOptions) Resolver {
 			return ok, 5 * time.Minute, nil
 		}
 		poisoned := err == nil && len(ips) > 0
+		if o.Filtering && poisoned && !slices.ContainsFunc(ips, func(ip net.IP) bool { return !ip.IsUnspecified() && !ip.IsLoopback() }) {
+			return nil, 0, ErrFiltered
+		}
 		if poisoned {
 			logf("%s: %v (%s)", host, ErrPoisoned, ips[0])
 		}
 		allowed, generation := dohAllowed()
-		if o.DoH != nil && allowed {
+		if o.DoH != nil && (allowed || poisoned) {
 			got, derr := o.DoH(ctx, host)
 			if errors.Is(ctx.Err(), context.Canceled) {
 				return nil, 0, ctx.Err()
@@ -148,7 +154,7 @@ func NewTrusted(o TrustedOptions) Resolver {
 				logf("%s: encrypted DNS failed: %v", host, derr)
 			}
 		}
-		if !o.DisableGoogleFallback && inGoogleFamily(host) {
+		if inGoogleFamily(host) {
 			sctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 			stand, serr := system(sctx, network, "www.google.com")
 			cancel()

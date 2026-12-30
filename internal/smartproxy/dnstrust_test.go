@@ -123,3 +123,37 @@ func TestExitCarriersTrackOnlyDNSCapableExits(t *testing.T) {
 		t.Fatalf("removal did not change the inventory: %v %d", addrs, g2)
 	}
 }
+
+func TestAFilteringResolverKeepsItsBlocksButNotTheNetworksHijack(t *testing.T) {
+	answers := map[string]string{"ads.example": "0.0.0.0", "video.example": "10.10.34.36"}
+	resolve := NewTrusted(TrustedOptions{
+		Filtering: true,
+		System: func(_ context.Context, _, host string) ([]net.IP, error) {
+			return []net.IP{net.ParseIP(answers[host])}, nil
+		},
+		DoH: func(context.Context, string) ([]string, error) { return []string{"142.250.1.1"}, nil },
+	})
+	if ips, err := resolve(context.Background(), "ads.example"); !errors.Is(err, ErrFiltered) {
+		t.Fatalf("filtered name resolved: %v %v", ips, err)
+	}
+	if ips, err := resolve(context.Background(), "video.example"); err != nil || ips[0] != "142.250.1.1" {
+		t.Fatalf("hijacked name: %v %v", ips, err)
+	}
+}
+
+func TestAPoisonedAnswerAlwaysAsksEncryptedDNS(t *testing.T) {
+	var calls atomic.Int32
+	doh := func(context.Context, string) ([]string, error) { calls.Add(1); return nil, errors.New("reset") }
+	r := NewTrusted(TrustedOptions{
+		System: func(context.Context, string, string) ([]net.IP, error) {
+			return []net.IP{net.ParseIP("10.10.34.36")}, nil
+		},
+		DoH: doh,
+	})
+	for _, h := range []string{"a.example", "b.example", "c.example", "d.example", "e.example"} {
+		_, _ = r(context.Background(), h)
+	}
+	if calls.Load() != 5 {
+		t.Fatalf("encrypted DNS asked %d times for poisoned names", calls.Load())
+	}
+}
