@@ -278,10 +278,13 @@ func (e *udpExit) close() {
 }
 
 func (p *Proxy) udpCarrierAllowed(host string) bool {
+	if p.cfg.ExitOnly == nil {
+		return true
+	}
 	if !p.exitRequired(host) || p.exitOnly(host) {
 		return false
 	}
-	if p.cfg.ExitOnly == nil || net.ParseIP(host) == nil {
+	if net.ParseIP(host) == nil {
 		return true
 	}
 	names := p.resolved.names(host, time.Now())

@@ -542,6 +542,14 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 				_, err := verifyLocalUpstream(ctx, u.Addr)
 				return err
 			}
+			config.VerifyCarrier = func(ctx context.Context, u smartproxy.Upstream) error {
+				if family != "both" {
+					_, _, err := egresscheck.ProbeExitLocationFamily(ctx, u.Addr, family)
+					return err
+				}
+				_, err := verifyLocalCarrier(ctx, u.Addr)
+				return err
+			}
 		}
 	}
 	diagnostics := &proxyDiagnostics{}
@@ -715,6 +723,9 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 	keepLocal = true
 	keepCarrier = true
 	keepAutomatic = true
+	if mode == "fast" && automatic != nil {
+		go func() { _ = automatic.ensure(ctx) }()
+	}
 	if localCores != nil {
 		for _, child := range localCores.cores {
 			go func() {

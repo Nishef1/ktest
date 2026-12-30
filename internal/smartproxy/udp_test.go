@@ -367,3 +367,19 @@ func TestNativeLocalProfilePreservesOriginalTCPDestination(t *testing.T) {
 		t.Fatal("native SOCKS server did not observe the original destination")
 	}
 }
+
+func TestFastUDPRidesExitThatLooksDomestic(t *testing.T) {
+	p, err := New(Config{Upstreams: []Upstream{
+		{Name: "local", LocalBypass: true, Addr: "127.0.0.1:9999"},
+		{Name: "warp", Addr: "127.0.0.1:9998", Exit: true},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"scontent.cdninstagram.com", "57.144.230.34"} {
+		got := p.udpCandidates(host)
+		if len(got) != 1 || got[0].Name != "warp" {
+			t.Fatalf("%s: UDP candidates %+v, want the working exit", host, got)
+		}
+	}
+}

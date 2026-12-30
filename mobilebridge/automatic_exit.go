@@ -68,6 +68,9 @@ func newAutomaticExit(mode, libraryDir, stateDir, key string) *automaticExit {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &automaticExit{ctx: ctx, cancel: cancel, done: make(chan struct{}), demand: make(chan struct{}, 1), changed: make(chan struct{}), mode: mode, historyKey: key, grace: foreignExitGrace, hedge: hedgeDelay,
 		options: nativeOptions{libraryDir: libraryDir, stateDir: filepath.Join(stateDir, "aether"), privateDir: stateDir}}
+	if mode == "fast" {
+		a.hedge = fastHedgeDelay
+	}
 	a.attempt = func(ctx context.Context, p aether.Profile) (*nativeCore, observedExit, error) {
 		o, err := a.optionsForProfile(p)
 		if err != nil {
@@ -102,8 +105,9 @@ func newAutomaticExit(mode, libraryDir, stateDir, key string) *automaticExit {
 const foreignExitGrace = 30 * time.Second
 
 const (
-	hedgeWorkers = 2
-	hedgeDelay   = 30 * time.Second
+	hedgeWorkers   = 2
+	hedgeDelay     = 30 * time.Second
+	fastHedgeDelay = 8 * time.Second
 )
 
 func exitVerifyMode(mode, method string) string {
