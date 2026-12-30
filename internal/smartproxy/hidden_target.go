@@ -126,7 +126,7 @@ func (p *Proxy) hiddenTargetProtected(ip string) bool {
 }
 
 func (p *Proxy) learnDNS(response []byte) {
-	if p.cfg.ExitOnly == nil {
+	if p.cfg.ExitOnly == nil && !p.cfg.DirectQUIC {
 		return
 	}
 	if name, ips := dnsAddressAnswers(response); len(ips) > 0 {

@@ -41,6 +41,7 @@ type savedHistory struct {
 	Destinations map[string]savedDestination `json:"destinations"`
 	Priors       map[string]savedPrior       `json:"priors,omitempty"`
 	Shapes       []string                    `json:"shapes,omitempty"`
+	QUIC         map[string]savedOpener      `json:"quic,omitempty"`
 }
 
 func historyDestination(host, port string) string {
@@ -100,6 +101,7 @@ func (p *Proxy) loadHistory() {
 	}
 	if h.Key == p.cfg.HistoryKey {
 		p.saved = h.Destinations
+		p.quicWinners = h.QUIC
 		p.priors = loadPriors(h.Priors)
 		for _, text := range h.Shapes {
 			if shape, err := ParseShape(text); err == nil {
@@ -141,6 +143,12 @@ func (p *Proxy) SaveHistory() error {
 	}
 	for key, s := range p.saved {
 		h.Destinations[key] = s
+	}
+	h.QUIC = map[string]savedOpener{}
+	for key, known := range p.quicWinners {
+		if time.Since(known.Updated) < p.cfg.MemoryTTL && time.Until(known.Updated) <= time.Minute {
+			h.QUIC[key] = known
+		}
 	}
 	for key, m := range p.mem {
 		s := savedDestination{Winner: m.winner, Updated: m.updated, Routes: map[string]savedScore{},

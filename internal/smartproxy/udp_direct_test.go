@@ -1,8 +1,11 @@
 package smartproxy
 
 import (
+	"bytes"
 	"encoding/binary"
 	"net"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -71,14 +74,46 @@ func TestDirectFlowTurnsToTheNextOpenerUntilQUICAnswers(t *testing.T) {
 	}
 }
 
-func TestProxyRemembersTheQUICOpenerPerAddress(t *testing.T) {
-	p, err := New(Config{Upstreams: PlainUpstreams()})
+func TestTheQUICOpenerIsKeptForTheSiteAcrossRuns(t *testing.T) {
+	cfg := Config{DirectQUIC: true, Upstreams: PlainUpstreams(), HistoryFile: filepath.Join(t.TempDir(), "routes.json"), HistoryKey: "line"}
+	p, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.rememberQUIC("142.250.1.1", 1)
-	if p.quicOpenerAt("142.250.1.1") != 1 || p.quicOpenerAt("142.250.1.2") != 0 {
-		t.Fatal("the winner was not kept for its address alone")
+	answer := []byte("\x12\x34\x81\x80\x00\x01\x00\x01\x00\x00\x00\x00\x06static\x0ccdninstagram\x03com\x00\x00\x01\x00\x01\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04\x9d\xf0\x00\xae")
+	p.learnDNS(answer)
+	if names := p.resolved.names("157.240.0.174", time.Now()); len(names) != 1 || names[0] != "static.cdninstagram.com" {
+		t.Fatalf("direct QUIC did not learn the name from DNS: %v", names)
+	}
+	p.rememberQUIC("157.240.0.174", 1)
+	if err := p.SaveHistory(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(cfg.HistoryFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(raw, []byte("cdninstagram")) || bytes.Contains(raw, []byte("157.240")) {
+		t.Fatalf("the history names a destination: %s", raw)
+	}
+	q, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.quicOpenerAt("157.240.0.174") != 1 {
+		t.Fatal("the address was forgotten")
+	}
+	q.resolved.learn("scontent.cdninstagram.com", []net.IP{net.ParseIP("157.240.9.9")}, time.Now())
+	q.resolved.learn("www.youtube.com", []net.IP{net.ParseIP("142.250.1.1")}, time.Now())
+	if q.quicOpenerAt("157.240.9.9") != 1 {
+		t.Fatal("a new address of the same site was not helped")
+	}
+	if q.quicOpenerAt("142.250.1.1") != 0 || q.quicOpenerAt("157.240.8.8") != 0 {
+		t.Fatal("the hint spread to another destination")
+	}
+	q.rememberQUIC("157.240.9.9", 0)
+	if q.quicOpenerAt("157.240.9.9") != 0 || q.quicOpenerAt("157.240.0.174") != 1 {
+		t.Fatal("an address result must outrank the site hint")
 	}
 }
 

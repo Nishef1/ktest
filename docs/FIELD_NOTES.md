@@ -4,6 +4,14 @@ Dated measurements. The filter changes often, so read each entry as true for
 its date and line, not as a property of the network. Add new entries at the top;
 do not edit old ones.
 
+## 2026-12-30 about 23:00, the same line: keeping the QUIC opener
+
+The opener is now kept per address and per site name (learned from DNS), hashed,
+in the same history file as the TCP routes. On an instagram.com address that
+needs STUN, the first connection of a fresh engine took 2.2 s; after a restart
+with the saved history it took 0.7 s. The hint for a new address of a known
+site is covered by a unit test, not measured on the line.
+
 ## 2026-12-30 close to midnight, the same line: full HTTP/3 downloads and media
 
 Full downloads this time, not handshake replies, with sockets bound to the

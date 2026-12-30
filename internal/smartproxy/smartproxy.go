@@ -237,7 +237,7 @@ type Proxy struct {
 	lastRecheck     time.Time // cap exploration across all destinations
 	saved           map[string]savedDestination
 	exitGeneration  uint64
-	quicWinners     map[string]int
+	quicWinners     map[string]savedOpener
 	aiPinned        string          // first working AI exit stays selected until this session ends
 	bootstrapPinned string          // legacy verified foreign-exit dialer; never used for local bypass
 	localAttempts   map[string]memo // last local method attempted per exact host:port

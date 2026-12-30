@@ -9,6 +9,7 @@ import (
 const (
 	quicRetryAfter = 1200 * time.Millisecond
 	quicMemory     = 2048
+	quicRefresh    = time.Hour
 )
 
 type directFlow struct {
@@ -108,17 +109,50 @@ func (p *Proxy) directQUICAllowed(destination string) bool {
 		p.udpCarrierAllowed(destination) && len(p.udpCandidates(destination)) == 0
 }
 
+type savedOpener struct {
+	At      int       `json:"at"`
+	Updated time.Time `json:"updated"`
+}
+
+func (p *Proxy) quicKeys(destination string) []string {
+	keys := []string{historyDestination(destination, "quic")}
+	if names := p.resolved.names(destination, time.Now()); len(names) > 0 {
+		keys = append(keys, historyDestination(siteKey(names[len(names)-1]), "quic"))
+	}
+	return keys
+}
+
 func (p *Proxy) quicOpenerAt(destination string) int {
+	keys := p.quicKeys(destination)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.quicWinners[destination]
+	for _, key := range keys {
+		if known, ok := p.quicWinners[key]; ok && known.At >= 0 && time.Since(known.Updated) < p.cfg.MemoryTTL {
+			return known.At
+		}
+	}
+	return 0
 }
 
 func (p *Proxy) rememberQUIC(destination string, at int) {
+	keys := p.quicKeys(destination)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.quicWinners == nil || len(p.quicWinners) >= quicMemory {
-		p.quicWinners = map[string]int{}
+		p.quicWinners = map[string]savedOpener{}
 	}
-	p.quicWinners[destination] = at
+	changed := false
+	for _, key := range keys {
+		known, ok := p.quicWinners[key]
+		changed = changed || !ok || known.At != at || time.Since(known.Updated) >= quicRefresh
+		p.quicWinners[key] = savedOpener{At: at, Updated: time.Now()}
+	}
+	if !changed {
+		return
+	}
+	p.historyUpdates++
+	select {
+	case p.historyChanged <- struct{}{}:
+	default:
+	}
 }
