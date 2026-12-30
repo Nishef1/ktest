@@ -39,6 +39,7 @@ type FirewallProfile struct {
 	IPv4WhitelistActive  bool                `json:"ipv4_whitelist_active"`
 	UploadPacketThrottle bool                `json:"upload_packet_throttle"`
 	UDP15PacketDrop      bool                `json:"udp_15_packet_drop"`
+	UDPFlowTested        bool                `json:"udp_flow_tested"`
 	RecommendedPlan      []RecommendedMethod `json:"recommended_plan"`
 	Probes               []FirewallProbeNote `json:"probes"`
 	DurationMS           int64               `json:"duration_ms"`
@@ -50,7 +51,7 @@ type FirewallProber interface {
 	ProbeIPv6(ctx context.Context) (ok bool, detail string)
 	ProbeSNI(ctx context.Context, sni string) (ok bool, detail string)
 	ProbeUploadThrottle(ctx context.Context) (throttled bool, detail string)
-	ProbeUDP15Drop(ctx context.Context) (dropped bool, detail string)
+	ProbeUDP15Drop(ctx context.Context) (dropped, tested bool, detail string)
 }
 
 // ClassifyFirewall runs all probes concurrently within a bounded budget
@@ -75,6 +76,7 @@ func ClassifyFirewall(parent context.Context, prober FirewallProber) FirewallPro
 		throttle       bool
 		throttleDetail string
 		udpDrop        bool
+		udpTested      bool
 		udpDetail      string
 	)
 	wg.Add(5)
@@ -96,7 +98,7 @@ func ClassifyFirewall(parent context.Context, prober FirewallProber) FirewallPro
 	}()
 	go func() {
 		defer wg.Done()
-		udpDrop, udpDetail = prober.ProbeUDP15Drop(ctx)
+		udpDrop, udpTested, udpDetail = prober.ProbeUDP15Drop(ctx)
 	}()
 	wg.Wait()
 
@@ -105,12 +107,13 @@ func ClassifyFirewall(parent context.Context, prober FirewallProber) FirewallPro
 		IPv4WhitelistActive:  whiteOK && !blockedOK,
 		UploadPacketThrottle: throttle,
 		UDP15PacketDrop:      udpDrop,
+		UDPFlowTested:        udpTested,
 		Probes: []FirewallProbeNote{
 			{Name: "ipv6", OK: v6OK, Detail: v6Detail},
 			{Name: "sni_whitelist_chatgpt", OK: whiteOK, Detail: whiteDetail},
 			{Name: "sni_default_cloudflare", OK: blockedOK, Detail: blockedDetail},
 			{Name: "upload_throttle", OK: !throttle, Detail: throttleDetail},
-			{Name: "udp_15_drop", OK: !udpDrop, Detail: udpDetail},
+			{Name: "udp_15_drop", OK: udpTested && !udpDrop, Detail: udpDetail},
 		},
 		DurationMS: time.Since(start).Milliseconds(),
 	}
@@ -167,7 +170,8 @@ func BuildRecommendedPlan(p FirewallProfile) (string, []RecommendedMethod) {
 }
 
 // DefaultFirewallProber executes lightweight, stdlib-only network probes.
-type DefaultFirewallProber struct{}
+// The zero value uses public STUN servers for the UDP flow probe.
+type DefaultFirewallProber struct{ STUNServers []string }
 
 func (DefaultFirewallProber) ProbeIPv6(ctx context.Context) (bool, string) {
 	d := net.Dialer{Timeout: 2 * time.Second}
@@ -207,11 +211,10 @@ func (DefaultFirewallProber) ProbeUploadThrottle(ctx context.Context) (bool, str
 	return res.Status == egresscheck.UploadStalled, res.Detail
 }
 
-func (DefaultFirewallProber) ProbeUDP15Drop(ctx context.Context) (bool, string) {
-	// Lightweight check: attempt a quick UDP socket send burst to public DNS port.
-	// Without an echo peer this cannot prove survival; report conservatively.
-	if ctx.Err() != nil {
-		return false, ctx.Err().Error()
+func (p DefaultFirewallProber) ProbeUDP15Drop(ctx context.Context) (bool, bool, string) {
+	servers := p.STUNServers
+	if len(servers) == 0 {
+		servers = defaultSTUNServers
 	}
-	return false, "no UDP echo peer configured"
+	return probeUDPFlow(ctx, servers)
 }

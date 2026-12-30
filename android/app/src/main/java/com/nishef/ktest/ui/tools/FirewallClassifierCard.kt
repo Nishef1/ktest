@@ -60,6 +60,7 @@ internal fun FirewallClassifierTool(
         val whitelist = r.optBoolean("ipv4_whitelist_active")
         val throttle = r.optBoolean("upload_packet_throttle")
         val udpDrop = r.optBoolean("udp_15_packet_drop")
+        val udpTested = r.optBoolean("udp_flow_tested")
 
         Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.space6)) {
             Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.space6)) {
@@ -75,8 +76,8 @@ internal fun FirewallClassifierTool(
                     if (throttle) K.red else K.mint
                 )
                 Tag(
-                    if (udpDrop) "UDP 15-Pkt Drop" else "UDP OK",
-                    if (udpDrop) K.amber else K.mint
+                    if (udpDrop) "UDP 15-Pkt Drop" else if (udpTested) "UDP flow OK" else "UDP not tested",
+                    if (udpDrop) K.amber else if (udpTested) K.mint else K.muted
                 )
             }
         }

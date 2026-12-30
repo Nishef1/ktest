@@ -19,8 +19,8 @@ func (m mockFirewallProber) ProbeSNI(_ context.Context, sni string) (bool, strin
 func (m mockFirewallProber) ProbeUploadThrottle(context.Context) (bool, string) {
 	return m.throttle, "mock"
 }
-func (m mockFirewallProber) ProbeUDP15Drop(context.Context) (bool, string) {
-	return m.udpDrop, "mock"
+func (m mockFirewallProber) ProbeUDP15Drop(context.Context) (bool, bool, string) {
+	return m.udpDrop, true, "mock"
 }
 
 func TestClassifyFirewallProfiles(t *testing.T) {
