@@ -99,6 +99,48 @@ func TestProbeUploadHTTPError(t *testing.T) {
 	}
 }
 
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Socket buffers can swallow the whole body at once; the wait for the server's
+// answer while they drain over a slow link is not a mid-transfer stall.
+func TestProbeUploadWaitsForTheAnswerAfterTheBodyIsBuffered(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		answers bool
+		want    UploadProbeStatus
+	}{
+		{"slow answer", true, UploadHealthy},
+		{"no answer at all", false, UploadStalled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if _, err := io.Copy(io.Discard, r.Body); err != nil {
+					return nil, err
+				}
+				var answer <-chan time.Time
+				if tc.answers {
+					answer = time.After(700 * time.Millisecond)
+				}
+				select {
+				case <-r.Context().Done():
+					return nil, r.Context().Err()
+				case <-answer:
+					return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+				}
+			})}
+			res := probeUploadWithClient(context.Background(), client, UploadProbeConfig{
+				Endpoint: "http://probe.invalid/up", TotalBytes: 128 << 10, ChunkSize: 32 << 10,
+				StallTimeout: 200 * time.Millisecond, TotalTimeout: 1500 * time.Millisecond,
+			})
+			if res.Status != tc.want || res.BytesSent != 128<<10 {
+				t.Fatalf("status=%s sent=%d (%s), want %s", res.Status, res.BytesSent, res.Detail, tc.want)
+			}
+		})
+	}
+}
+
 // The exposed tiers stay bounded and opt-in: quick is the ~2 MiB check,
 // deep is 12 MiB, and a zero config defaults to the quick tier.
 func TestUploadProbeTiers(t *testing.T) {

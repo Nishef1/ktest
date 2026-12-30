@@ -3,6 +3,7 @@ package egresscheck
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -169,7 +170,9 @@ func probeUploadWithClient(ctx context.Context, client *http.Client, cfg UploadP
 
 	// Per-chunk stall watchdog: once bytes are flowing, a gap longer than
 	// StallTimeout means the path stopped accepting upload data. Before the
-	// first chunk, allow a longer grace for dial/TLS through a tunnel.
+	// first chunk, allow a longer grace for dial/TLS through a tunnel. After
+	// the last chunk it stops: socket buffers can hold the whole body while a
+	// slow link drains them, so only TotalTimeout bounds the wait for an answer.
 	var stalled atomic.Bool
 	stopWatchdog := make(chan struct{})
 	go func() {
@@ -187,7 +190,9 @@ func probeUploadWithClient(ctx context.Context, client *http.Client, cfg UploadP
 					default:
 					}
 				}
-				timer.Reset(cfg.StallTimeout)
+				if sent.Load() < cfg.TotalBytes {
+					timer.Reset(cfg.StallTimeout)
+				}
 			case <-timer.C:
 				stalled.Store(true)
 				cancel()
@@ -212,10 +217,14 @@ func probeUploadWithClient(ctx context.Context, client *http.Client, cfg UploadP
 	_ = pr.Close()
 	res.BytesSent = sent.Load()
 	if err != nil {
-		if stalled.Load() {
+		switch {
+		case stalled.Load():
 			res.Status = UploadStalled
 			res.Detail = fmt.Sprintf("upload stalled after %d of %d bytes (no progress for %s)", res.BytesSent, cfg.TotalBytes, cfg.StallTimeout)
-		} else {
+		case res.BytesSent >= cfg.TotalBytes && errors.Is(ctx.Err(), context.DeadlineExceeded):
+			res.Status = UploadStalled
+			res.Detail = fmt.Sprintf("upload stalled: %d bytes handed over, no answer within the time budget", res.BytesSent)
+		default:
 			res.Detail = fmt.Sprintf("upload probe failed after %d of %d bytes: %v", res.BytesSent, cfg.TotalBytes, err)
 		}
 		return finish()
