@@ -137,7 +137,9 @@ internal data class ProtocolValues(val core: Map<String, String>, val routes: St
     fun cleared(method: String): ProtocolValues {
         var next = this
         for (key in listOf("sni", "fingerprint", "fragment", "opener")) next = next.with(key, coreDefault(key))
-        mtuKey(method)?.let { next = next.with(it, "") }
+        val sizes = if (sharedMethod(method)) listOf("masque_mtu", "gool_mtu", "mim_mtu") else listOfNotNull(mtuKey(method))
+        for (key in sizes) next = next.with(key, "")
+        if (next.get("anti_dpi") == "manual") next = next.with("anti_dpi", "auto")
         return next
     }
 

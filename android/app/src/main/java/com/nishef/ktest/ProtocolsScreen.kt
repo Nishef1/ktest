@@ -142,7 +142,6 @@ internal fun ProtocolPage(
     onUse: () -> Unit, onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    LaunchedEffect(item.id) { state.clearFeedback(item.id) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TextButton(onClick = onBack, contentPadding = PaddingValues(end = 12.dp)) {
             Icon(KIcons.ChevronRight, null, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = 180f })
@@ -165,7 +164,9 @@ internal fun ProtocolPage(
 
         if (item.group == GROUP_SMART || item.group == GROUP_WARP) {
             val method = if (item.mode == "aether") item.method else "auto"
-            OptimizeCard(state, editable) { state.optimize(scope, context, preferences, method) }
+            OptimizeCard(state, method, editable, { state.pin(preferences, method) }) {
+                state.optimize(scope, context, preferences, method)
+            }
             if (item.group == GROUP_SMART || method == "auto") {
                 Note("Balanced, Fast and WARP Automatic use these same settings.")
             }
@@ -211,31 +212,55 @@ internal fun ProtocolPage(
 }
 
 @Composable
-private fun OptimizeCard(state: ProtocolsState, editable: Boolean, onOptimize: () -> Unit) {
-    if (state.optimizing.isBlank() && state.message.isBlank() && state.error.isBlank() && state.report.isBlank()) {
-        PrimaryButton("Optimize for this network", onOptimize, enabled = editable && !state.busy)
-        Text("Finds the best settings here and fills them in. Takes a few minutes.",
+private fun OptimizeCard(state: ProtocolsState, method: String, editable: Boolean, onPin: () -> Unit, onOptimize: () -> Unit) {
+    val running = state.optimizing == method
+    val outcome = state.optimized[method]
+    if (!running && outcome == null) {
+        SecondaryButton("Optimize for this network", onOptimize, Modifier.fillMaxWidth(), enabled = editable && !state.busy)
+        Text(if (state.optimizing.isNotBlank()) "Another protocol is being optimized."
+            else "Tries up to 8 settings through real tunnels and remembers the best one for this network. Takes up to 8 minutes.",
             color = K.muted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(horizontal = 4.dp))
         return
     }
     Panel {
-        Text("Optimize for this network", color = K.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        Text("Finds the settings that work best here and fills them in. Takes a few minutes; Cancel keeps the best so far.",
-            color = K.muted, fontSize = 13.sp, lineHeight = 18.sp)
-        if (state.optimizing.isNotBlank()) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = K.cyan, trackColor = K.surfaceHigh)
-            Text(state.optimizeProgress, color = K.muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2,
-                overflow = TextOverflow.Ellipsis)
-            SecondaryButton("Cancel", { state.stop() }, Modifier.fillMaxWidth())
-        } else {
-            PrimaryButton("Start optimizing", onOptimize, enabled = editable && !state.busy)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Optimize for this network", color = K.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f).semantics { heading() })
+            if (running) Text("%d:%02d".format(state.optimizeSeconds / 60, state.optimizeSeconds % 60),
+                color = K.muted, fontSize = 13.sp, fontFamily = K.mono)
         }
-        if (state.message.isNotBlank()) Note(state.message, Tone.Good)
-        if (state.error.isNotBlank()) Note(state.error, Tone.Danger)
-        if (state.report.isNotBlank() && state.optimizing.isBlank()) {
-            var open by rememberSaveable { mutableStateOf(false) }
+        if (running) {
+            val fraction = optimizeFraction(state.optimizeProgress)
+            if (fraction == null || state.stopping) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = K.cyan, trackColor = K.surfaceHigh)
+            } else {
+                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(),
+                    color = K.cyan, trackColor = K.surfaceHigh)
+            }
+            Text(if (state.stopping) "Closing the current test" else state.optimizeProgress, color = K.muted,
+                fontSize = 13.sp, lineHeight = 18.sp, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            SecondaryButton(if (state.stopping) "Stopping…" else "Stop and use the best so far", { state.stop() },
+                Modifier.fillMaxWidth(), enabled = !state.stopping)
+            return@Panel
+        }
+        if (outcome == null) return@Panel
+        if (outcome.found) {
+            Text(if (outcome.stopped) "Best before you stopped" else "Best setting here", color = K.muted, fontSize = 13.sp)
+            Text(outcome.summary, color = K.text, fontSize = 15.sp, lineHeight = 21.sp)
+            Note(if (outcome.pinned) "These values are now fixed on every network. Set the fields back to auto to undo."
+                else "Connect tries this first on this network for 24 hours. Other networks still choose for themselves.", Tone.Good)
+        } else if (outcome.stopped && outcome.problem.isBlank()) {
+            Note("Stopped before any setting finished. Your settings are unchanged.")
+        }
+        if (outcome.problem.isNotBlank()) Note(outcome.problem, Tone.Danger)
+        SecondaryButton("Run again", onOptimize, Modifier.fillMaxWidth(), enabled = editable && !state.busy)
+        if (outcome.found && outcome.pinnable && !outcome.pinned) {
+            TextButton(onClick = onPin, enabled = editable && !state.busy) { Text("Use these values on every network") }
+        }
+        if (outcome.report.isNotBlank()) {
+            var open by rememberSaveable(method) { mutableStateOf(false) }
             MenuDisclosure("Test details", open, onToggle = { open = !open }) {
-                Text(state.report, color = K.muted, fontSize = 11.sp, lineHeight = 15.sp, fontFamily = K.mono)
+                Text(outcome.report, color = K.muted, fontSize = 11.sp, lineHeight = 15.sp, fontFamily = K.mono)
             }
         }
     }

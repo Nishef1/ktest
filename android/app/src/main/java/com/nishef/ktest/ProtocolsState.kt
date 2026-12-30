@@ -126,22 +126,12 @@ internal class ProtocolsState {
     var testTotal by mutableIntStateOf(0)
     var optimizing by mutableStateOf("")
     var optimizeProgress by mutableStateOf("")
-    var message by mutableStateOf("")
-    var error by mutableStateOf("")
-    var report by mutableStateOf("")
-    var messageFor by mutableStateOf("")
+    var optimizeSeconds by mutableIntStateOf(0)
+    var stopping by mutableStateOf(false)
+    var optimized by mutableStateOf<Map<String, OptimizeOutcome>>(emptyMap())
     var revision by mutableIntStateOf(0)
     private var stopRequested = false
     val busy: Boolean get() = testingAll || testingId.isNotBlank() || optimizing.isNotBlank()
-
-    fun clearFeedback(id: String) {
-        if (messageFor != id) {
-            message = ""
-            error = ""
-            report = ""
-            messageFor = id
-        }
-    }
 
     fun forget(id: String) {
         results = results - id
@@ -230,6 +220,7 @@ internal class ProtocolsState {
 
     fun stop() {
         stopRequested = true
+        stopping = optimizing.isNotBlank()
         Mobilebridge.cancelRouteVerification()
         Mobilebridge.cancelAetherNativeComparison()
     }
@@ -237,61 +228,129 @@ internal class ProtocolsState {
     fun optimize(scope: CoroutineScope, context: Context, preferences: SharedPreferences, method: String) {
         if (busy) return
         stopRequested = false
+        stopping = false
         optimizing = method
         optimizeProgress = "Preparing"
-        message = ""
-        error = ""
-        report = ""
+        optimizeSeconds = 0
+        optimized = optimized - method
         val app = context.applicationContext
-        val before = loadProtocolValues(preferences, method)
+        val automatic = loadProtocolValues(preferences, method).cleared(method)
         scope.launch {
+            val started = android.os.SystemClock.elapsedRealtime()
             val progress = launch {
                 while (true) {
                     delay(500)
-                    val status = withContext(Dispatchers.IO) { Mobilebridge.aetherNativeComparisonStatus() }
+                    optimizeSeconds = ((android.os.SystemClock.elapsedRealtime() - started) / 1000L).toInt()
+                    val status = withContext(Dispatchers.IO) {
+                        if (stopRequested) Mobilebridge.cancelAetherNativeComparison()
+                        Mobilebridge.aetherNativeComparisonStatus()
+                    }
                     if (status.isNotBlank()) optimizeProgress = status
                 }
             }
-            try {
-                val outcome = withContext(Dispatchers.IO) {
-                    ConnectionOptions.read(app).withProtocolValues(before.cleared(method)).applyToBridge("both")
-                    ProxyService.prepareUnderlyingNetwork(app)
-                    if (stopRequested) throw CancellationException("Optimization stopped")
-                    JSONObject(Mobilebridge.optimizeAetherProtocol(app.applicationInfo.nativeLibraryDir,
-                        app.filesDir.canonicalPath, method, true))
-                }
-                progress.cancel()
-                report = outcome.optString("report")
-                val values = outcome.optJSONObject("values")
-                if (outcome.optBoolean("found") && values != null) {
-                    var next = before.cleared(method)
-                    for (key in listOf("sni", "fingerprint", "fragment", "opener")) {
-                        if (key in protocolFieldKeys(method)) next = next.with(key, values.optString(key, coreDefault(key)))
+            val outcome = try {
+                val raw = withContext(Dispatchers.IO) {
+                    check(Mobilebridge.awaitRouteVerification(CLEANUP_WAIT_MS)) {
+                        "The previous core is still closing. Try again in a moment."
                     }
-                    mtuKey(method)?.let { next = next.with(it, values.optString("mtu")) }
-                    saveProtocolValues(preferences, method, next)
-                    revision++
-                    val heading = if (stopRequested) "Stopped early. Best so far" else "Best on this network"
-                    val down = outcome.optInt("downKiBs")
-                    val up = outcome.optInt("upKiBs")
-                    val speed = if (down > 0 && up > 0) "$down KiB/s down, $up KiB/s up" else "speed not measured"
-                    val changed = listOf("sni", "fingerprint", "fragment", "opener").any { values.optString(it) != "auto" } ||
-                        values.optString("mtu").isNotBlank()
-                    val saved = if (changed) "Values saved." else "Default settings won, so the fields stay on auto."
-                    message = "$heading: ${outcome.optString("route")} · ${outcome.optLong("latencyMs")} ms · $speed. $saved"
-                } else {
-                    error = if (stopRequested) "Stopped before any setting finished its check; previous values kept."
-                    else report.lines().lastOrNull { it.isNotBlank() } ?: "No setting passed on this network"
+                    ConnectionOptions.read(app).withProtocolValues(automatic).applyToBridge("both")
+                    ProxyService.prepareUnderlyingNetwork(app)
+                    if (stopRequested) null
+                    else Mobilebridge.optimizeAetherProtocol(app.applicationInfo.nativeLibraryDir,
+                        app.filesDir.canonicalPath, method, true)
                 }
+                if (raw == null) OptimizeOutcome(stopped = true) else parseOptimizeOutcome(raw, stopRequested)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = e.message ?: "Optimization failed"
+                OptimizeOutcome(problem = e.message ?: "The test could not run", stopped = stopRequested)
             } finally {
                 progress.cancel()
                 optimizing = ""
                 optimizeProgress = ""
+                stopping = false
             }
+            optimized = optimized + (method to if (!outcome.found) outcome else try {
+                saveProtocolValues(preferences, method, automatic)
+                settingsChanged(method)
+                outcome
+            } catch (e: Exception) {
+                outcome.copy(found = false, problem = e.message ?: "The result could not be saved")
+            })
         }
     }
+
+    fun pin(preferences: SharedPreferences, method: String) {
+        val outcome = optimized[method]?.takeIf { it.pinnable && !it.pinned } ?: return
+        optimized = optimized + (method to try {
+            saveProtocolValues(preferences, method, pinnedValues(loadProtocolValues(preferences, method), method, outcome))
+            settingsChanged(method)
+            outcome.copy(pinned = true)
+        } catch (e: Exception) {
+            outcome.copy(problem = e.message ?: "The values could not be saved")
+        })
+    }
+
+    private fun settingsChanged(method: String) {
+        results = results - (if (sharedMethod(method)) listOf("balanced/auto", "fast/auto", "aether/auto")
+            else listOf("aether/$method")).toSet()
+        revision++
+    }
+}
+
+internal data class OptimizeOutcome(
+    val found: Boolean = false,
+    val stopped: Boolean = false,
+    val pinnable: Boolean = false,
+    val pinned: Boolean = false,
+    val route: String = "",
+    val method: String = "",
+    val settings: String = "",
+    val latencyMs: Long = 0L,
+    val downKiBs: Int = 0,
+    val upKiBs: Int = 0,
+    val values: Map<String, String> = emptyMap(),
+    val report: String = "",
+    val problem: String = ""
+) {
+    val summary: String get() = listOf(route, settings, "$latencyMs ms",
+        if (downKiBs > 0 && upKiBs > 0) "$downKiBs KiB/s down, $upKiBs KiB/s up" else "speed not measured"
+    ).filter { it.isNotBlank() }.joinToString(" · ")
+}
+
+private val shapedKeys = listOf("sni", "fingerprint", "fragment", "opener")
+
+internal fun parseOptimizeOutcome(raw: String, stopped: Boolean): OptimizeOutcome {
+    val json = JSONObject(raw)
+    val report = json.optString("report")
+    val values = json.optJSONObject("values")
+    if (!json.optBoolean("found") || values == null) {
+        val changed = report.lines().any { it.startsWith("Network or settings changed") }
+        return OptimizeOutcome(stopped = stopped, report = report, problem = when {
+            changed -> "The network changed during the test, so nothing was saved."
+            stopped -> ""
+            else -> "No setting opened a secure page on this network. Your settings are unchanged."
+        })
+    }
+    return OptimizeOutcome(
+        found = true, stopped = stopped, pinnable = json.optBoolean("pinnable"),
+        route = json.optString("route"), method = json.optString("method"), settings = json.optString("settings"),
+        latencyMs = json.optLong("latencyMs"), downKiBs = json.optInt("downKiBs"), upKiBs = json.optInt("upKiBs"),
+        values = (shapedKeys + "mtu").associateWith { values.optString(it) }, report = report
+    )
+}
+
+internal fun pinnedValues(current: ProtocolValues, method: String, outcome: OptimizeOutcome): ProtocolValues {
+    var next = current.cleared(method)
+    val keys = protocolFieldKeys(method)
+    for (key in shapedKeys) if (key in keys) next = next.with(key, outcome.values[key].orEmpty().ifBlank { coreDefault(key) })
+    mtuKey(if (sharedMethod(method)) outcome.method else method)?.let { next = next.with(it, outcome.values["mtu"].orEmpty()) }
+    return next
+}
+
+private val progressStep = Regex("^Setting (\\d+) of up to (\\d+)")
+
+internal fun optimizeFraction(status: String): Float? {
+    val (step, total) = progressStep.find(status)?.destructured ?: return null
+    return if (total.toInt() > 0) ((step.toInt() - 1f) / total.toInt()).coerceIn(0f, 1f) else null
 }

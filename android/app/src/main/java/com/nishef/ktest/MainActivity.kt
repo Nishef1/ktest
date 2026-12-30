@@ -124,6 +124,10 @@ internal class KTestActivityState(application: android.app.Application) : Androi
     var routeReport by mutableStateOf<JSONObject?>(null)
     var routeReportSession by mutableLongStateOf(0L)
     var error by mutableStateOf<String?>(null)
+
+    override fun onCleared() {
+        if (protocols.busy) protocols.stop()
+    }
 }
 
 private fun validNativeMethod(mode: String, saved: String): String {

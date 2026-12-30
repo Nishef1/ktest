@@ -255,6 +255,9 @@ type optimizedProtocol struct {
 	Found     bool             `json:"found"`
 	Report    string           `json:"report"`
 	Route     string           `json:"route,omitempty"`
+	Method    string           `json:"method,omitempty"`
+	Settings  string           `json:"settings,omitempty"`
+	Pinnable  bool             `json:"pinnable"`
 	Requests  string           `json:"requests,omitempty"`
 	LatencyMS int64            `json:"latencyMs,omitempty"`
 	DownKiBs  int              `json:"downKiBs,omitempty"`
@@ -272,6 +275,9 @@ func OptimizeAetherProtocol(nativeDir, privateDir, method string, deep bool) (st
 		values := optimizedValuesFor(best.profile)
 		result.Found = true
 		result.Route = best.profile.Label
+		result.Method = best.profile.Method()
+		result.Settings = tlsshape.ActiveSummary(best.profile)
+		result.Pinnable = pinnableProfile(best.profile, values)
 		result.Requests = fmt.Sprintf("%d/%d", best.successes, best.attempts)
 		result.LatencyMS = best.latency.Milliseconds()
 		result.DownKiBs = int(best.bytesPerSecond / 1024)
@@ -299,6 +305,21 @@ func optimizedValuesFor(p aether.Profile) optimizedValues {
 		values.Opener = opener
 	}
 	return values
+}
+
+func pinnableProfile(p aether.Profile, values optimizedValues) bool {
+	if values == (optimizedValues{SNI: tlsshape.Auto, Fingerprint: tlsshape.Auto, Fragment: tlsshape.Auto, Opener: tlsshape.Auto}) {
+		return false
+	}
+	if p.ExitNode() != "" || p.LocalCarrier() {
+		return false
+	}
+	for _, flag := range []string{"--tls13-ciphers", "--handshake-via", "--nat64", "--upstream", "--ech"} {
+		if p.Has(flag) {
+			return false
+		}
+	}
+	return !p.Has("--disable-grease") || values.Fingerprint != tlsshape.Auto
 }
 
 func comparisonFlag(p aether.Profile, flag, value string) aether.Profile {
@@ -559,7 +580,7 @@ func compareAetherNativeRoute(nativeDir, privateDir, method string, deep bool) (
 		if nativeTLSHistoryKey(o) != key {
 			return "", nil, errors.New("network or settings changed; comparison discarded")
 		}
-		setNativeCompareStatus(fmt.Sprintf("Candidate %d (max %d) · %s", i+1, limit, comparisonLabel(p)))
+		setNativeCompareStatus(fmt.Sprintf("Setting %d of up to %d · %s", i+1, limit, comparisonLabel(p)))
 		candidateBudget := attemptBudget
 		if p.Has("--handshake-via") {
 			candidateBudget = max(candidateBudget, 105*time.Second)
@@ -596,7 +617,7 @@ func compareAetherNativeRoute(nativeDir, privateDir, method string, deep bool) (
 			core.stop()
 			break
 		}
-		setNativeCompareStatus(fmt.Sprintf("Candidate %d (max %d) · checking HTTPS and transfer", i+1, limit))
+		setNativeCompareStatus(fmt.Sprintf("Setting %d of up to %d · opening sites and measuring speed", i+1, limit))
 		sample := nativeComparisonSample{profile: p}
 		_, portText, _ := net.SplitHostPort(core.address)
 		port, _ := strconv.Atoi(portText)

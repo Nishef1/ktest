@@ -23,3 +23,21 @@ func TestOptimizedValuesFollowTheWinningProfile(t *testing.T) {
 		t.Fatalf("values = %+v", shaped)
 	}
 }
+
+func TestOnlyExpressibleWinnersCanBePinned(t *testing.T) {
+	for name, c := range map[string]struct {
+		profile aether.Profile
+		want    bool
+	}{
+		"core default":        {aether.Profile{Args: []string{"--masque", "--h2"}}, false},
+		"own server name":     {aether.Profile{Args: []string{"--masque", "--h2", "--masque-sni", "chess.com"}}, true},
+		"tunnel MTU":          {aether.Profile{Args: []string{"--masque", "--h2"}, MTU: "1280"}, true},
+		"cipher order":        {aether.Profile{Args: []string{"--masque", "--h3", "--masque-sni", "chess.com", "--tls13-ciphers", "x"}}, false},
+		"helper handshake":    {aether.Profile{Args: []string{"--masque", "--h3", "--opener", "stun", "--handshake-via", "DE"}}, false},
+		"bare disable-grease": {aether.Profile{Args: []string{"--masque", "--h3", "--opener", "stun", "--disable-grease"}}, false},
+	} {
+		if got := pinnableProfile(c.profile, optimizedValuesFor(c.profile)); got != c.want {
+			t.Errorf("%s: pinnable = %v", name, got)
+		}
+	}
+}

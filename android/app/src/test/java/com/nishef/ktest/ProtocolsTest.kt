@@ -74,4 +74,19 @@ class ProtocolsTest {
         assertTrue(sharedMethod("auto"))
         assertFalse(sharedMethod("wireguard"))
     }
+
+    @Test
+    fun optimizeShowsHowFarItIs() {
+        assertEquals(0f, optimizeFraction("Setting 1 of up to 8 · MASQUE H2")!!, 0.001f)
+        assertEquals(0.5f, optimizeFraction("Setting 5 of up to 8 · opening sites and measuring speed")!!, 0.001f)
+        assertEquals(null, optimizeFraction("Preparing verified candidates"))
+    }
+
+    @Test
+    fun optimizeSummarySaysWhenSpeedIsUnknown() {
+        val outcome = OptimizeOutcome(found = true, route = "MASQUE H2", settings = "chrome", latencyMs = 90)
+        assertEquals("MASQUE H2 · chrome · 90 ms · speed not measured", outcome.summary)
+        assertEquals("MASQUE H2 · chrome · 90 ms · 300 KiB/s down, 40 KiB/s up",
+            outcome.copy(downKiBs = 300, upKiBs = 40).summary)
+    }
 }
