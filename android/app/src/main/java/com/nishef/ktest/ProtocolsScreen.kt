@@ -143,6 +143,14 @@ internal fun ProtocolPage(
         else PrimaryButton("Use this protocol", onUse, enabled = editable && !state.busy)
         TestCard(item, state, editable) { state.test(scope, context, preferences, listOf(item)) }
 
+        if (item.mode == "fast") {
+            Panel {
+                PreferenceSwitch(preferences, "fast_use_warp", true, "Use WARP for sites that stay blocked",
+                    "Off keeps your own IP address. Sites blocked by address, such as Telegram, will not open.",
+                    editable)
+            }
+        }
+
         if (item.group == GROUP_SMART || item.group == GROUP_WARP) {
             val method = if (item.mode == "aether") item.method else "auto"
             OptimizeCard(state, editable) { state.optimize(scope, context, preferences, method) }

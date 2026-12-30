@@ -526,7 +526,7 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 	keepAutomatic := false
 	if mode == "balanced" || mode == "fast" {
 		config.HistoryFile, config.HistoryKey = mobileHistory(mode, localStateDir)
-		if localDir != "" && localStateDir != "" && upstream == "" {
+		if localDir != "" && localStateDir != "" && upstream == "" && (mode != "fast" || !fastExitOff.Load()) {
 			automatic = newAutomaticExit(mode, localDir, localStateDir, config.HistoryKey)
 			defer func() {
 				if !keepAutomatic {

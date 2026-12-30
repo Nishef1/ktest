@@ -1,5 +1,6 @@
 package com.nishef.ktest
 
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -10,8 +11,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import mobilebridge.Mobilebridge
 import org.json.JSONObject
 
@@ -68,6 +73,8 @@ internal fun ConnectScreen(
     val locked = state == LinkState.Active || state == LinkState.Connecting || state == LinkState.Disconnecting || connectBlocked
     val verifiedExit = remember(exitReport) { runCatching { JSONObject(exitReport) }.getOrNull() }
     val active = state == LinkState.Active
+    val fastWarp = LocalContext.current.getSharedPreferences("ktest_android", Context.MODE_PRIVATE)
+        .getBoolean("fast_use_warp", true)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ConnectHero(
             mode = activeMode,
@@ -105,11 +112,13 @@ internal fun ConnectScreen(
                     modifier = Modifier.padding(horizontal = 4.dp))
             }
         }
+        val trouble = error != null || (active && exitError.isNotBlank())
+        if (!active || trouble) NetworkReachNotice(trouble)
         PublicIpPanel(active, destinationFamily, !locked || active, verifiedExit, exitBusy, exitError)
         if (active) {
             val exitNames = when {
                 upstream.isNotBlank() -> null
-                activeMode.id == "fast" -> "WARP"
+                activeMode.id == "fast" -> "WARP".takeIf { fastWarp }
                 activeMode.id == "balanced" -> "WARP, Psiphon or Tor"
                 else -> null
             }
@@ -118,6 +127,27 @@ internal fun ConnectScreen(
             EndpointsPanel(status, onCopy)
         }
         if (coverage == "proxy") UsagePanel()
+    }
+}
+
+@Composable
+private fun NetworkReachNotice(trouble: Boolean) {
+    var reach by remember { mutableStateOf("open") }
+    key(trouble) {
+        WhileVisible {
+            while (true) {
+                reach = withContext(Dispatchers.IO) { Mobilebridge.networkReach() }
+                delay(if (reach == "open") 120_000L else 20_000L)
+            }
+        }
+    }
+    val cut = "International internet is cut on this network: only Iranian sites answer. " +
+        "KTest's connections will most likely fail until it returns."
+    when (reach) {
+        "national" -> Note(cut, Tone.Danger)
+        "national-dns" -> Note("$cut DNS still reaches abroad, so only a DNS tunnel with your own " +
+            "server may work. KTest does not include one.", Tone.Danger)
+        "offline" -> Note("Nothing answers on this network, not even Iranian sites.", Tone.Warn)
     }
 }
 
