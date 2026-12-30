@@ -119,7 +119,32 @@ type ladderAttempt struct {
 	quick   bool
 }
 
-const quickPsiphonBudget = time.Minute
+const (
+	quickPsiphonBudget = time.Minute
+	quickPsiphonHold   = 6 * time.Second
+	quickPsiphonProbe  = 8 * time.Second
+)
+
+func confirmStaysOpen(ctx context.Context, hold time.Duration, probe func(context.Context) (observedExit, error)) (observedExit, error) {
+	var checked observedExit
+	for range 2 {
+		timer := time.NewTimer(hold)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return observedExit{}, ctx.Err()
+		case <-timer.C:
+		}
+		probeCtx, cancel := context.WithTimeout(ctx, quickPsiphonProbe)
+		var err error
+		checked, err = probe(probeCtx)
+		cancel()
+		if err != nil {
+			return observedExit{}, fmt.Errorf("the tunnel opened but stopped carrying traffic: %w", err)
+		}
+	}
+	return checked, nil
+}
 
 func (a ladderAttempt) budget() time.Duration {
 	if a.quick {
@@ -294,6 +319,11 @@ func launchPsiphonTorLadder(ctx context.Context, mode string, o nativeOptions) (
 			attempt, cancel := context.WithTimeout(parent, route.budget())
 			var checked observedExit
 			checked, err = waitNative(attempt, mode, core)
+			if err == nil && route.quick {
+				checked, err = confirmStaysOpen(attempt, quickPsiphonHold, func(ctx context.Context) (observedExit, error) {
+					return core.verifyExit(ctx, mode, core.address)
+				})
+			}
 			cancel()
 			if err == nil {
 				if p.ChainFlag() == "--psiphon" && outerKey == sharedOuterHistoryKey(o) && chainKey == chainHistoryKey(o) {
