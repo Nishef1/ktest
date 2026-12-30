@@ -136,18 +136,27 @@ func TestSTUNOpenerAndSilentServerDemux(t *testing.T) {
 		t.Fatalf("peer read from server: %v", err)
 	}
 
-	// Send a STUN packet first (must be silently dropped), then a real reply.
+	// Only real STUN is demultiplexed away. A WireGuard handshake response
+	// also starts with two zero bits and must reach the client.
 	stun, _ := BuildSTUNBindingRequest("test")
-	_, _ = peer.WriteToUDP(stun, fromSrv)
-	_, _ = peer.WriteToUDP([]byte("real-reply"), fromSrv)
+	wireguard := make([]byte, 92)
+	wireguard[0] = 2
+	for i := 4; i < len(wireguard); i++ {
+		wireguard[i] = byte(i)
+	}
+	for _, reply := range [][]byte{stun, wireguard, []byte("real-reply")} {
+		_, _ = peer.WriteToUDP(reply, fromSrv)
+	}
 
 	_ = localUDP.SetReadDeadline(time.Now().Add(2 * time.Second))
-	n, _, err := localUDP.ReadFromUDP(buf)
-	if err != nil {
-		t.Fatalf("localUDP read: %v", err)
-	}
-	if !bytes.HasSuffix(buf[:n], []byte("real-reply")) {
-		t.Fatalf("expected STUN to be dropped and real-reply delivered, got %q", buf[:n])
+	for _, want := range [][]byte{wireguard, []byte("real-reply")} {
+		n, _, err := localUDP.ReadFromUDP(buf)
+		if err != nil {
+			t.Fatalf("localUDP read: %v", err)
+		}
+		if !bytes.HasSuffix(buf[:n], want) {
+			t.Fatalf("expected %q to be delivered, got %q", want, buf[:n])
+		}
 	}
 }
 

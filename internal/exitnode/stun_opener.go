@@ -61,11 +61,11 @@ func (c STUNOpenerConfig) resetInterval() time.Duration {
 	return defaultSTUNOpenerIdle
 }
 
-// IsSTUNPacket reports whether b starts with the RFC 7983 STUN bit pattern
-// (first two bits 0b00) and is non-empty, allowing silent demultiplexing
-// alongside tunnel datagrams.
+// IsSTUNPacket reports whether b is an RFC 8489 STUN message: the leading
+// bits 0b00, a full header and the magic cookie. The leading bits alone are not
+// enough: every WireGuard message (types 1-4) starts with them too.
 func IsSTUNPacket(b []byte) bool {
-	return len(b) > 0 && (b[0]&0xC0) == 0x00
+	return len(b) >= stunHeaderLen && b[0]&0xC0 == 0 && binary.BigEndian.Uint32(b[4:8]) == stunMagicCookie
 }
 
 // VerifySTUNFingerprint checks the RFC 8489 magic cookie and trailing
