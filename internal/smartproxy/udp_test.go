@@ -232,9 +232,8 @@ func TestUDPRejectsFragmentedAndMalformedDatagrams(t *testing.T) {
 	}
 }
 
-func TestBalancedUDPUsesVerifiedExitInsteadOfFrozenLocalTCPMethod(t *testing.T) {
+func TestBalancedUDPUsesOnlyTheVerifiedExit(t *testing.T) {
 	p, err := New(Config{
-		Frozen:   &FrozenRoutes{Default: "local", Protected: "foreign"},
 		ExitOnly: func(host string) bool { return host == "private.example" },
 		Upstreams: []Upstream{
 			{Name: "local", LocalBypass: true, Addr: "127.0.0.1:9999"},
@@ -247,22 +246,11 @@ func TestBalancedUDPUsesVerifiedExitInsteadOfFrozenLocalTCPMethod(t *testing.T) 
 	}
 	udp := p.udpCandidates("public.example")
 	if len(udp) != 1 || udp[0].Name != "foreign" {
-		t.Fatalf("frozen local TCP method blocked the permitted UDP exit: %+v", udp)
-	}
-	if list := p.order("public.example", "443"); len(list) != 1 || list[0].Name != "local" {
-		t.Fatal("UDP selection unexpectedly changed TCP routing")
+		t.Fatalf("UDP did not use the only verified exit: %+v", udp)
 	}
 	p.aiPinned = "missing"
 	if got := p.udpCandidates("public.example"); len(got) != 0 {
 		t.Fatalf("UDP fell back from missing pinned exit: %+v", got)
-	}
-	p.aiPinned = ""
-	p.cfg.Frozen.Protected = ""
-	if p.udpExitAllowed(udp[0], "private.example") {
-		t.Fatal("existing ordinary association escaped empty frozen protected pin")
-	}
-	if got := p.udpCandidates("private.example"); len(got) != 0 {
-		t.Fatalf("protected UDP escaped empty frozen exit pin: %+v", got)
 	}
 }
 

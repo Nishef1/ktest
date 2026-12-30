@@ -56,6 +56,7 @@ import com.nishef.ktest.ui.theme.LocalAppTheme
 import com.nishef.ktest.ui.theme.LocalNoirColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -193,7 +194,7 @@ internal fun ProtocolPingSheet(
     activeMode: String,
     activeMethod: String,
     canPick: Boolean,
-    onPick: (mode: String, method: String) -> Unit,
+    onPick: (mode: String, method: String, sni: String?) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -208,6 +209,8 @@ internal fun ProtocolPingSheet(
     var running by remember { mutableStateOf(false) }
     var verifyingId by remember { mutableStateOf("") }
     var verifyNote by remember { mutableStateOf("") }
+    var verifyJob by remember { mutableStateOf<Job?>(null) }
+    val savedSni = remember(context) { ConnectionOptions.read(context).sni }
     var doneCount by remember { mutableIntStateOf(0) }
     var totalCount by remember { mutableIntStateOf(0) }
     var pingError by remember { mutableStateOf("") }
@@ -232,7 +235,7 @@ internal fun ProtocolPingSheet(
         scope.launch {
             try {
                 val finalRaw = withContext(Dispatchers.IO) {
-                    Mobilebridge.pingAllProtocols(privateDir)
+                    Mobilebridge.pingAllProtocols()
                 }
                 applyStatus(catalog, finalRaw)
             } catch (e: CancellationException) {
@@ -248,57 +251,49 @@ internal fun ProtocolPingSheet(
         Mobilebridge.cancelProtocolPing()
     }
 
-    fun verifyOne(row: ProtocolPingRow) {
+    // Runs one real check and returns whether HTTPS actually came back through it.
+    suspend fun verifyRow(row: ProtocolPingRow): Boolean {
+        val result = withContext(Dispatchers.IO) {
+            ConnectionOptions.read(context).applyToBridge("both")
+            JSONObject(Mobilebridge.verifyProtocolReal(row.id, nativeLibDir, privateDir))
+        }
+        applyStatus(catalog, withContext(Dispatchers.IO) { Mobilebridge.protocolPingStatus() })
+        val passed = result.optBoolean("verified")
+        if (!passed) pingError = "${row.label}: ${result.optString("detail")}"
+        return passed
+    }
+
+    fun verify(targets: List<ProtocolPingRow>) {
         if (running || verifyingId.isNotBlank() || !canPick) return
         pingError = ""
-        verifyNote = "Testing real HTTPS through ${row.label}…"
-        verifyingId = row.id
-        scope.launch {
+        verifyJob = scope.launch {
+            var passed = 0
             try {
-                withContext(Dispatchers.IO) {
-                    Mobilebridge.verifyProtocolReal(row.id, nativeLibDir, privateDir)
+                for ((index, row) in targets.withIndex()) {
+                    verifyingId = row.id
+                    verifyNote = "Testing real HTTPS ${index + 1}/${targets.size}: ${row.label}…"
+                    if (verifyRow(row)) passed++
                 }
-                val fresh = withContext(Dispatchers.IO) { Mobilebridge.protocolPingStatus() }
-                applyStatus(catalog, fresh)
-                verifyNote = "Verified ${row.label} with real HTTPS 204."
+                verifyNote = "Real HTTPS passed for $passed of ${targets.size}."
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 pingError = e.message ?: "Real verification failed"
-                verifyNote = ""
             } finally {
                 verifyingId = ""
             }
         }
     }
 
+    fun stopVerify() {
+        verifyJob?.cancel()
+        Mobilebridge.cancelProtocolPing()
+    }
+
     fun verifyTop3() {
-        if (running || verifyingId.isNotBlank() || !canPick) return
         val targets = sortProtocolRows(rows.filter { it.status == "reachable" || it.status == "degraded" }, "ping").take(3)
-        if (targets.isEmpty()) {
-            pingError = "Run Ping all first to find reachable candidates."
-            return
-        }
-        pingError = ""
-        scope.launch {
-            for ((idx, item) in targets.withIndex()) {
-                verifyingId = item.id
-                verifyNote = "Verifying ${idx + 1}/${targets.size}: ${item.label} (real HTTPS 204)…"
-                try {
-                    withContext(Dispatchers.IO) {
-                        Mobilebridge.verifyProtocolReal(item.id, nativeLibDir, privateDir)
-                    }
-                    val fresh = withContext(Dispatchers.IO) { Mobilebridge.protocolPingStatus() }
-                    applyStatus(catalog, fresh)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // Continue to next candidate.
-                }
-            }
-            verifyingId = ""
-            verifyNote = "Real HTTPS verification finished for top ${targets.size}."
-        }
+        if (targets.isEmpty()) pingError = "Run Ping all first to find reachable candidates."
+        else verify(targets)
     }
 
     // Load full protocol catalog and any already-completed results once on open.
@@ -338,7 +333,7 @@ internal fun ProtocolPingSheet(
 
     DisposableEffect(Unit) {
         onDispose {
-            if (running) Mobilebridge.cancelProtocolPing()
+            if (running || verifyingId.isNotBlank()) Mobilebridge.cancelProtocolPing()
         }
     }
 
@@ -410,10 +405,10 @@ internal fun ProtocolPingSheet(
                 horizontalArrangement = Arrangement.spacedBy(DesignTokens.space8),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (running) {
+                if (running || verifyingId.isNotBlank()) {
                     SecondaryButton(
                         text = "Stop",
-                        onClick = { stopPingAll() },
+                        onClick = { if (running) stopPingAll() else stopVerify() },
                         modifier = Modifier.weight(1f),
                         icon = KIcons.Close,
                         tint = colors.error
@@ -422,14 +417,12 @@ internal fun ProtocolPingSheet(
                     PrimaryButton(
                         text = "Ping all",
                         onClick = { startPingAll() },
-                        modifier = Modifier.weight(1f),
-                        enabled = verifyingId.isBlank()
+                        modifier = Modifier.weight(1f)
                     )
                     SecondaryButton(
-                        text = if (verifyingId.isNotBlank()) "Verifying…" else "Verify top 3",
+                        text = "Verify top 3",
                         onClick = { verifyTop3() },
-                        enabled = canPick && verifyingId.isBlank() && rows.any { it.status == "reachable" || it.status == "degraded" },
-                        busy = verifyingId.isNotBlank()
+                        enabled = canPick && rows.any { it.status == "reachable" || it.status == "degraded" }
                     )
                 }
             }
@@ -439,6 +432,9 @@ internal fun ProtocolPingSheet(
             } else if (!canPick) {
                 Note("Disconnect to switch protocol. You can still ping and sort.", Tone.Warn)
             }
+
+            Text("Picking a row selects its transport (and server name for named rows). Connect still chooses the best variant.",
+                color = colors.textSecondary, fontSize = 11.sp, lineHeight = 15.sp)
 
             Segmented(protocolSortOptions, sortBy, { sortBy = it })
 
@@ -484,17 +480,19 @@ internal fun ProtocolPingSheet(
                     Note("No protocols match the current filter.")
                 } else {
                     for (row in visibleRows) {
-                        val isCurrent = row.mode == activeMode && row.method == activeMethod
+                        val sniChoice = row.variant.takeIf { row.method == "masque-h2" && '.' in it }
+                        val isCurrent = row.mode == activeMode && row.method == activeMethod &&
+                            (sniChoice == null || savedSni == "auto" || savedSni == sniChoice)
                         ProtocolPingItemRow(
                             row = row,
                             isCurrent = isCurrent,
                             enabled = canPick && verifyingId.isBlank(),
                             isVerifying = verifyingId == row.id,
                             isGlass = isGlass,
-                            onVerify = { verifyOne(row) },
+                            onVerify = { verify(listOf(row)) },
                             onClick = {
                                 if (running) stopPingAll()
-                                onPick(row.mode, row.method)
+                                onPick(row.mode, row.method, sniChoice)
                                 onDismiss()
                             }
                         )
@@ -576,7 +574,7 @@ private fun ProtocolPingItemRow(
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 if (isCurrent) Tag("Active", colors.connected)
-                else if (row.verified) Tag("Winner", colors.connected)
+                else if (row.verified) Tag("Verified", colors.connected)
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,

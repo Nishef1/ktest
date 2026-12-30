@@ -29,7 +29,7 @@ type ProtocolEntry struct {
 	IPVersion  string `json:"ip_version"`
 	TargetHost string `json:"-"`
 	TargetAddr string `json:"-"`
-	ProbeKind  string `json:"probe_kind"` // stun, tls, udp, kernel, tcp
+	ProbeKind  string `json:"probe_kind"` // stun, tls, udp, kernel, tcp, none
 	SNI        string `json:"sni,omitempty"`
 	Note       string `json:"note,omitempty"`
 }
@@ -50,13 +50,14 @@ type ProtocolPingResult struct {
 }
 
 var (
-	protoPingMu      sync.Mutex
-	protoPingRunning atomic.Bool
-	protoPingCancel  context.CancelFunc
-	protoPingResults []ProtocolPingResult
-	protoPingDone    int
-	protoPingTotal   int
-	protoPingErr     string
+	protoPingMu       sync.Mutex
+	protoPingRunning  atomic.Bool
+	protoPingCancel   context.CancelFunc
+	protoVerifyCancel context.CancelFunc
+	protoPingResults  []ProtocolPingResult
+	protoPingDone     int
+	protoPingTotal    int
+	protoPingErr      string
 )
 
 // allProtocolEntries defines the full unified protocol inventory shown on
@@ -65,7 +66,6 @@ func allProtocolEntries() []ProtocolEntry {
 	return []ProtocolEntry{
 		{ID: "masque-h3-stun", Label: "MASQUE H3 · STUN", Family: "WARP", Mode: "aether", Method: "masque-h3", Variant: "udp-stun", IPVersion: "v4", TargetAddr: "162.159.198.2:8095", ProbeKind: "stun", Note: "QUIC/H3 with 2x RFC 8489 STUN opener"},
 		{ID: "masque-h3-direct", Label: "MASQUE H3 · Direct", Family: "WARP", Mode: "aether", Method: "masque-h3", Variant: "direct", IPVersion: "v4", TargetAddr: "162.159.199.1:443", ProbeKind: "stun", Note: "QUIC/H3 to Cloudflare edge"},
-		{ID: "masque-h3-v6", Label: "MASQUE H3 · IPv6", Family: "WARP", Mode: "aether", Method: "masque-h3", Variant: "ipv6", IPVersion: "v6", TargetAddr: "[2606:4700:103::1]:443", ProbeKind: "stun", Note: "QUIC/H3 over IPv6"},
 		{ID: "masque-h2-chatgpt", Label: "MASQUE H2 · chatgpt.com", Family: "WARP", Mode: "aether", Method: "masque-h2", Variant: "chatgpt.com", IPVersion: "v4", TargetAddr: "162.159.198.2:443", ProbeKind: "tls", SNI: "chatgpt.com", Note: "TCP H2 with whitelisted IPv4 SNI"},
 		{ID: "masque-h2-chess", Label: "MASQUE H2 · chess.com", Family: "WARP", Mode: "aether", Method: "masque-h2", Variant: "www.chess.com", IPVersion: "v4", TargetAddr: "162.159.198.2:443", ProbeKind: "tls", SNI: "www.chess.com", Note: "TCP H2 with whitelisted IPv4 SNI"},
 		{ID: "masque-h2-cfins", Label: "MASQUE H2 · cfinsights", Family: "WARP", Mode: "aether", Method: "masque-h2", Variant: "cloudflareinsights.com", IPVersion: "v4", TargetAddr: "162.159.198.2:443", ProbeKind: "tls", SNI: "cloudflareinsights.com", Note: "TCP H2 with whitelisted IPv4 SNI"},
@@ -79,8 +79,8 @@ func allProtocolEntries() []ProtocolEntry {
 		{ID: "wiw", Label: "WARP-in-WARP (Classic)", Family: "Gool", Mode: "aether", Method: "wiw", Variant: "classic", IPVersion: "v4", TargetAddr: "162.159.192.1:2408", ProbeKind: "udp", Note: "Classic nested WireGuard"},
 		{ID: "psiphon-warp", Label: "Psiphon · via WARP", Family: "Psiphon", Mode: "psiphon", Method: "psiphon-warp", Variant: "chain", IPVersion: "v4", TargetAddr: "162.159.198.2:443", ProbeKind: "tls", SNI: tlsshape.DefaultSNI, Note: "Foreign exit chained inside WARP"},
 		{ID: "psiphon-cdn", Label: "Psiphon · CDN Fronting", Family: "Psiphon", Mode: "psiphon", Method: "psiphon-cdn", Variant: "cdn", IPVersion: "v4", TargetAddr: "1.1.1.1:443", ProbeKind: "tcp", Note: "Standalone Psiphon over CDN"},
-		{ID: "tor-warp", Label: "Tor · via WARP", Family: "Tor", Mode: "tor", Method: "tor-warp", Variant: "chain", IPVersion: "v4", TargetAddr: "162.159.198.2:443", ProbeKind: "tls", SNI: tlsshape.DefaultSNI, Note: "Tor circuit chained inside WARP"},
-		{ID: "lantern-auto", Label: "Lantern · Auto", Family: "Lantern", Mode: "lantern", Method: "auto", Variant: "radiance", IPVersion: "v4", TargetAddr: "1.1.1.1:443", ProbeKind: "tcp", Note: "Requires packaged liblantern.so"},
+		{ID: "tor", Label: "Tor · Independent", Family: "Tor", Mode: "tor", Method: "auto", Variant: "tor-only", IPVersion: "v4", ProbeKind: "none", Note: "Tor has no quick ping; Verify builds a real circuit"},
+		{ID: "lantern-auto", Label: "Lantern · Auto", Family: "Lantern", Mode: "lantern", Method: "auto", Variant: "radiance", IPVersion: "v4", ProbeKind: "none", Note: "Requires packaged liblantern.so"},
 		{ID: "mozilla-auto", Label: "Mozilla · Firefox VPN", Family: "Mozilla", Mode: "mozilla", Method: "auto", Variant: "firefox-utls", IPVersion: "v4", TargetAddr: "muc139.m1.fastly-masque.net:2499", ProbeKind: "tls", SNI: "muc139.m1.fastly-masque.net", Note: "Requires free Firefox account"},
 		{ID: "balanced", Label: "Balanced (Multi-route)", Family: "Smart", Mode: "balanced", Method: "auto", Variant: "auto", IPVersion: "v4", TargetAddr: "142.251.151.119:443", ProbeKind: "tls", SNI: "www.google.com", Note: "Direct anti-DPI + foreign exit fallback"},
 		{ID: "fast", Label: "Fast (Anti-DPI)", Family: "Smart", Mode: "fast", Method: "auto", Variant: "auto", IPVersion: "v4", TargetAddr: "142.251.151.119:443", ProbeKind: "tls", SNI: "www.google.com", Note: "Fast local desync for SNI-blocked sites"},
@@ -126,23 +126,25 @@ func ProtocolPingStatus() string {
 	return string(raw)
 }
 
-// CancelProtocolPing cancels any in-flight concurrent protocol ping run.
+// CancelProtocolPing cancels any in-flight ping run or real verification.
 func CancelProtocolPing() {
 	protoPingMu.Lock()
-	cancel := protoPingCancel
+	cancel, verify := protoPingCancel, protoVerifyCancel
 	protoPingMu.Unlock()
 	if cancel != nil {
 		cancel()
+	}
+	if verify != nil {
+		verify()
 	}
 }
 
 // PingAllProtocols concurrently probes every entry in allProtocolEntries and
 // returns the sorted JSON result snapshot. Safe for gomobile.
-func PingAllProtocols(privateDir string) (string, error) {
+func PingAllProtocols() (string, error) {
 	if !protoPingRunning.CompareAndSwap(false, true) {
 		return ProtocolPingStatus(), nil
 	}
-	setAutoConnectStoreDir(privateDir)
 	entries := allProtocolEntries()
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 
@@ -163,13 +165,7 @@ func PingAllProtocols(privateDir string) (string, error) {
 	}()
 
 	hasIPv6 := currentOuterIPv6() == 2
-	netToken := currentRouteNetworkToken()
-	verifiedWinner := ""
-	if cached, ok := activeAutoStore().GetWinner(netToken); ok {
-		verifiedWinner = cached.Recipe.Method
-	}
-
-	results := pingEntriesConcurrent(ctx, entries, 6, hasIPv6, verifiedWinner, defaultProtocolProbe, func(r ProtocolPingResult) {
+	results := pingEntriesConcurrent(ctx, entries, 6, hasIPv6, defaultProtocolProbe, func(r ProtocolPingResult) {
 		protoPingMu.Lock()
 		protoPingDone++
 		protoPingResults = append(protoPingResults, r)
@@ -216,7 +212,6 @@ func pingEntriesConcurrent(
 	entries []ProtocolEntry,
 	maxConcurrent int,
 	hasIPv6 bool,
-	verifiedMethod string,
 	probeFn func(context.Context, ProtocolEntry) ProtocolPingResult,
 	onEach func(ProtocolPingResult),
 ) []ProtocolPingResult {
@@ -248,11 +243,6 @@ func pingEntriesConcurrent(
 				}
 				res = probeFn(ctx, e)
 				<-sem
-			}
-			if verifiedMethod != "" && e.Method == verifiedMethod && res.Status == "reachable" {
-				res.Status = "verified"
-				res.Verified = true
-				res.Detail = "Verified HTTPS winner · " + res.Detail
 			}
 			out[idx] = res
 			if onEach != nil {
@@ -309,8 +299,11 @@ func defaultProtocolProbe(parent context.Context, e ProtocolEntry) ProtocolPingR
 			return baseResult(e, "unreachable", -1, "UDP dial failed")
 		}
 		_ = conn.Close()
-		rtt := time.Since(start).Milliseconds()
-		return baseResult(e, "degraded", rtt, "UDP socket ready (connect to verify)")
+		// Opening a UDP socket sends nothing, so there is no round trip to report.
+		return baseResult(e, "degraded", -1, "UDP cannot be pinged · use Verify")
+
+	case "none":
+		return baseResult(e, "degraded", -1, "No quick ping · use Verify")
 
 	case "tls", "kernel":
 		d := net.Dialer{Timeout: 3 * time.Second}

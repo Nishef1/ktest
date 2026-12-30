@@ -10,8 +10,10 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/Nishef1/ktest/internal/aether"
 	"github.com/Nishef1/ktest/internal/sockswire"
 )
 
@@ -35,15 +37,28 @@ func VerifyProtocolReal(entryID, libraryDir, privateDir string) (string, error) 
 		return "", errors.New("disconnect first to verify a protocol in isolation")
 	}
 
-	budget := 18 * time.Second
+	// Budgets include the core's own gateway scan or circuit build.
+	budget := 20 * time.Second
 	switch entry.Mode {
+	case "aether", "mozilla":
+		budget = 45 * time.Second
+	case "psiphon":
+		budget = 60 * time.Second
+	case "lantern":
+		budget = 100 * time.Second
 	case "tor":
-		budget = 40 * time.Second
-	case "psiphon", "lantern":
-		budget = 25 * time.Second
+		budget = 150 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
-	defer cancel()
+	protoPingMu.Lock()
+	protoVerifyCancel = cancel
+	protoPingMu.Unlock()
+	defer func() {
+		cancel()
+		protoPingMu.Lock()
+		protoVerifyCancel = nil
+		protoPingMu.Unlock()
+	}()
 
 	res := verifyProtocolEntry(ctx, entry, libraryDir, privateDir)
 	updateProtoPingResult(res)
@@ -102,17 +117,25 @@ func verifyProtocolEntry(ctx context.Context, entry ProtocolEntry, libraryDir, p
 
 	var socksAddr string
 	var cleanup func()
+	var exited <-chan struct{} // closes if the temporary core dies early
 
 	switch entry.Mode {
 	case "aether", "psiphon", "tor":
 		if libraryDir == "" || stateDir == "" {
 			return baseResult(entry, "unavailable", -1, "Missing core directory or app-private storage")
 		}
+		if entry.Mode == "aether" {
+			profile, err := verifyAetherProfile(entry, privateDir)
+			if err != nil {
+				return baseResult(entry, "unavailable", -1, err.Error())
+			}
+			opts.profile = &profile
+		}
 		core, err := launchNative(ctx, entry.Mode, opts)
 		if err != nil {
 			return baseResult(entry, "unreachable", -1, err.Error())
 		}
-		socksAddr = core.address
+		socksAddr, exited = core.address, core.done
 		cleanup = core.stop
 
 	case "mozilla":
@@ -123,7 +146,7 @@ func verifyProtocolEntry(ctx context.Context, entry ProtocolEntry, libraryDir, p
 		if err != nil {
 			return baseResult(entry, "unreachable", -1, err.Error())
 		}
-		socksAddr = core.address
+		socksAddr, exited = core.address, core.done
 		cleanup = core.stop
 
 	case "lantern":
@@ -131,7 +154,7 @@ func verifyProtocolEntry(ctx context.Context, entry ProtocolEntry, libraryDir, p
 		if err != nil {
 			return baseResult(entry, "unavailable", -1, err.Error())
 		}
-		socksAddr = core.address
+		socksAddr, exited = core.address, core.done
 		cleanup = core.stop
 
 	case "balanced", "fast":
@@ -164,13 +187,69 @@ func verifyProtocolEntry(ctx context.Context, entry ProtocolEntry, libraryDir, p
 		}
 	}()
 
-	rtt, code, err := probeHTTPSThroughSOCKS(ctx, socksAddr, realVerifyURL, nil)
+	rtt, code, err := probeUntilReady(ctx, exited, func(ctx context.Context) (time.Duration, int, error) {
+		return probeHTTPSThroughSOCKS(ctx, socksAddr, realVerifyURL, nil)
+	})
 	if err != nil {
 		return baseResult(entry, "unreachable", -1, "Real HTTPS failed: "+err.Error())
 	}
 	res := baseResult(entry, "verified", rtt.Milliseconds(), fmt.Sprintf("Real HTTPS %d · %d ms", code, rtt.Milliseconds()))
 	res.Verified = true
 	return res
+}
+
+// verifyAetherProfile picks the profile the row advertises, so that testing the
+// STUN, IPv6 or a named-SNI row never silently runs another variant.
+func verifyAetherProfile(entry ProtocolEntry, privateDir string) (aether.Profile, error) {
+	profiles, err := nativeAdaptiveCandidates(false, "", "", privateDir, entry.Method)
+	if err != nil {
+		return aether.Profile{}, err
+	}
+	node := ""
+	if entry.Variant == "udp-stun" {
+		node = "udp-stun"
+	}
+	for _, p := range profiles {
+		if p.Has("-6") != (entry.IPVersion == "v6") || p.ExitNode() != node || p.Has("--ech") || p.LocalCarrier() {
+			continue
+		}
+		// Only the named-SNI rows carry a host name as their variant.
+		if entry.Method == "masque-h2" && strings.Contains(entry.Variant, ".") {
+			p = withMASQUESNI(p, entry.Variant)
+		}
+		return p, nil
+	}
+	return aether.Profile{}, fmt.Errorf("%s is not available with the current settings or network", entry.Label)
+}
+
+func withMASQUESNI(p aether.Profile, name string) aether.Profile {
+	args := make([]string, 0, len(p.Args)+2)
+	for i := 0; i < len(p.Args); i++ {
+		if p.Args[i] == "--masque-sni" {
+			i++
+			continue
+		}
+		args = append(args, p.Args[i])
+	}
+	p.Args = append(args, "--masque-sni", name)
+	return p
+}
+
+// probeUntilReady retries while a freshly started core is still connecting.
+func probeUntilReady(ctx context.Context, exited <-chan struct{}, probe func(context.Context) (time.Duration, int, error)) (time.Duration, int, error) {
+	for {
+		rtt, code, err := probe(ctx)
+		if err == nil {
+			return rtt, code, nil
+		}
+		select {
+		case <-ctx.Done():
+			return 0, code, err
+		case <-exited:
+			return 0, code, fmt.Errorf("core exited before verification: %w", err)
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 // probeHTTPSThroughSOCKS sends a real HTTPS GET through socksAddr, verifying

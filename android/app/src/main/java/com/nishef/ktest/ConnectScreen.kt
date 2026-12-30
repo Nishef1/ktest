@@ -105,17 +105,16 @@ internal fun ConnectScreen(
     upstream: String, onUpstream: (String) -> Unit,
     nativeMethod: String, onNativeMethod: (String) -> Unit,
     error: String?, onDismissError: () -> Unit,
-    routePlan: RoutePlanState, connectBlocked: Boolean, scanBusy: Boolean, canTestRoutes: Boolean,
-    onTestRoutes: () -> Unit, onCancelRouteTest: () -> Unit,
+    connectBlocked: Boolean, scanBusy: Boolean,
     routeReport: JSONObject?, checkingRoute: Boolean, onCheckRoute: () -> Unit,
     coverage: String, vpnActive: Boolean, vpnReport: JSONObject, ipv6RouteInstalled: Boolean, onCoverage: (String) -> Unit,
     destinationFamily: String, onDestinationFamily: (String) -> Unit,
     onMode: (String) -> Unit, onPower: () -> Unit, onCopy: (String) -> Unit,
     shaping: AetherTlsState, onShaping: (String) -> Unit, onSaveAether: () -> Unit,
     onOpenRoutes: (String) -> Unit = {},
-    onSelectProtocol: (mode: String, method: String) -> Unit = { _, _ -> }
+    onSelectProtocol: (mode: String, method: String, sni: String?) -> Unit = { _, _, _ -> }
 ) {
-    val locked = state == LinkState.Active || state == LinkState.Connecting || state == LinkState.Disconnecting || routePlan.busy || connectBlocked
+    val locked = state == LinkState.Active || state == LinkState.Connecting || state == LinkState.Disconnecting || connectBlocked
     var allProtocolsOpen by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // Connection is the primary action; keep it above network diagnostics
@@ -137,7 +136,6 @@ internal fun ConnectScreen(
             exitError = exitError,
             failed = error != null,
             connectBlocked = connectBlocked,
-            manualTesting = routePlan.manualBusy,
             servicePhase = servicePhase,
             connectedAt = connectedAt,
             aetherQuickDirty = activeMode.id == "aether" && shaping.quickDirty(nativeMethod),
@@ -290,11 +288,11 @@ internal fun ConnectScreen(
         Panel(padding = DesignTokens.space14, onClick = { onOpenRoutes(ROUTES_SECTION_PLAN) }) {
             val colors = LocalNoirColors.current
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconTile(KIcons.Route, if (routePlan.busy) colors.probing else colors.accent, 36.dp)
+                IconTile(KIcons.Route, colors.accent, 36.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Routes & split apps", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (routePlan.busy) "Route test running · tap to view" else "Route plan, targets and per-app rules",
+                    Text("Protocol tester, fronting exceptions and per-app rules",
                         color = colors.textSecondary, fontSize = 12.sp)
                 }
                 Icon(KIcons.ChevronRight, null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))

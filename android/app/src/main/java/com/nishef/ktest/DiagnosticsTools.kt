@@ -806,7 +806,7 @@ private fun CDNScanTool(s: ToolsState, scope: CoroutineScope, onCopy: (String) -
     }
     (s.cdnError ?: pollError ?: status.optString("error").takeIf { it.isNotBlank() })?.let { Note(it, Tone.Danger) }
     s.cdnExportMessage?.let { Note(it, Tone.Good) }
-    Note("CDN scanning is available only while offline. Stop a running scan before Connect or Test routes. Finite budgets check the selected number of candidates; Until stopped continues until you stop it or the provider inventory is exhausted. A completed CSV can still be exported while connected. Provider HTTPS does not prove target fronting or VPN access.")
+    Note("CDN scanning is available only while offline. Stop a running scan before Connect. Finite budgets check the selected number of candidates; Until stopped continues until you stop it or the provider inventory is exhausted. A completed CSV can still be exported while connected. Provider HTTPS does not prove target fronting or VPN access.")
 }
 
 private fun privateScanCsv(filesDir: File, path: String): File {

@@ -3,10 +3,8 @@ package com.nishef.ktest
 // Phase B2: Routes tab. Lives under ui/routes for organization but keeps
 // package com.nishef.ktest (see ConnectPanels.kt header) so the existing
 // internal panels and state classes need no import/visibility changes.
-// This screen only consolidates the pre-existing RoutePlanPanel (was on
-// Connect), RouteTargetsPanel (was Settings category 7) and SplitAppsPanel
-// (was Settings category 4) behind a segmented control; their internals,
-// state objects and preference keys are untouched.
+// The protocol tester sits above a segmented control holding the routing
+// explanation, RouteTargetsPanel and SplitAppsPanel.
 
 import android.content.SharedPreferences
 import androidx.compose.animation.AnimatedContent
@@ -41,16 +39,12 @@ import kotlinx.coroutines.CoroutineScope
 @Composable
 internal fun RoutesScreen(
     section: String, onSectionChange: (String) -> Unit,
-    routePlan: RoutePlanState, connected: Boolean, connecting: Boolean,
-    canTestRoutes: Boolean, onTestRoutes: () -> Unit, onCancelRouteTest: () -> Unit,
-    planApplicable: Boolean,
     routeTargets: RouteTargetsState, scope: CoroutineScope, privateDir: String,
     targetsEditable: Boolean, canStart: () -> Boolean, caFingerprint: String,
-    onTargetsChanged: () -> Unit,
     preferences: SharedPreferences,
     activeMode: String = "aether",
     activeMethod: String = "auto",
-    onSelectProtocol: (mode: String, method: String) -> Unit = { _, _ -> }
+    onSelectProtocol: (mode: String, method: String, sni: String?) -> Unit = { _, _, _ -> }
 ) {
     var allProtocolsOpen by remember { mutableStateOf(false) }
     // Same saved-values mirror Settings used for SplitAppsPanel, so edits
@@ -105,7 +99,7 @@ internal fun RoutesScreen(
                     ROUTES_SECTION_TARGETS -> {
                         if (!targetsEditable) Note("Disconnect to edit targets.")
                         RouteTargetsPanel(routeTargets, scope, privateDir, targetsEditable, canStart,
-                            caFingerprint, onTargetsChanged)
+                            caFingerprint)
                     }
                     ROUTES_SECTION_SPLIT -> {
                         if (!targetsEditable) Note("Disconnect to edit split rules.")
@@ -114,21 +108,17 @@ internal fun RoutesScreen(
                     else -> {
                         Panel {
                             val colors = LocalNoirColors.current
-                            SectionLabel("Real protocol verification")
+                            SectionLabel("How routes are chosen")
                             Text(
-                                "The old Balanced/Fast-only route test has been replaced with Carbon-style real HTTPS 204 verification across every protocol.",
+                                "Balanced and Fast pick a route for each destination while you browse and remember what worked on this network. Nothing has to be tested before connecting.",
                                 color = colors.textSecondary,
                                 fontSize = 13.sp,
                                 lineHeight = 18.sp
                             )
                             Note(
-                                if (targetsEditable) "Ping scans reachability quickly; Verify starts the real tunnel on a temp port and confirms HTTPS 204 with cert checks."
-                                else "Disconnect to run real HTTPS verification in isolation.",
+                                if (targetsEditable) "In the tester above, Ping is a quick reachability check. Verify starts that tunnel on a temporary port and requests HTTPS with certificate checks."
+                                else "Disconnect to verify a protocol in isolation.",
                                 if (targetsEditable) Tone.Info else Tone.Warn
-                            )
-                            PrimaryButton(
-                                text = "Open real protocol tester",
-                                onClick = { allProtocolsOpen = true }
                             )
                         }
                     }

@@ -1,7 +1,6 @@
 package mobilebridge
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net"
@@ -119,7 +118,7 @@ func TestStopCancelsUpstreamVerificationBeforeItCanPublishSession(t *testing.T) 
 	}
 }
 
-func TestCDNScanBlocksAllConnectionModesAndManualRouteTest(t *testing.T) {
+func TestCDNScanBlocksAllConnectionModes(t *testing.T) {
 	StopProxy()
 	defer StopProxy()
 	scanMu.Lock()
@@ -132,13 +131,10 @@ func TestCDNScanBlocksAllConnectionModesAndManualRouteTest(t *testing.T) {
 		scanMu.Unlock()
 	}()
 	for _, mode := range []string{"balanced", "fast", "aether", "psiphon", "tor"} {
-		_, err := startProxyConfigured(context.Background(), mode, "", nil, "", "", "", false)
+		_, err := startProxyConfigured(mode, "", nil, "", "", "")
 		if err == nil || !strings.Contains(err.Error(), "CDN scan") {
 			t.Fatalf("%s must be blocked by scan, got %v", mode, err)
 		}
-	}
-	if err := StartRouteTest("balanced", "", "", t.TempDir(), false); err == nil || !strings.Contains(err.Error(), "CDN scan") {
-		t.Fatalf("route test must be blocked by scan, got %v", err)
 	}
 	if ProxyRunning() {
 		t.Fatal("blocked operation published a proxy")
@@ -162,9 +158,6 @@ func TestManualTLSCalibrationReservesOfflineOperations(t *testing.T) {
 	}
 	if _, err := StartProxy("balanced"); err == nil || !strings.Contains(err.Error(), "TLS measurement") {
 		t.Fatalf("connection must be refused during TLS calibration: %v", err)
-	}
-	if err := StartRouteTest("balanced", "", "", t.TempDir(), false); err == nil {
-		t.Fatal("route test accepted during TLS calibration")
 	}
 	if err := StartCDNScanToFileFamily("cloudflare", "ipv4", 1, t.TempDir()); err == nil {
 		t.Fatal("CDN scan accepted during TLS calibration")

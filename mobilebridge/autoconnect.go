@@ -15,18 +15,16 @@ import (
 	"github.com/Nishef1/ktest/internal/autoconnect"
 	"github.com/Nishef1/ktest/internal/egresscheck"
 	"github.com/Nishef1/ktest/internal/pathdiag"
-	"github.com/Nishef1/ktest/internal/smartproxy"
 )
 
 type autoConnectState struct {
-	Stage    string                      `json:"stage"`
-	Message  string                      `json:"message"`
-	Winner   string                      `json:"winner"`
-	RecipeID string                      `json:"recipe_id,omitempty"`
-	Reason   string                      `json:"reason,omitempty"`
-	Firewall string                      `json:"firewall,omitempty"`
-	Recipe   autoconnect.CandidateRecipe `json:"-"`
-	StoreDir string                      `json:"-"`
+	Stage    string `json:"stage"`
+	Message  string `json:"message"`
+	Winner   string `json:"winner"`
+	RecipeID string `json:"recipe_id,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	Firewall string `json:"firewall,omitempty"`
+	StoreDir string `json:"-"`
 }
 
 var (
@@ -34,7 +32,6 @@ var (
 	autoState    autoConnectState
 	autoProfiles = autoconnect.NewClassifierCache(autoconnect.DefaultClassifierCacheTTL)
 	autoMemStore = autoconnect.NewStore("")
-	autoWatchdog *autoconnect.Watchdog
 )
 
 func activeAutoStore() *autoconnect.Store {
@@ -56,6 +53,14 @@ func setAutoConnectStoreDir(dir string) {
 	autoStateMu.Unlock()
 }
 
+// resetAutoConnectStatus forgets the previous session's badge so a new
+// connection never shows the last one's transport.
+func resetAutoConnectStatus() {
+	autoStateMu.Lock()
+	autoState = autoConnectState{StoreDir: autoState.StoreDir}
+	autoStateMu.Unlock()
+}
+
 func recordAutoConnectEvent(ev autoconnect.Event) {
 	autoStateMu.Lock()
 	autoState.Stage = string(ev.Stage)
@@ -69,39 +74,19 @@ func recordAutoConnectEvent(ev autoconnect.Event) {
 	autoStateMu.Unlock()
 }
 
-func recordAutoConnectResult(res autoconnect.Result) {
-	autoStateMu.Lock()
-	autoState.Stage = string(autoconnect.StageConnected)
-	autoState.Message = "Connected via " + res.Recipe.Label
-	autoState.Winner = res.Recipe.Label
-	autoState.RecipeID = res.Recipe.ID
-	autoState.Reason = res.Recipe.Reason
-	autoState.Firewall = res.Profile.Label
-	autoState.Recipe = res.Recipe
-	autoWatchdog = autoconnect.NewWatchdog(res.Recipe)
-	autoStateMu.Unlock()
+// recordAutoConnectWinner reports the transport that passed verification.
+func recordAutoConnectWinner(label string) {
+	recordAutoConnectEvent(autoconnect.Event{
+		Stage:    autoconnect.StageConnected,
+		Message:  "Connected via " + label,
+		RecipeID: label,
+		Label:    label,
+		At:       time.Now(),
+	})
 }
 
-func newMobileAutoEngine() *autoconnect.Engine {
-	return &autoconnect.Engine{
-		Store:    activeAutoStore(),
-		Profiles: autoProfiles,
-		Ladder:   smartproxy.DefaultEscalationLadder,
-		Classifier: func(ctx context.Context) pathdiag.FirewallProfile {
-			return pathdiag.ClassifyFirewall(ctx, pathdiag.DefaultFirewallProber{})
-		},
-		Dialer: func(ctx context.Context, _ autoconnect.CandidateRecipe) error {
-			return ctx.Err()
-		},
-		UploadProbe: func(ctx context.Context, _ autoconnect.CandidateRecipe) egresscheck.UploadProbeResult {
-			return egresscheck.UploadProbeResult{Status: egresscheck.UploadHealthy, Detail: "ready"}
-		},
-		OnEvent: recordAutoConnectEvent,
-	}
-}
-
-// AutoConnectStatus returns the live closed-loop auto-connect stage, winning
-// technique badge, and detected firewall label as JSON for Android UI polling.
+// AutoConnectStatus returns the live connection stage, transport badge and
+// detected firewall label as JSON for Android UI polling.
 func AutoConnectStatus() string {
 	autoStateMu.Lock()
 	snap := autoState
@@ -113,59 +98,18 @@ func AutoConnectStatus() string {
 	return string(raw)
 }
 
-// ReprobeRoute forces a fresh firewall classification and picks the best
-// ranked candidate for the active Android network.
-func ReprobeRoute() (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-	defer cancel()
-	engine := newMobileAutoEngine()
-	res, err := engine.Connect(ctx, currentRouteNetworkToken(), true)
-	if err != nil {
-		return "", err
-	}
-	recordAutoConnectResult(res)
-	raw, err := json.Marshal(res)
-	if err != nil {
-		return "", err
-	}
-	return string(raw), nil
-}
-
-// ForceSwitchRoute penalizes the active winning recipe (in EscalationLadder
-// and persistent winner cache) and rotates to the next healthy candidate.
-func ForceSwitchRoute() (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-	defer cancel()
-	autoStateMu.Lock()
-	failed := autoState.Recipe
-	autoStateMu.Unlock()
-	engine := newMobileAutoEngine()
-	res, err := engine.Rotate(ctx, currentRouteNetworkToken(), failed)
-	if err != nil {
-		return "", err
-	}
-	recordAutoConnectResult(res)
-	raw, err := json.Marshal(res)
-	if err != nil {
-		return "", err
-	}
-	return string(raw), nil
-}
-
 func classifyForActiveNetwork(ctx context.Context) pathdiag.FirewallProfile {
 	netKey := currentRouteNetworkToken()
-	if cached, ok := autoProfiles.Get(netKey); ok {
-		return cached
-	}
-	recordAutoConnectEvent(autoconnect.Event{
-		Stage:   autoconnect.StageClassifying,
-		Message: "Classifying firewall…",
-		At:      time.Now(),
-	})
-	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	fw := pathdiag.ClassifyFirewall(cctx, pathdiag.DefaultFirewallProber{})
-	if netKey != "" {
+	fw, cached := autoProfiles.Get(netKey)
+	if !cached {
+		recordAutoConnectEvent(autoconnect.Event{
+			Stage:   autoconnect.StageClassifying,
+			Message: "Classifying firewall…",
+			At:      time.Now(),
+		})
+		cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		defer cancel()
+		fw = pathdiag.ClassifyFirewall(cctx, pathdiag.DefaultFirewallProber{})
 		autoProfiles.Set(netKey, fw)
 	}
 	autoStateMu.Lock()
@@ -184,7 +128,7 @@ func profileArgValue(p aether.Profile, flag string) string {
 }
 
 // orderProfilesForFirewall reorders and filters live Aether profiles using the
-// detected firewall traits and EscalationLadder stall penalties.
+// detected firewall traits and this network's upload stall penalties.
 func orderProfilesForFirewall(profiles []aether.Profile, fw pathdiag.FirewallProfile) []aether.Profile {
 	penalties := activeAutoStore().Penalties(currentRouteNetworkToken())
 	filtered := make([]aether.Profile, 0, len(profiles))
@@ -330,16 +274,10 @@ func verifyExitUploadHealth(ctx context.Context, socksAddr string, p aether.Prof
 		})
 		return fmt.Errorf("upload stalled on %s: %s", p.Label, res.Detail)
 	case uploadHealthAcceptWinner:
-		// Clear any stale penalty for this winning profile label.
-		_ = activeAutoStore().RecordWinner(currentRouteNetworkToken(), autoconnect.CandidateRecipe{
-			ID: p.Label, Label: p.Label, Kind: "aether", Method: p.Method(),
-		}, pathdiag.FirewallProfile{Label: autoState.Firewall})
+		_ = activeAutoStore().Forgive(currentRouteNetworkToken(), p.Label)
 	}
+	recordAutoConnectWinner(p.Label)
 	autoStateMu.Lock()
-	autoState.Stage = string(autoconnect.StageConnected)
-	autoState.Winner = p.Label
-	autoState.RecipeID = p.Label
-	autoState.Message = "Connected via " + p.Label
 	if autoState.Firewall != "" {
 		autoState.Reason = "selected for " + autoState.Firewall
 	}

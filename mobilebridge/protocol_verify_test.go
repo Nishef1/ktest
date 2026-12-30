@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/binary"
+	"errors"
 	"io"
 	"math/big"
 	"net"
@@ -17,6 +18,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/Nishef1/ktest/internal/aether"
 )
 
 func testCert(t *testing.T) tls.Certificate {
@@ -157,5 +160,57 @@ func TestUpdateProtoPingResultPromotesVerified(t *testing.T) {
 	protoPingMu.Unlock()
 	if first.ID != "b" || !first.Verified || first.Status != "verified" {
 		t.Fatalf("expected verified b first, got %+v", first)
+	}
+}
+
+func TestVerifyRunsTheVariantItsRowNames(t *testing.T) {
+	want := map[string]func(aether.Profile) bool{
+		"masque-h3-stun":    func(p aether.Profile) bool { return p.ExitNode() == "udp-stun" },
+		"masque-h3-direct":  func(p aether.Profile) bool { return p.ExitNode() == "" && !p.Has("-6") },
+		"masque-h2-chess":   func(p aether.Profile) bool { return p.Value("--masque-sni") == "www.chess.com" },
+		"masque-h2-chatgpt": func(p aether.Profile) bool { return p.Value("--masque-sni") == "chatgpt.com" },
+	}
+	for id, ok := range want {
+		entry, found := findProtocolEntry(id)
+		if !found {
+			t.Fatalf("missing entry %s", id)
+		}
+		p, err := verifyAetherProfile(entry, "")
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		if p.Method() != entry.Method || !ok(p) {
+			t.Errorf("%s picked %q %v", id, p.Label, p.Args)
+		}
+	}
+	// Every Aether row must resolve to a profile on an IPv4 network.
+	for _, entry := range allProtocolEntries() {
+		if entry.Mode != "aether" || entry.IPVersion == "v6" {
+			continue
+		}
+		if _, err := verifyAetherProfile(entry, ""); err != nil {
+			t.Errorf("%s: %v", entry.ID, err)
+		}
+	}
+}
+
+func TestProbeUntilReadyRetriesAndStopsWhenCoreExits(t *testing.T) {
+	attempts := 0
+	_, code, err := probeUntilReady(context.Background(), nil, func(context.Context) (time.Duration, int, error) {
+		attempts++
+		if attempts < 2 {
+			return 0, 0, errors.New("connection refused")
+		}
+		return time.Millisecond, 204, nil
+	})
+	if err != nil || code != 204 || attempts != 2 {
+		t.Fatalf("code=%d attempts=%d err=%v", code, attempts, err)
+	}
+	exited := make(chan struct{})
+	close(exited)
+	if _, _, err := probeUntilReady(context.Background(), exited, func(context.Context) (time.Duration, int, error) {
+		return 0, 0, errors.New("connection refused")
+	}); err == nil {
+		t.Fatal("expected an error once the core has exited")
 	}
 }

@@ -37,7 +37,6 @@ func TestLiveRecheckRespectsNetworkPoliciesAndUnhealthyRoutes(t *testing.T) {
 	}{
 		{"protected", Config{ExitOnly: func(string) bool { return true }, Upstreams: []Upstream{{Name: "exit-a", Exit: true, AIEligible: true}, {Name: "exit-b", Exit: true, AIEligible: true}}}},
 		{"carrier", Config{ExitRequired: func(string) bool { return true }, Upstreams: []Upstream{{Name: "exit-a", Exit: true}, {Name: "exit-b", Exit: true}}}},
-		{"frozen", Config{Frozen: &FrozenRoutes{Default: "a"}, Upstreams: []Upstream{{Name: "a"}, {Name: "b"}}}},
 		{"local-only", Config{LocalOnly: true, Upstreams: []Upstream{{Name: "a", LocalBypass: true, Addr: "127.0.0.1:10001"}, {Name: "b", LocalBypass: true, Addr: "127.0.0.1:10002"}}}},
 	}
 	for _, item := range variants {

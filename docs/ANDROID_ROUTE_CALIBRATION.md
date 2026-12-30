@@ -1,6 +1,6 @@
-# Android adaptive routing and optional manual diagnostics
+# Android adaptive routing and route evidence
 
-**Updated 2026-10-21:** Balanced and Fast do not run a preconnection website sweep, target calibration, cached-profile prerequisite or frozen target selection. Existing website diagnostics never prevent connecting or lock a live route. This does **not** mean every subsystem is calibration-free: on-demand Aether MASQUE exit discovery can run a separate TLS-shape/F&F calibration when its network cache is missing or stale (up to 15 seconds). There is no AI/TikTok-specific route rule; these destinations follow the selected mode like other hosts. Packet DNS also has pinned-IP AliDNS RFC 8484 candidates for HTTPS/SVCB records used by ECH; this is a resolver fallback, not proof that the resulting ECH handshake or tunnel works on a given ISP.
+**Updated 2026-10-21:** Balanced and Fast do not run a preconnection website sweep, target calibration, cached-profile prerequisite or frozen target selection. Nothing is tested before connecting and no route is frozen. This does **not** mean every subsystem is calibration-free: on-demand Aether MASQUE exit discovery can run a separate TLS-shape/F&F calibration when its network cache is missing or stale (up to 15 seconds). There is no AI/TikTok-specific route rule; these destinations follow the selected mode like other hosts. Packet DNS also has pinned-IP AliDNS RFC 8484 candidates for HTTPS/SVCB records used by ECH; this is a resolver fallback, not proof that the resulting ECH handshake or tunnel works on a given ISP.
 
 ## Connection behavior
 
@@ -8,9 +8,9 @@ Balanced uses the normal preferred-route head start; Fast uses a shorter 125 ms 
 
 No generic landing-page check or periodic website sweep runs during connection startup or the connected session. Strict foreign modes still verify a neutral exit; that trust check is independent of website diagnostics. A listener or a successful page request does not prove an authenticated feed, profile pagination or playback.
 
-## Optional diagnostics
+## Explicit diagnostics
 
-The disconnected **Test routes** action measures the configured methods and target URLs and stores private observations. Only this explicit action starts calibration traffic. The results panel is historical diagnostic evidence, not a connection prerequisite or a routing pin. A changed target list, old/incompatible profile or failed manual test cannot block ordinary Balanced connection. Method isolation during this manual test uses fixed ByeDPI flags; connected Balanced and Fast retain the original adaptive flags.
+**Updated 2026-12-30:** the disconnected **Test routes** matrix was removed; the app no longer had a button that started it. The **protocol tester** replaces it: **Ping** is a quick reachability check, and **Verify** starts the chosen tunnel on a temporary loopback port, requests `https://www.gstatic.com/generate_204` with certificate verification, and stops the tunnel again.
 
 The connected **Check HTTPS endpoints** action is also explicit. Its result is per URL and must not be labelled full service access. Protected-exit lease refresh, encrypted DNS, UDP eligibility, exact-host CA rejection and native-helper lifecycle remain separate requirements. Underlying-network changes still require reconnecting to refresh transport and DNS state.
 
@@ -20,9 +20,9 @@ The X HTML shell, API calls, images and video are separate paths. ECH now hedges
 
 TikTok HTTP 451 or a closed connection is not working access. Local fragmentation or ECH does not establish a foreign exit. For a service that requires a foreign IP, choose **Aether to Psiphon** or **Aether to Tor** and verify page, API and media separately; ordinary Aether WARP may geolocate to Iran. There is no AI/TikTok-specific exception in Balanced/Fast.
 
-## Custom targets, CA coverage and evidence
+## Fronting exceptions, CA coverage and evidence
 
-Custom HTTPS targets are exact host/port observations. Normal diagnostics can inspect an unsupported fronting host, but adding a URL cannot make it a supported CDN family. Optional custom-host fronting must already match an existing strategy in `internal/front/rules.go`, remain within the existing local CA's permitted host constraints, and satisfy protected-domain policy. It does not authorize arbitrary hosts/subdomains, modify CA constraints, or regenerate the CA automatically.
+A saved target with fronting switched off keeps its exact host on ordinary routes. Adding a URL cannot make it a supported CDN family. Optional custom-host fronting must already match an existing strategy in `internal/front/rules.go`, remain within the existing local CA's permitted host constraints, and satisfy protected-domain policy. It does not authorize arbitrary hosts/subdomains, modify CA constraints, or regenerate the CA automatically.
 
 The APK signing key and the local MITM CA private key are separate identities. A matching Android user-CA fingerprint proves installation of the public CA certificate, not that another app accepts it. Android app trust settings and certificate pinning can reject that CA. The private CA key remains in app-private storage and is never exported through the document picker. See [preview signing and migration](../android/README.md#stable-preview-signing-and-updates) before updating an older installation.
 
@@ -43,4 +43,4 @@ Previously verified provider edges can be loaded as source-backed preconnection 
 
 ## Candidate acceptance remains open
 
-The final phone check must verify immediate adaptive Balanced/Fast startup without a website-target sweep; separately measure first-use Aether TLS-shape calibration; optional manual tests and cancellation; target edits without a mandatory test; fallback after helper failure; same-exit verification refresh and fail-closed failures; exact-host CA rejection; continuous-scan cancellation and full picker export; and a same-signer in-place update retaining the local CA. Also check real profiles, pagination, new posts, native-app media, helper lifecycle, reconnect, DNS/IPv6/UDP leaks and battery behavior on the intended phone/network. Source tests and builds do not establish those device results.
+The final phone check must verify immediate adaptive Balanced/Fast startup without a website-target sweep; separately measure first-use Aether TLS-shape calibration; protocol Verify and its cancellation; fronting-exception edits; fallback after helper failure; same-exit verification refresh and fail-closed failures; exact-host CA rejection; continuous-scan cancellation and full picker export; and a same-signer in-place update retaining the local CA. Also check real profiles, pagination, new posts, native-app media, helper lifecycle, reconnect, DNS/IPv6/UDP leaks and battery behavior on the intended phone/network. Source tests and builds do not establish those device results.

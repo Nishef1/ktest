@@ -302,10 +302,10 @@ func (p *Proxy) priorLocked(kind FailureKind) *familyPrior {
 	return pr
 }
 
-// priorsApply: frozen selections (and protected destinations) keep their
-// exact behaviour; priors only reorder an open race.
+// priorsApply: protected destinations keep their exact behaviour; priors
+// only reorder an open race.
 func (p *Proxy) priorsApplyLocked(host string) bool {
-	return p.cfg.Frozen == nil && !(p.exitOnly(host))
+	return !p.exitOnly(host)
 }
 
 // noteFailureLocked attaches a classified failure to the destination. The

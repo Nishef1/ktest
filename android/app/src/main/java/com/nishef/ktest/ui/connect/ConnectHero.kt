@@ -108,7 +108,6 @@ internal fun ConnectHero(
     exitError: String,
     failed: Boolean,
     connectBlocked: Boolean,
-    manualTesting: Boolean,
     servicePhase: String,
     connectedAt: Long,
     aetherQuickDirty: Boolean,
@@ -139,7 +138,6 @@ internal fun ConnectHero(
         heroFailed -> "Connection failed"
         state == LinkState.Active -> "Exit not verified"
         state == LinkState.Unavailable -> "Not available"
-        manualTesting -> "Testing routes…"
         connectBlocked -> "Paused"
         else -> "Not connected"
     }

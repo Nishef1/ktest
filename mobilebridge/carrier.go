@@ -37,7 +37,7 @@ func startFastCarrier(ctx context.Context, nativeDir, privateDir string) (_ *fas
 	if nativeDir == "" {
 		return nil, errors.New("Fast carrier needs the packaged core directory")
 	}
-	cores, err := launchAndroidLocalCores(ctx, nativeDir, false)
+	cores, err := launchAndroidLocalCores(ctx, nativeDir)
 	if err != nil {
 		return nil, err
 	}

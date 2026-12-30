@@ -118,7 +118,6 @@ class MainActivity : ComponentActivity() {
 internal class KTestActivityState(application: android.app.Application) : AndroidViewModel(application) {
     val tools = ToolsState()
     val settings = SettingsState(application.getSharedPreferences("ktest_android", Context.MODE_PRIVATE))
-    val routePlan = RoutePlanState()
     val routeTargets = RouteTargetsState()
     // Pending UI commands survive Activity recreation, just like the service.
     // These flags only describe command delivery, not actual tunnel health.
@@ -210,7 +209,6 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     var connectAfterConsent by rememberSaveable { mutableStateOf(false) }
     val tools = appState.tools
     val settings = appState.settings
-    val routePlan = appState.routePlan
     val routeTargets = appState.routeTargets
     val proxySnapshot by ProxyService.snapshot.collectAsStateWithLifecycle()
     val serviceConnectionState = proxySnapshot.connectionState
@@ -226,26 +224,20 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     val effectiveCoverage = proxySnapshot.activeSettings?.let {
         it.requestedCoverage
     } ?: coverage
-    val manualTesting = routePlan.manualBusy
     val scanBusy = tools.cdnMonitoring || tools.cdnStarting || tools.cdnStatus.optBoolean("running")
-    val offline = !settings.connectionTaskBusy && !tools.networkTaskBusy && !scanBusy && !routeTargets.busy && !running && !connecting && !disconnecting && !connectAfterConsent && !routePlan.busy &&
+    val offline = !settings.connectionTaskBusy && !tools.networkTaskBusy && !scanBusy && !routeTargets.busy && !running && !connecting && !disconnecting && !connectAfterConsent &&
         !serviceTransitioning && canStartNativeSession(proxySnapshot, vpnSnapshot)
-    val routeStatusReady = routePlan.report != null && routePlan.readError == null
-    val scanStatusReady = tools.cdnStatusLoaded && tools.cdnStatusError == null
     // Failure to read a diagnostic status must not make Fast unusable.
     // Go independently checks whether an active scan is incompatible with startup.
-    val connectBlocked = routePlan.busy ||
-        routeTargets.busy || scanBusy || settings.connectionTaskBusy || tools.networkTaskBusy ||
+    val connectBlocked = routeTargets.busy || scanBusy || settings.connectionTaskBusy || tools.networkTaskBusy ||
         proxySnapshot.cleanupPending || vpnSnapshot.cleanupPending
     // Recheck actual state at invocation, not only a potentially stale enabled flag.
     val canStartOffline: () -> Boolean = {
         !settings.connectionTaskBusy && !tools.networkTaskBusy && !tools.cdnStarting && !tools.cdnMonitoring &&
-            !tools.cdnStatus.optBoolean("running") && !routePlan.busy && !routeTargets.busy &&
+            !tools.cdnStatus.optBoolean("running") && !routeTargets.busy &&
             !connecting && !disconnecting && !connectAfterConsent &&
             canStartNativeSession(ProxyService.snapshot.value, KTestVpnService.snapshot.value)
     }
-    val canTestRoutes = offline && destinationFamily == "both" && routeStatusReady && !routeTargets.busy && !settings.caBusy &&
-        !scanBusy && scanStatusReady && activeMode.id in listOf("balanced", "fast")
     val linkState = when {
         (proxySnapshot.cleanupPending && serviceConnectionState == "failed") ||
             (vpnSnapshot.cleanupPending && vpnState == "failed") -> LinkState.Unavailable
@@ -254,7 +246,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
         serviceConnectionState in setOf("connecting", "recovering", "verifying", "activating_vpn") -> LinkState.Connecting
         serviceConnectionState == "failed" && !connecting -> if (activeMode.available) LinkState.Idle else LinkState.Unavailable
         running -> LinkState.Active
-        (connecting || connectAfterConsent) && !manualTesting -> LinkState.Connecting
+        connecting || connectAfterConsent -> LinkState.Connecting
         !activeMode.available -> LinkState.Unavailable
         else -> LinkState.Idle
     }
@@ -310,7 +302,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             .setPrimaryClip(ClipData.newPlainText("KTest", text))
     }
-    val selectProtocol: (String, String) -> Unit = { pickedMode, pickedMethod ->
+    val selectProtocol: (String, String, String?) -> Unit = { pickedMode, pickedMethod, pickedSni ->
         if (offline && !routeTargets.busy) {
             modeId = pickedMode
             upstream = prefs.getString("upstream_$pickedMode", "") ?: ""
@@ -324,6 +316,15 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
             settings.tls.quickMessage = ""
             error = null
             ProxyService.lastError = null
+            if (pickedSni != null) {
+                settings.tls.quickSni = pickedSni
+                if (!settings.tls.saveQuickOptions(prefs, resolved)) {
+                    error = settings.tls.quickError
+                } else if (settings.tls.savedSni != pickedSni) {
+                    error = "Server name $pickedSni was not applied: shaping is off or ECH is required."
+                }
+                settings.tls.quickSni = null
+            }
             selectTab(TAB_CONNECT)
         }
     }
@@ -414,53 +415,30 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
         }
     }
 
-    // Reconcile on entry/resume, tab changes, session transitions and local
-    // commands. Read only the diagnostic that is actually still running;
-    // a completed or idle diagnostic does not need periodic disk/JNI reads.
-    key(tab, serviceConnectionState, routePlan.starting, routePlan.canceling,
-        routePlan.changedProfileAt, tools.cdnStarting, tools.cdnMonitoring) {
+    // Read the CDN scan status on entry/resume, tab changes, session
+    // transitions and local commands, and keep polling only while a scan runs;
+    // an idle scan needs no periodic JNI reads.
+    key(tab, serviceConnectionState, tools.cdnStarting, tools.cdnMonitoring) {
         WhileVisible {
-            var readRoute = !routePlan.starting && !routePlan.canceling
             var readCdn = !tools.cdnStarting && !tools.cdnMonitoring
-            var routeRetry = true
             var cdnRetry = true
-            while (isActive && (readRoute || readCdn)) {
-                if (readRoute) {
-                    try {
-                        val report = withContext(Dispatchers.IO) {
-                            JSONObject(Mobilebridge.routeTestStatus(privateDir, "balanced"))
-                        }
-                        if (!routePlan.starting && !routePlan.canceling) {
-                            if (routePlan.report?.toString() != report.toString()) routePlan.report = report
-                            routePlan.readError = null
-                        }
-                        readRoute = report.optBoolean("running")
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        routePlan.readError = e.message ?: "Could not read saved route observations"
-                        readRoute = routePlan.busy || routeRetry
-                        routeRetry = false
+            while (isActive && readCdn) {
+                try {
+                    val report = withContext(Dispatchers.IO) { JSONObject(Mobilebridge.cdnScanStatus()) }
+                    if (!tools.cdnStarting && !tools.cdnMonitoring) {
+                        if (tools.cdnStatus.toString() != report.toString()) tools.cdnStatus = report
+                        tools.cdnStatusLoaded = true
+                        tools.cdnStatusError = null
                     }
+                    readCdn = report.optBoolean("running")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    tools.cdnStatusError = e.message ?: "Could not read CDN scan status"
+                    readCdn = tools.cdnStatus.optBoolean("running") || cdnRetry
+                    cdnRetry = false
                 }
-                if (readCdn) {
-                    try {
-                        val report = withContext(Dispatchers.IO) { JSONObject(Mobilebridge.cdnScanStatus()) }
-                        if (!tools.cdnStarting && !tools.cdnMonitoring) {
-                            if (tools.cdnStatus.toString() != report.toString()) tools.cdnStatus = report
-                            tools.cdnStatusLoaded = true
-                            tools.cdnStatusError = null
-                        }
-                        readCdn = report.optBoolean("running")
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        tools.cdnStatusError = e.message ?: "Could not read CDN scan status"
-                        readCdn = tools.cdnStatus.optBoolean("running") || cdnRetry
-                        cdnRetry = false
-                    }
-                }
-                if (readRoute || readCdn) delay(1_500L)
+                if (readCdn) delay(1_500L)
             }
         }
     }
@@ -475,45 +453,6 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
         }
     }
 
-    val onTestRoutes: () -> Unit = {
-        if (canTestRoutes && canStartOffline()) {
-            routePlan.starting = true
-            routePlan.error = null
-            val mode = activeMode.id
-            val testUpstream = connectionUpstream(mode, upstream)
-            scope.launch {
-                try {
-                    val options = ConnectionOptions.read(appContext)
-                    routePlan.report = withContext(Dispatchers.IO) {
-                        val fronting = options.checkedFronting(privateDir)
-                        ProxyService.prepareUnderlyingNetwork(appContext)
-                        options.applyToBridge("both")
-                        Mobilebridge.startRouteTest(mode, testUpstream,
-                            appContext.applicationInfo.nativeLibraryDir, privateDir, fronting)
-                        JSONObject(Mobilebridge.routeTestStatus(privateDir, mode))
-                    }
-                    routePlan.readError = null
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    routePlan.error = e.message ?: "Could not start manual route test"
-                } finally {
-                    routePlan.starting = false
-                }
-            }
-        }
-    }
-    val onCancelRouteTest: () -> Unit = {
-        if (routePlan.manualBusy && !routePlan.starting && !routePlan.canceling) {
-            routePlan.canceling = true
-            scope.launch {
-                try { withContext(Dispatchers.IO) { Mobilebridge.cancelRouteTest() } }
-                catch (e: CancellationException) { throw e }
-                catch (e: Exception) { routePlan.error = e.message ?: "Could not cancel manual route test" }
-                finally { routePlan.canceling = false }
-            }
-        }
-    }
     Box(Modifier.fillMaxSize().background(LocalNoirColors.current.canvas)) {
         val isGlass = LocalAppTheme.current == AppTheme.Glass
         val themeColors = LocalNoirColors.current
@@ -618,13 +557,10 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                                 }
                             },
                             error = error, onDismissError = { error = null; ProxyService.lastError = null },
-                            routePlan = routePlan, connectBlocked = connectBlocked, scanBusy = scanBusy,
-                            canTestRoutes = canTestRoutes,
-                            onTestRoutes = onTestRoutes,
-                            onCancelRouteTest = onCancelRouteTest,
+                            connectBlocked = connectBlocked, scanBusy = scanBusy,
                             routeReport = routeReport.takeIf { appState.routeReportSession == proxySnapshot.connectedAt && running }, checkingRoute = checkingRoute,
                             onCheckRoute = {
-                                if (running && !checkingRoute && !routePlan.busy) {
+                                if (running && !checkingRoute) {
                                     checkingRoute = true
                                     routeReport = null
                                     val sessionStartedAt = proxySnapshot.connectedAt
@@ -739,35 +675,20 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                         TAB_ROUTES -> RoutesScreen(
                             section = routesSection,
                             onSectionChange = { routesSection = it },
-                            routePlan = routePlan,
-                            connected = linkState == LinkState.Active,
-                            connecting = linkState == LinkState.Connecting,
-                            canTestRoutes = canTestRoutes,
-                            onTestRoutes = onTestRoutes,
-                            onCancelRouteTest = onCancelRouteTest,
-                            planApplicable = (activeMode.id == "balanced" || activeMode.id == "fast") &&
-                                destinationFamily == "both",
                             routeTargets = routeTargets, scope = scope, privateDir = privateDir,
                             targetsEditable = offline, canStart = canStartOffline,
                             caFingerprint = settings.caReport?.optString("fingerprint").orEmpty(),
-                            onTargetsChanged = {
-                                routePlan.changedProfileAt = routePlan.report?.optJSONObject("profile")?.optString("completed_at").orEmpty()
-                            },
                             preferences = prefs,
                             activeMode = activeMode.id,
                             activeMethod = proxySnapshot.activeSettings?.requestedMethod ?: nativeMethod,
                             onSelectProtocol = selectProtocol
                         )
                         TAB_TOOLS -> ToolsScreen(tools, scope, copy, offlineAllowed = offline,
-                            scanAllowed = offline && routeStatusReady && !routeTargets.busy,
+                            scanAllowed = offline && !routeTargets.busy,
                             canStart = canStartOffline)
                         else -> SettingsScreen(
                             s = settings, scope = scope,
                             routeTargets = routeTargets, targetsEditable = offline, canStart = canStartOffline,
-                            manualTesting = manualTesting,
-                            onTargetsChanged = {
-                                routePlan.changedProfileAt = routePlan.report?.optJSONObject("profile")?.optString("completed_at").orEmpty()
-                            },
                             nativeLibraryDir = context.applicationInfo.nativeLibraryDir,
                             active = proxySnapshot.activeSettings, coreStatus = status,
                             serviceState = serviceConnectionState,

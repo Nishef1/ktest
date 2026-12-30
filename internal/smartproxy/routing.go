@@ -64,16 +64,10 @@ func (p *Proxy) preferredLocked(host, port string) string {
 	if m := p.memoryLocked(host, port); m != nil {
 		return m.winner
 	}
-	if seed, ok := p.cfg.Seeds[destinationKey(host, port)]; ok {
-		return seed
-	}
 	if hint, ok := p.hints[destinationKey(siteKey(host), port)]; ok && time.Since(hint.at) < p.cfg.MemoryTTL {
 		return hint.name
 	}
-	if seed, ok := p.cfg.Seeds[destinationKey(siteKey(host), port)]; ok {
-		return seed
-	}
-	return p.cfg.SeedDefault
+	return ""
 }
 
 func (m *destinationMemory) repeatedBlackhole() bool {
@@ -126,22 +120,6 @@ func (p *Proxy) order(host, port string) []*upstreamState {
 			}
 		}
 		list = append(list, u)
-	}
-	if pins := p.cfg.Frozen; pins != nil {
-		selected, pinned := pins.Default, !pins.Adaptive
-		if protected {
-			selected, pinned = pins.Protected, true
-		} else if method, ok := pins.Targets[destinationKey(host, port)]; ok {
-			selected, pinned = method, !pins.Adaptive || method != ""
-		}
-		if pinned {
-			for _, u := range list {
-				if selected != "" && u.Name == selected {
-					return []*upstreamState{u}
-				}
-			}
-			return nil
-		}
 	}
 	preferred := p.preferredLocked(host, port)
 	// A destination that already showed a kind of filtering but has no
@@ -414,7 +392,7 @@ func (p *Proxy) rejectTakeover(host, port, path string) {
 // Windows does not need a long periodic CDN sweep. Network/mode-specific
 // history keeps the measured result on the next launch.
 func (p *Proxy) maybeRecheckRoute(host, port string, order []*upstreamState) []*upstreamState {
-	if len(order) < 2 || p.cfg.RecheckInterval < 0 || p.cfg.Frozen != nil ||
+	if len(order) < 2 || p.cfg.RecheckInterval < 0 ||
 		p.cfg.LocalOnly || p.cfg.PreferVerifiedExit {
 		return order
 	}

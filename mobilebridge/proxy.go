@@ -260,7 +260,7 @@ func StartAndroidProxyWithUpstream(mode, upstream, privateDir string) (string, e
 	if !realPrivateDirectory(privateDir) {
 		return "", errors.New("Android proxy requires an app-private directory")
 	}
-	return startProxyConfigured(context.Background(), mode, upstream, nil, "", "", privateDir, false)
+	return startProxyConfigured(mode, upstream, nil, "", "", privateDir)
 }
 
 // StartProxy starts real in-process Go SOCKS5 and HTTP listeners.
@@ -287,20 +287,17 @@ func startProxyWithFronting(mode, upstream string, native *nativeOptions, localD
 // localStateDir is explicitly the Android filesDir, not the APK native
 // directory. Xray writes only temporary non-secret config there.
 func startProxyWithNativeCores(mode, upstream string, native *nativeOptions, localDir, frontDir, localStateDir string) (report string, startErr error) {
-	return startProxyConfigured(context.Background(), mode, upstream, native, localDir, frontDir, localStateDir, false)
+	return startProxyConfigured(mode, upstream, native, localDir, frontDir, localStateDir)
 }
 
-func startProxyConfigured(parent context.Context, mode, upstream string, native *nativeOptions, localDir, frontDir, localStateDir string, testOnly bool) (report string, startErr error) {
-	family := "both"
-	if !testOnly {
-		family = currentDestinationFamily()
-	}
+func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir, frontDir, localStateDir string) (report string, startErr error) {
+	family := currentDestinationFamily()
 	if family != "both" && frontDir != "" {
 		return "", errors.New("single-family destination policy cannot use TLS fronting")
 	}
 	spoofDomain := ""
 	if mode == "sni-spoof" {
-		if native != nil || localDir == "" || localStateDir == "" || frontDir != "" || testOnly {
+		if native != nil || localDir == "" || localStateDir == "" || frontDir != "" {
 			return "", errors.New("SNI Spoof requires a standalone app-private Xray session")
 		}
 		spoofDomain, upstream = upstream, ""
@@ -316,7 +313,7 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 	proxyStartMu.Lock()
 	defer proxyStartMu.Unlock()
 	var split *smartproxy.SplitPolicy
-	if !testOnly && (localStateDir != "" || native != nil) {
+	if localStateDir != "" || native != nil {
 		var err error
 		split, err = smartproxy.NewSplitPolicyWithBlock(pendingSplitDomains, pendingSplitCIDRs, pendingSplitLAN, pendingBlockedDomains, pendingBlockedCIDRs)
 		if err != nil {
@@ -335,14 +332,6 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 	if cdnScanRunning() {
 		return "", errors.New("stop the CDN scan before testing or connecting")
 	}
-	if !testOnly {
-		routeTestMu.Lock()
-		manualTest := routeTestState.Running && routeTestState.Manual
-		routeTestMu.Unlock()
-		if manualTest {
-			return "", errors.New("finish or cancel the manual route test before connecting")
-		}
-	}
 	proxyMu.Lock()
 	if activeProxy != nil {
 		proxyMu.Unlock()
@@ -354,14 +343,11 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 	if native != nil {
 		budget = nativeStartupBudget(mode, native)
 	}
-	startContext, startCancel := context.WithTimeout(parent, budget)
-	if testOnly {
-		startCancel()
-		startContext, startCancel = context.WithTimeout(parent, 3*time.Minute)
-	}
+	startContext, startCancel := context.WithTimeout(context.Background(), budget)
 	startup := &proxyStartup{mode: mode, phase: "preparing", cancel: startCancel}
 	pendingProxy, proxyFailure = startup, ""
 	proxyMu.Unlock()
+	resetAutoConnectStatus()
 	defer func() {
 		startCancel()
 		proxyMu.Lock()
@@ -497,7 +483,7 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 			go func() {
 				xrayDone <- attachAndroidXray(xrayCtx, xray, localDir, localStateDir)
 			}()
-			localCores, err = launchAndroidLocalCores(startContext, localDir, testOnly)
+			localCores, err = launchAndroidLocalCores(startContext, localDir)
 			if err != nil {
 				cancelXray()
 			}
@@ -515,7 +501,7 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 				localCores.upstreams = append(localCores.upstreams, xray.upstreams...)
 			}
 		} else {
-			localCores, err = launchAndroidLocalCores(startContext, localDir, testOnly)
+			localCores, err = launchAndroidLocalCores(startContext, localDir)
 		}
 		if err != nil {
 			return "", err
@@ -557,7 +543,7 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 	config := smartproxy.Config{Upstreams: upstreams, RecoverIPHostSNI: localDir != "", DestinationFamily: family}
 	var automatic *automaticExit
 	keepAutomatic := false
-	if !testOnly && (mode == "balanced" || mode == "fast") {
+	if mode == "balanced" || mode == "fast" {
 		config.HistoryFile, config.HistoryKey = mobileHistory(mode, localStateDir)
 		if localDir != "" && localStateDir != "" && upstream == "" {
 			automatic = newAutomaticExit(mode, localDir, localStateDir, config.HistoryKey)
@@ -672,20 +658,14 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 			if targetErr != nil {
 				return "", targetErr
 			}
-			// Explicit diagnostics test individual strategies. Both connection modes
-			// retain in-family hedging and exact-host fronting consent.
-			candidates := fronter.Upstreams()
-			if !testOnly {
-				candidates = []smartproxy.Upstream{fronter.Upstream()}
+			// Both connection modes retain in-family hedging and exact-host
+			// fronting consent.
+			u := fronter.Upstream()
+			originalMatch := u.Match
+			u.Match = func(host string) bool {
+				return routeFrontingAllowed(targets, host) && (originalMatch == nil || originalMatch(host))
 			}
-			for _, candidate := range candidates {
-				u := candidate
-				originalMatch := u.Match
-				u.Match = func(host string) bool {
-					return routeFrontingAllowed(targets, host) && (originalMatch == nil || originalMatch(host))
-				}
-				config.Upstreams = append(config.Upstreams, u)
-			}
+			config.Upstreams = append(config.Upstreams, u)
 		} else {
 			config.Upstreams = append(config.Upstreams, fronter.Upstream())
 		}
@@ -714,23 +694,6 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 			return err
 		}
 	}
-	if testOnly {
-		if _, err := runRouteDiagnostics(startContext, &config, localStateDir); err != nil {
-			return "", err
-		}
-		return "{}", nil
-	}
-	if !testOnly && family == "both" && (mode == "balanced" || mode == "fast") && localStateDir != "" {
-		// The latest tests on this network give each tested site its best
-		// method as the first choice; live learning still decides.
-		if targets, targetErr := loadRouteTargets(localStateDir); targetErr == nil {
-			names := map[string]bool{}
-			for _, u := range config.Upstreams {
-				names[u.Name] = true
-			}
-			config.Seeds, config.SeedDefault = routeSeeds(localStateDir, targets, names)
-		}
-	}
 	proxy, err := smartproxy.New(config)
 	if err != nil {
 		return "", err
@@ -754,7 +717,7 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	androidSession := !testOnly && (localStateDir != "" || (native != nil && native.privateDir != ""))
+	androidSession := localStateDir != "" || (native != nil && native.privateDir != "")
 	socksBind, httpBind := localProxyAddresses(androidSession)
 	core, err := connectionsession.Start(ctx, proxy, socksBind)
 	if err != nil {

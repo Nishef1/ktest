@@ -1,7 +1,6 @@
 package mobilebridge
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 
@@ -11,34 +10,26 @@ import (
 	"github.com/Nishef1/ktest/internal/pathdiag"
 )
 
-func TestMobileAutoConnectStatusAndSwitch(t *testing.T) {
-	prevToken := currentRouteNetworkToken()
-	t.Cleanup(func() { _ = SetRouteNetworkToken(prevToken) })
-	_ = SetRouteNetworkToken("wifi:test:autoconnect")
-
-	eng := &autoconnect.Engine{
-		Store: autoconnect.NewStore(""),
-		Classifier: func(context.Context) pathdiag.FirewallProfile {
-			return pathdiag.FirewallProfile{Label: "MCI-Whitelist-IPv4", IPv4WhitelistActive: true}
-		},
-		Dialer: func(context.Context, autoconnect.CandidateRecipe) error { return nil },
-		UploadProbe: func(_ context.Context, _ autoconnect.CandidateRecipe) egresscheck.UploadProbeResult {
-			return egresscheck.UploadProbeResult{Status: egresscheck.UploadHealthy, Detail: "ok"}
-		},
-		OnEvent: recordAutoConnectEvent,
-	}
-	res, err := eng.Connect(context.Background(), currentRouteNetworkToken(), true)
-	if err != nil {
-		t.Fatalf("Connect: %v", err)
-	}
-	recordAutoConnectResult(res)
+func TestAutoConnectStatusReportsWinnerAndResets(t *testing.T) {
+	t.Cleanup(resetAutoConnectStatus)
+	recordAutoConnectWinner("WARP, MASQUE over HTTP/3")
 
 	var snap autoConnectState
 	if err := json.Unmarshal([]byte(AutoConnectStatus()), &snap); err != nil {
 		t.Fatalf("AutoConnectStatus JSON invalid: %v", err)
 	}
-	if snap.Stage != string(autoconnect.StageConnected) || snap.Winner == "" || snap.Firewall != "MCI-Whitelist-IPv4" {
+	if snap.Stage != string(autoconnect.StageConnected) || snap.Winner != "WARP, MASQUE over HTTP/3" {
 		t.Fatalf("unexpected snapshot: %+v", snap)
+	}
+
+	// A new connection must not inherit the previous session's transport.
+	resetAutoConnectStatus()
+	snap = autoConnectState{}
+	if err := json.Unmarshal([]byte(AutoConnectStatus()), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Winner != "" || snap.Stage != "" {
+		t.Fatalf("status survived reset: %+v", snap)
 	}
 }
 

@@ -56,7 +56,7 @@ func StartAndroidProxyWithFronting(mode, upstream, nativeLibraryDir, privateFile
 	return startProxyWithNativeCores(mode, upstream, nil, nativeLibraryDir, privateFilesDir, privateFilesDir)
 }
 
-func launchAndroidLocalCores(ctx context.Context, nativeDir string, isolated bool) (*localCoreSet, error) {
+func launchAndroidLocalCores(ctx context.Context, nativeDir string) (*localCoreSet, error) {
 	bin, err := byedpi.AndroidBinary(nativeDir, runtime.GOARCH)
 	if err != nil {
 		return nil, err
@@ -65,35 +65,7 @@ func launchAndroidLocalCores(ctx context.Context, nativeDir string, isolated boo
 	if err != nil {
 		return nil, err
 	}
-	if isolated {
-		strategies = fixedAndroidStrategies(strategies)
-	}
 	return startLocalCores(ctx, bin, strategies)
-}
-
-func fixedAndroidStrategies(strategies []byedpi.Strategy) []byedpi.Strategy {
-	out := make([]byedpi.Strategy, 0, len(strategies))
-	for _, strategy := range strategies {
-		fixed := byedpi.Strategy{Label: strategy.Label}
-		adaptive := false
-		for i := 0; i < len(strategy.Args); i++ {
-			arg := strategy.Args[i]
-			name, _, attached := strings.Cut(arg, "=")
-			if name == "--auto" || name == "--auto-mode" {
-				adaptive = true
-				if !attached && i+1 < len(strategy.Args) {
-					i++
-				}
-				continue
-			}
-			fixed.Args = append(fixed.Args, arg)
-		}
-		if adaptive {
-			fixed.Label = "fixed: " + strings.Join(fixed.Args, " ")
-		}
-		out = append(out, fixed)
-	}
-	return out
 }
 
 func startLocalCores(ctx context.Context, bin string, strategies []byedpi.Strategy) (set *localCoreSet, err error) {

@@ -386,19 +386,6 @@ func TestPriorJumpsTheRaceQueueAfterTheFirstClassifiedFailure(t *testing.T) {
 	}
 }
 
-func TestFrozenSelectionsIgnorePriors(t *testing.T) {
-	p := priorProxy(t, Config{Frozen: &FrozenRoutes{Adaptive: true, Targets: map[string]string{}}})
-	pr := p.priorLocked(KindReset)
-	pr.wins[FamilyFake], pr.sites = 5, 5
-	p.recordOutcome(p.ups[0], "frozen.example", "443", KindReset, time.Second)
-	if got := p.priorFamily("frozen.example", "443", KindReset); got != "" {
-		t.Fatalf("frozen proxy applied a prior: %q", got)
-	}
-	if first := p.order("frozen.example", "443")[0].Name; first == "ByeDPI disorder" {
-		t.Fatal("frozen order changed by priors")
-	}
-}
-
 func TestPriorsPersistInTheNetworkHistoryFile(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "routes.json")
 	p := priorProxy(t, Config{HistoryFile: file, HistoryKey: "net-a/balanced"})
@@ -428,26 +415,6 @@ func TestPriorsPersistInTheNetworkHistoryFile(t *testing.T) {
 	r := priorProxy(t, Config{HistoryFile: file, HistoryKey: "net-b/balanced"})
 	if r.FilteringSummary() != "" {
 		t.Fatal("another network loaded these priors")
-	}
-}
-
-func TestSeedsOrderTheFirstRaceOnlyUntilLiveResultsArrive(t *testing.T) {
-	p, _ := New(Config{Upstreams: []Upstream{{Name: "plain: no cutting"}, {Name: "ByeDPI split"}, {Name: "Zapret2 fake"}},
-		Seeds: map[string]string{"Tested.Example:443": "Zapret2 fake", "site.example:443": "ByeDPI split"}, SeedDefault: "ByeDPI split"})
-	if first := p.order("tested.example", "443")[0].Name; first != "Zapret2 fake" {
-		t.Fatalf("exact seed ignored: %s", first)
-	}
-	if first := p.order("cdn.site.example", "443")[0].Name; first != "ByeDPI split" {
-		t.Fatalf("site seed ignored: %s", first)
-	}
-	if first := p.order("other.example", "443")[0].Name; first != "ByeDPI split" {
-		t.Fatalf("default seed ignored: %s", first)
-	}
-	// The seeded method failed live: it no longer leads.
-	p.record(p.ups[2], "tested.example", "443", false, time.Second)
-	p.record(p.ups[2], "tested.example", "443", false, time.Second)
-	if first := p.order("tested.example", "443")[0].Name; first == "Zapret2 fake" {
-		t.Fatal("a failing seed stayed first")
 	}
 }
 

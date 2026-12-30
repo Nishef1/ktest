@@ -1,63 +1,29 @@
-# Closed-Loop Auto-Connect Engine (2026-12-29)
+# Firewall-aware Aether ordering (2026-12-29, revised 2026-12-30)
 
-This addendum documents the closed-loop anti-censorship orchestration added on
-`main` starting from `d9d2cb4` (commits for Phases 1–3).
+The first version of this page described a closed-loop `Engine`, `Watchdog`,
+candidate planner and `-reprobe` flag. On Android the engine was fed a dialer and
+upload probe that did nothing, and nothing on the desktop switched a live route,
+so all of it was removed. This page describes only what runs.
 
-## Decision Flow
+## Live flow (`mobilebridge`)
 
-```mermaid
-flowchart TD
-    A["Connect(networkKey)"] --> B{"Cached winner fresh?"}
-    B -- Yes --> C["Dial cached winner + quick upload probe"]
-    C -- Healthy --> W["Connected (fast path)"]
-    C -- Stalled/Failed --> P["Penalize (+100 stall / +25 fail) in Store & EscalationLadder"]
-    B -- No --> D["Classify firewall (cached 15m)"]
-    P --> D
-    D --> E["BuildCandidatePlan(FirewallProfile, PlanOptions)"]
-    E --> F["Reorder by live EscalationLadder + Store penalties"]
-    F --> G["Dial candidate + quick upload probe (3s stall watchdog)"]
-    G -- Healthy --> S["Save winner to Store & clear EscalationLadder penalty"]
-    S --> W
-    G -- Stalled/Failed --> P2["Penalize & advance to next candidate"]
-    P2 --> G
-    W --> H["Watchdog monitors consecutive stalls/failures"]
-    H -- Threshold hit --> R["Rotate away from degraded recipe"]
-    R --> D
-```
+1. `classifyForActiveNetwork` runs `pathdiag.ClassifyFirewall` (4 s budget) and
+   caches the result per Android network token (`autoconnect.ClassifierCache`).
+2. `orderProfilesForFirewall` reorders the Aether profiles with that result and
+   this network's stall penalties. It skips `www.cloudflare.com` for IPv4
+   `masque-h2` when an IPv4 whitelist is detected.
+3. `native.go` connects the profiles, racing them in parallel where allowed
+   (`native_race.go`), and records the profile that passed verification.
+4. Automatic exits only (`automatic_exit.go`): `verifyExitUploadHealth` sends a
+   512 KiB upload through the new exit. A transfer that moved bytes and then
+   froze penalizes the profile for 24 h and moves to the next one. An explicit
+   Aether connection does not run this probe.
+5. `AutoConnectStatus()` reports stage, transport and firewall label to
+   `AutoConnectBadge.kt`. There is no manual switch and no background watchdog.
 
-## Candidate Priority Matrix
+## Packet-level call sites
 
-| Detected Trait | Top Priority | Secondary | Fallbacks |
-| --- | --- | --- | --- |
-| **MCI IPv4 Whitelist** | `masque-h3` (STUN opener, ports `443, 8443, 4443, 8095, 4500, 1701, 500`, optional `--handshake-via DE`) | `masque-h2` rotating `chatgpt.com`, `www.chess.com`, `cloudflareinsights.com` (never `www.cloudflare.com` on IPv4) | `Decoy222` (live Auto-TTL on Linux/Android >= 4.19) / Windows `Zapret2`/`ByeDPI` → `gool-h2` (`NAT64=auto`) → `Psiphon` → `wstunnel` → `Fronting` |
-| **IPv6 Available / Blacklist** | `masque-h2` (IPv6) → `wireguard` (IPv6) | `oob.0` (IPv6) → `tls_split` | `masque-h3` (STUN) → `masque-h2` (firefox) → fallbacks |
-| **Irancell Upload Throttle** | `masque-h2` (`firefox`, whitelisted SNIs) | `wireguard` (v6/v4) → `F&F` (`tlshello-0-len` + `semi-python` + `unsafe`) | `masque-h3` (STUN) → `Decoy222` → `masque-h2` (chrome) → fallbacks |
-| **UDP 15-Packet Drop** | `masque-h2` (TCP) promoted above UDP | `masque-h3` (strictly with `STUNOpener: true`) | `Decoy222` / `tls_split` → fallbacks |
-
-## Live Call Sites
-
-- **Phase 1 — Live Auto-TTL Prober (`internal/packetdesync/`):**
-  - `autottl_probe.go` (`IsGenuineTLSServerHello`, `BuildProbeClientHello`, `ProbeTTLWithSender`, `CalibrateDecoyTTLBounded`)
-  - `autottl_probe_linux.go` (`defaultLiveTTLProbe` using real `SendZeroCopyDecoy` on Linux/Android >= 4.19)
-  - `autottl_probe_other.go` (clean no-op fallback on `!linux`)
-  - `autottl.go` (`SetActiveNetworkKey`, `ActiveNetworkKey`, `ResolveZeroCopyTTL` auto-wires live prober when `probe == nil`)
-  - Network fingerprint fed from `cmd/ktest/network_cache.go` (`networkSignature`) and `mobilebridge/route_calibration.go` (`SetRouteNetworkToken`)
-- **Phase 2 — Closed-Loop Engine (`internal/autoconnect/`):**
-  - `planner.go` (`BuildCandidatePlan`, `ClassifierCache`)
-  - `cache.go` (`Store`, persistent per-network winner & penalty cache)
-  - `engine.go` (`Engine.Connect`, `Engine.Rotate`, structured `Event` stream)
-  - `watchdog.go` (`Watchdog.RecordFailure`, `Watchdog.HealIfNeeded`)
-- **Phase 3 — Desktop, Bridge & Android UI:**
-  - Desktop: `cmd/ktest/autoconnect_runner.go` (`runDesktopAutoPreflight`, `switchDesktopAutoRoute`), wired into `cmd/ktest/connect.go` (`-reprobe` flag + Balanced/Fast preflight)
-  - Bridge: `mobilebridge/autoconnect.go` exporting `AutoConnectStatus() string`, `ReprobeRoute() (string, error)`, `ForceSwitchRoute() (string, error)`; store directory wired in `mobilebridge/automatic_exit.go`
-  - Android Noir UI: `android/app/src/main/java/com/nishef/ktest/ui/connect/AutoConnectBadge.kt` calling `Mobilebridge.autoConnectStatus()` and `Mobilebridge.forceSwitchRoute()`, rendered cleanly from `ConnectScreen.kt` when active/connecting
-
-## Gomobile Signature Audit
-
-| Kotlin Call Site | Go Export Signature | Compatible |
-| --- | --- | --- |
-| `Mobilebridge.classifyFirewall()` | `func ClassifyFirewall() (string, error)` | Yes (`String`, throws) |
-| `Mobilebridge.autoConnectStatus()` | `func AutoConnectStatus() string` | Yes (`String`) |
-| `Mobilebridge.reprobeRoute()` | `func ReprobeRoute() (string, error)` | Yes (`String`, throws) |
-| `Mobilebridge.forceSwitchRoute()` | `func ForceSwitchRoute() (string, error)` | Yes (`String`, throws) |
-| `Mobilebridge.probeUploadHealth("", false)` | `func ProbeUploadHealth(socksAddr string, full bool) (string, error)` | Yes (`String`, throws) |
+- `internal/packetdesync/autottl*.go`: TTL calibration for zero-copy decoys on
+  Linux/Android; other platforms have no live prober. The network key comes from
+  `cmd/ktest/network_cache.go` and `SetRouteNetworkToken`
+  (`mobilebridge/route_network.go`).

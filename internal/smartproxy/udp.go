@@ -301,7 +301,6 @@ func (p *Proxy) udpRouteEligibleLocked(u *upstreamState, host string, carrier bo
 }
 
 func (p *Proxy) udpExitAllowed(u *upstreamState, host string) bool {
-	protected := p.exitOnly(host)
 	carrier := p.udpCarrierAllowed(host)
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -310,9 +309,6 @@ func (p *Proxy) udpExitAllowed(u *upstreamState, host string) bool {
 			return false
 		}
 	} else if p.cfg.LocalOnly || p.cfg.RejectExits || !p.udpRouteEligibleLocked(u, host, carrier) {
-		return false
-	}
-	if protected && p.cfg.Frozen != nil && p.cfg.Frozen.Protected != u.Name {
 		return false
 	}
 	for _, active := range p.ups {
@@ -324,7 +320,6 @@ func (p *Proxy) udpExitAllowed(u *upstreamState, host string) bool {
 }
 
 func (p *Proxy) udpCandidates(host string) []*upstreamState {
-	protected := p.exitOnly(host)
 	carrier := p.udpCarrierAllowed(host)
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -335,12 +330,6 @@ func (p *Proxy) udpCandidates(host string) []*upstreamState {
 		return nil
 	}
 	selected := p.aiPinned
-	if pins := p.cfg.Frozen; pins != nil && protected {
-		if pins.Protected == "" {
-			return nil
-		}
-		selected = pins.Protected
-	}
 	var out, carriers []*upstreamState
 	for _, u := range p.ups {
 		if u.Exit && u.AIEligible && (u.Match == nil || u.Match(host)) && (selected == "" || u.Name == selected) {

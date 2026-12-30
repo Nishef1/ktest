@@ -37,7 +37,7 @@ func TestPingEntriesConcurrentSortsAndRespectsIPv6(t *testing.T) {
 		{ID: "dead", Label: "Dead", Family: "Tor", Mode: "tor", Method: "tor-warp", IPVersion: "v4"},
 	}
 	start := time.Now()
-	results := pingEntriesConcurrent(context.Background(), entries, 4, false, "masque-h3",
+	results := pingEntriesConcurrent(context.Background(), entries, 4, false,
 		func(_ context.Context, e ProtocolEntry) ProtocolPingResult {
 			time.Sleep(60 * time.Millisecond)
 			switch e.ID {
@@ -53,8 +53,9 @@ func TestPingEntriesConcurrentSortsAndRespectsIPv6(t *testing.T) {
 	if elapsed > 220*time.Millisecond {
 		t.Fatalf("probes did not run concurrently: took %s", elapsed)
 	}
-	if results[0].ID != "fast" || !results[0].Verified || results[0].Status != "verified" {
-		t.Fatalf("expected verified fast H3 first, got %+v", results[0])
+	// A ping never claims verification; only a real HTTPS check does.
+	if results[0].ID != "fast" || results[0].Verified || results[0].Status != "reachable" {
+		t.Fatalf("expected reachable fast H3 first, got %+v", results[0])
 	}
 	if results[1].ID != "slow" {
 		t.Fatalf("expected slow reachable second, got %+v", results[1])

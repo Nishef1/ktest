@@ -9,76 +9,10 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/Nishef1/ktest/internal/smartproxy"
 )
-
-func TestFixedFrontUpstreamsNeverReraceStrategies(t *testing.T) {
-	e := startEdge(t, "www.google.com", "www.gstatic.com")
-	ca, err := Create(t.TempDir(), []string{"youtube.com", "google.com"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var attempts atomic.Int32
-	f := New(Config{CA: ca, Roots: e.roots, Resolve: publicResolver, dial: func(ctx context.Context, addr string) (net.Conn, error) {
-		attempts.Add(1)
-		return (&net.Dialer{}).DialContext(ctx, "tcp", e.ln.Addr().String())
-	}})
-	ups := f.Upstreams()
-	if len(ups) < 4 {
-		t.Fatalf("missing fixed candidates: %d", len(ups))
-	}
-	seen := map[string]bool{}
-	for _, up := range ups {
-		if seen[up.Name] {
-			t.Fatalf("duplicate method %s", up.Name)
-		}
-		seen[up.Name] = true
-		if up.Match("x.com") || up.Match("youtube.com.evil.test") {
-			t.Fatalf("method exceeds family/CA/policy: %s", up.Name)
-		}
-	}
-	var selected smartproxy.Upstream
-	for _, up := range ups {
-		if up.Name == MethodName("google", Front{SNI: "www.google.com"}) {
-			selected = up
-		}
-	}
-	if selected.Takeover == nil || !selected.Match("www.youtube.com") {
-		t.Fatal("own-edge Google strategy missing")
-	}
-	// Capture a real application ClientHello; the selected takeover must dial
-	// exactly its declared SNI even when another strategy has a better score.
-	for i := 0; i < 10; i++ {
-		f.note(&f.cfg.Families[0], Front{SNI: "www.google.com", Dial: "www.google.com"}, true)
-	}
-	client, server := net.Pipe()
-	defer client.Close()
-	defer server.Close()
-	go func() {
-		_ = tls.Client(client, &tls.Config{ServerName: "www.youtube.com", NextProtos: []string{"http/1.1"}}).Handshake()
-	}()
-	flight := make([]byte, 65536)
-	n, err := server.Read(flight)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := selected.Takeover(context.Background(), "www.youtube.com", "443", flight[:n])
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Close()
-	if attempts.Load() != 1 || e.sniSeen.Load() != "www.google.com" {
-		t.Fatalf("strategy reraced: attempts=%d SNI=%v", attempts.Load(), e.sniSeen.Load())
-	}
-	if _, err := selected.Takeover(context.Background(), "x.com", "443", flight[:n]); err == nil {
-		t.Fatal("accepted different CONNECT host")
-	}
-}
 
 func TestProbeAtEdgeReportsVerifiedHTTPBodyAndRefusal(t *testing.T) {
 	for _, status := range []int{200, 403} {
@@ -267,15 +201,6 @@ func TestFixedFrontMetadataAndPreferredEdges(t *testing.T) {
 	c.Close()
 	if dialed != "8.8.8.8:443" {
 		t.Fatalf("preferred edge ignored: %s", dialed)
-	}
-	var ech bool
-	for _, up := range f.Upstreams() {
-		if strings.Contains(up.Name, "cloudflare") && strings.Contains(up.Name, "ECH="+CloudflareECH) {
-			ech = true
-		}
-	}
-	if !ech {
-		t.Fatal("X ECH strategy missing from method metadata")
 	}
 }
 

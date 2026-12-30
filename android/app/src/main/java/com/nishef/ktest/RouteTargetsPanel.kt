@@ -53,7 +53,7 @@ internal class RouteTargetsState {
 @Composable
 internal fun RouteTargetsPanel(
     s: RouteTargetsState, scope: CoroutineScope, privateDir: String,
-    editable: Boolean, canStart: () -> Boolean, caFingerprint: String, onChanged: () -> Unit
+    editable: Boolean, canStart: () -> Boolean, caFingerprint: String
 ) {
     LaunchedEffect(privateDir, editable, caFingerprint, s.refresh) {
         s.loading = true
@@ -80,7 +80,6 @@ internal fun RouteTargetsPanel(
                 s.editing = false
                 s.deleteTarget = null
                 s.message = message
-                onChanged()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -92,9 +91,9 @@ internal fun RouteTargetsPanel(
     }
     Panel {
         SectionLabel("Balanced / Fast targets")
-        Text("Custom HTTPS destinations", color = K.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Note("Targets define diagnostic requests. With fronting enabled every Google, YouTube, X, Meta and Fastly host can be fronted; switch it off here to exclude one exact host.")
-        if (!editable) Note("Disconnect and finish any startup or manual test before adding, editing or removing targets.", Tone.Warn)
+        Text("Fronting exceptions", color = K.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Note("With fronting enabled every Google, YouTube, X, Meta and Fastly host can be fronted. Add a host here with the switch off to keep it on ordinary routes.")
+        if (!editable) Note("Disconnect and finish any startup before adding, editing or removing targets.", Tone.Warn)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SecondaryButton("Add target", { s.edit() }, Modifier.weight(1f), enabled = canEdit)
             SecondaryButton("Refresh", { s.refresh++ }, Modifier.weight(1f), enabled = !s.busy, busy = s.loading)
@@ -109,7 +108,7 @@ internal fun RouteTargetsPanel(
                 KField(s.name, { s.name = it }, "Name", enabled = canEdit)
                 KField(s.url, { s.url = it }, "HTTPS URL", enabled = canEdit,
                     keyboardType = KeyboardType.Uri, singleLine = false, minLines = 2,
-                    supporting = "No credentials or fragments. This path is used only by the test.")
+                    supporting = "No credentials or fragments. Only the host name affects routing.")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Allow fronting for this host", modifier = Modifier.weight(1f),
                         color = K.text, fontSize = 13.sp)
@@ -125,13 +124,13 @@ internal fun RouteTargetsPanel(
                     val url = s.url.trim()
                     val fronting = s.fronting
                     mutate({ Mobilebridge.saveRouteTarget(privateDir, id, name, url, fronting) },
-                        "Target saved. Run Test while offline to update the route profile.")
+                        "Target saved. It applies to the next connection.")
                 }, enabled = canEdit && s.name.isNotBlank() && s.url.isNotBlank(), busy = s.busy)
                 SecondaryButton("Cancel editing", { s.editing = false }, Modifier.fillMaxWidth(), enabled = !s.busy)
             }
         }
         val targets = s.report?.optJSONArray("targets")
-        if (targets != null && targets.length() == 0) Note("No targets configured. Add at least one before testing or connecting.", Tone.Warn)
+        if (targets != null && targets.length() == 0) Note("No targets configured. Every supported host follows the default fronting policy.")
         if (targets != null) for (i in 0 until targets.length()) {
             val target = targets.optJSONObject(i) ?: continue
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(K.bg).padding(14.dp),
@@ -145,7 +144,7 @@ internal fun RouteTargetsPanel(
                     "Fronting preference: ${if (target.optBoolean("fronting")) "requested" else "off"}",
                     color = K.muted, fontSize = 12.sp)
                 Text(if (target.optBoolean("ca_covered")) "Current CA covers this hostname · app trust checked separately"
-                    else "Current CA does not cover this hostname · ordinary HTTPS diagnostics remain available",
+                    else "Current CA does not cover this hostname · it uses ordinary routes",
                     color = if (target.optBoolean("ca_covered")) K.muted else K.amber, fontSize = 12.sp, lineHeight = 17.sp)
                 if (!target.optBoolean("supported")) Text("Fronting unsupported for this host or port",
                     color = K.amber, fontSize = 12.sp)
@@ -166,11 +165,11 @@ internal fun RouteTargetsPanel(
             onDismissRequest = { if (!s.busy) s.deleteTarget = null },
             containerColor = K.surface,
             title = { Text("Remove ${target.optString("name")}?", color = K.text) },
-            text = { Text("Remove this target from tests? Its host returns to the default fronting policy. The CA and protected-domain rules remain in force.", color = K.muted) },
+            text = { Text("Remove this target? Its host returns to the default fronting policy. The CA and protected-domain rules remain in force.", color = K.muted) },
             confirmButton = {
                 TextButton(onClick = {
                     val id = target.optString("id")
-                    mutate({ Mobilebridge.deleteRouteTarget(privateDir, id) }, "Target removed. Run Test while offline before reconnecting.")
+                    mutate({ Mobilebridge.deleteRouteTarget(privateDir, id) }, "Target removed. It applies to the next connection.")
                 }, enabled = canEdit) { Text("Remove", color = if (canEdit) K.amber else K.faint) }
             },
             dismissButton = {

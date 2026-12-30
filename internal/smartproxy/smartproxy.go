@@ -104,19 +104,6 @@ type Session interface {
 	Close()
 }
 
-// FrozenRoutes is a preconnection selection. Empty exact selections fail
-// closed; unknown destinations use one fixed default, never a new race.
-//
-// Adaptive keeps the calibrated exact-target and protected pins but races every
-// eligible method (with per-destination learning) for all other destinations,
-// including tested targets that found no working method.
-type FrozenRoutes struct {
-	Targets   map[string]string
-	Default   string
-	Protected string
-	Adaptive  bool
-}
-
 type Config struct {
 	Split *SplitPolicy // explicit Android session bypass; nil preserves original routing
 	// DestinationFamily governs managed application destinations, not the
@@ -124,7 +111,6 @@ type Config struct {
 	// Empty and "both" preserve the existing adaptive dual-stack behavior.
 	DestinationFamily string
 	Upstreams         []Upstream
-	Frozen            *FrozenRoutes
 	// ExitOnly forces matched names to use only verified foreign exits.
 	// If none is present, fail closed instead of silently revealing the ISP IP.
 	ExitOnly func(string) bool
@@ -177,12 +163,6 @@ type Config struct {
 	// eligible alternative to a healthy learned winner. No background probes,
 	// DNS changes or additional traffic are generated. Negative disables it.
 	RecheckInterval time.Duration
-	// Seeds are tested first choices per exact host:port (or registrable
-	// site:port), and SeedDefault for destinations without one. They only
-	// order the first race: live results replace them at once and nothing
-	// is pinned, unlike Frozen.
-	Seeds       map[string]string
-	SeedDefault string
 	// HistoryFile stores hashed destination hints in app-private storage.
 	// HistoryKey isolates networks and modes; history never authorizes exits.
 	HistoryFile string
@@ -347,7 +327,7 @@ func nativeLocalUpstream(u Upstream) bool {
 func New(cfg Config) (*Proxy, error) {
 	if cfg.NativeLocalProfile {
 		if !cfg.LocalOnly || !cfg.RejectExits || cfg.ExitOnly != nil || cfg.ExitRequired != nil ||
-			cfg.EnsureExit != nil || cfg.Frozen != nil || len(cfg.Upstreams) != 1 ||
+			cfg.EnsureExit != nil || len(cfg.Upstreams) != 1 ||
 			!nativeLocalUpstream(cfg.Upstreams[0]) {
 			return nil, errors.New("native local profile requires exactly one trusted loopback SOCKS route")
 		}
@@ -379,23 +359,6 @@ func New(cfg Config) (*Proxy, error) {
 		return nil, errors.New("at least one upstream is required")
 	}
 	cfg.defaults()
-	if len(cfg.Seeds) > 0 {
-		seeds := make(map[string]string, len(cfg.Seeds))
-		for destination, method := range cfg.Seeds {
-			if host, port, err := net.SplitHostPort(destination); err == nil && method != "" {
-				seeds[destinationKey(host, port)] = method
-			}
-		}
-		cfg.Seeds = seeds
-	}
-	if cfg.Frozen != nil {
-		pins := *cfg.Frozen
-		pins.Targets = make(map[string]string, len(cfg.Frozen.Targets))
-		for destination, method := range cfg.Frozen.Targets {
-			pins.Targets[destination] = method
-		}
-		cfg.Frozen = &pins
-	}
 	p := &Proxy{cfg: cfg, connections: make(chan struct{}, cfg.MaxConnections), attemptSlots: make(chan struct{}, cfg.MaxSpeculativeAttempts), mem: map[string]*destinationMemory{}, hints: map[string]memo{}, priors: map[FailureKind]*familyPrior{}, started: time.Now()}
 	seen := map[string]bool{}
 	for _, u := range cfg.Upstreams {

@@ -194,7 +194,7 @@ func DesyncUpstreams() []Upstream {
 		out = append(out, u)
 	}
 	out = append(out, packetDesyncUpstreams()...)
-	return SortUpstreamsByEscalation(out)
+	return out
 }
 
 // packetDesyncUpstreams adds the non-root Linux/Android packet families to

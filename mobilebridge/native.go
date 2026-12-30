@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/Nishef1/ktest/internal/aether"
-	"github.com/Nishef1/ktest/internal/autoconnect"
 	"github.com/Nishef1/ktest/internal/edges"
 	"github.com/Nishef1/ktest/internal/egresscheck"
 	"github.com/Nishef1/ktest/internal/exitnode"
@@ -380,11 +379,7 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	}
 	// A fully matched route outranks a shared outer hint from another mode.
 	if !warm && (o.method == "" || o.method == "auto") && o.profile == nil {
-		if fw, ok := autoProfiles.Get(currentRouteNetworkToken()); ok {
-			attempts = orderProfilesForFirewall(attempts, fw)
-		} else {
-			attempts = orderProfilesForFirewall(attempts, classifyForActiveNetwork(ctx))
-		}
+		attempts = orderProfilesForFirewall(attempts, classifyForActiveNetwork(ctx))
 	}
 	attempts = preferSharedOuterProfiles(attempts, o.privateDir, memoryKey)
 	attempts = preferNativeTLSHistory(attempts, o.privateDir, hintKey)
@@ -411,13 +406,7 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 				if memoryKey == sharedOuterHistoryKey(o) {
 					_ = saveNativeTLSHistory(o.privateDir, memoryKey, memoryProfile(winner, false, true))
 				}
-				recordAutoConnectEvent(autoconnect.Event{
-					Stage:    autoconnect.StageConnected,
-					Message:  "Connected via " + winner.Label,
-					RecipeID: winner.Label,
-					Label:    winner.Label,
-					At:       time.Now(),
-				})
+				recordAutoConnectWinner(winner.Label)
 				return core, checked, nil
 			}
 			lastErr = raceErr
@@ -485,6 +474,7 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 			if memoryKey == sharedOuterHistoryKey(o) {
 				_ = saveNativeTLSHistory(o.privateDir, memoryKey, memoryProfile(profile, false, true))
 			}
+			recordAutoConnectWinner(profile.Label)
 			return core, checked, nil
 		}
 		core.stop()

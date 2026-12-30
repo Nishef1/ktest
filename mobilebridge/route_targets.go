@@ -294,14 +294,14 @@ func routeTargetsJSON(dir string, targets []routeTarget) (string, error) {
 	infos := make([]routeTargetInfo, 0, len(targets))
 	for _, target := range targets {
 		u, _ := targetURL(target.URL)
-		info := routeTargetInfo{routeTarget: target, Note: "Fronting off excludes this exact hostname; the path is used only for diagnostics. CA trust and target reachability are not verified."}
+		info := routeTargetInfo{routeTarget: target, Note: "Fronting off excludes this exact hostname. CA trust and target reachability are not verified."}
 		if fam := front.Lookup(front.DefaultFamilies(), u.Hostname()); fam != nil {
 			info.Family = fam.Name
 			info.Supported = u.Port() == "" || u.Port() == "443"
 		}
 		info.CACovered = publicCAPermits(cert, u.Hostname())
 		if !info.Supported {
-			info.Note = "Unsupported fronting family or port. Ordinary HTTPS route diagnostics remain available; an arbitrary URL does not establish shared-edge support."
+			info.Note = "Unsupported fronting family or port, so it uses ordinary routes. An arbitrary URL does not establish shared-edge support."
 		} else if !info.CACovered {
 			info.Note += " The current public CA certificate does not cover this host; it was not replaced."
 		}
@@ -311,7 +311,7 @@ func routeTargetsJSON(dir string, targets []routeTarget) (string, error) {
 		Targets  []routeTargetInfo `json:"targets"`
 		Revision string            `json:"revision"`
 		Note     string            `json:"note"`
-	}{infos, routeTargetsRevision(targets), "Removing a target changes tests and its fronting exclusion only. Protected-domain policy and CA constraints remain in force."})
+	}{infos, routeTargetsRevision(targets), "Removing a target changes its fronting exclusion only. Protected-domain policy and CA constraints remain in force."})
 	return string(raw), err
 }
 

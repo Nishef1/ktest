@@ -93,7 +93,7 @@ private val notices = listOf(
 @Composable
 internal fun SettingsScreen(
     s: SettingsState, scope: CoroutineScope, nativeLibraryDir: String,
-    routeTargets: RouteTargetsState, targetsEditable: Boolean, canStart: () -> Boolean, manualTesting: Boolean, onTargetsChanged: () -> Unit,
+    routeTargets: RouteTargetsState, targetsEditable: Boolean, canStart: () -> Boolean,
     active: ActiveConnectionSettings?, coreStatus: JSONObject, serviceState: String,
     onRefreshCore: () -> Unit,
     vpn: JSONObject, vpnServiceState: String, ipv6RouteInstalled: Boolean, vpnError: String?,
@@ -382,11 +382,11 @@ internal fun SettingsScreen(
 
         }
         if (category in 10..18) categoryState.SaveableStateProvider(category) {
-            AetherTlsPanel(s.tls, scope, preferences, privateDir, targetsEditable && !manualTesting, canStart, category, shapingEntry)
+            AetherTlsPanel(s.tls, scope, preferences, privateDir, targetsEditable, canStart, category, shapingEntry)
         }
         if (category == 7) categoryState.SaveableStateProvider(7) {
             RouteTargetsPanel(routeTargets, scope, privateDir, targetsEditable, canStart,
-                s.caReport?.optString("fingerprint").orEmpty(), onTargetsChanged)
+                s.caReport?.optString("fingerprint").orEmpty())
         }
         if (category == 8) categoryState.SaveableStateProvider(8) {
         Panel {
@@ -495,10 +495,9 @@ internal fun SettingsScreen(
                             s.frontingEnabled = !s.frontingEnabled
                             preferences.edit().putBoolean("fronting_opt_in", s.frontingEnabled).apply()
                             s.caMessage = if (s.frontingEnabled)
-                                "Opted in for the next Balanced/Fast connection. A manual test is optional; live routes stay adaptive."
-                            else "Domain fronting disabled for future connections. Run Test while offline to update the saved profile."
-                            onTargetsChanged()
-                        }, Modifier.fillMaxWidth(), enabled = targetsEditable && !manualTesting && !routeTargets.busy, icon = KIcons.Route
+                                "Opted in for the next Balanced/Fast connection."
+                            else "Domain fronting disabled for future connections."
+                        }, Modifier.fillMaxWidth(), enabled = targetsEditable && !routeTargets.busy, icon = KIcons.Route
                     )
                 }
             }
@@ -522,7 +521,7 @@ internal fun SettingsScreen(
 
         }
         if (category == 2) categoryState.SaveableStateProvider(2) {
-        AetherIdentityBackupPanel(s.identity, scope, privateDir, nativeLibraryDir, targetsEditable && !manualTesting, canStart)
+        AetherIdentityBackupPanel(s.identity, scope, privateDir, nativeLibraryDir, targetsEditable, canStart)
         }
         if (category == 9) categoryState.SaveableStateProvider(9) {
         Panel {

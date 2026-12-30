@@ -152,53 +152,6 @@ func MethodName(family string, fr Front) string {
 	return "Front: " + family + "; SNI=" + sni + "; ECH=" + ech + "; dial=" + dial
 }
 
-// Upstreams is the Android calibration surface: one deterministic candidate per
-// family/front strategy. Takeover prepares exactly that strategy, never a race
-// over different fronts. Windows consumers retain Upstream's learned race.
-func (f *Fronter) Upstreams() []smartproxy.Upstream {
-	var out []smartproxy.Upstream
-	seen := map[string]bool{}
-	for _, family := range f.cfg.Families {
-		fam := family
-		for _, front := range fam.Fronts {
-			fr := front
-			method := MethodName(fam.Name, fr)
-			if seen[method] {
-				continue
-			}
-			seen[method] = true
-			allowed := func(host string) bool {
-				return f.cfg.CA != nil && f.cfg.CA.ValidAt(time.Now()) && f.cfg.CA.Permits(host) && fam.Match(host) &&
-					!(fr.Dial != "" && fam.noStandIn(host)) && f.Disabled() == "" && !f.mediaPaused(&fam, host)
-			}
-			out = append(out, smartproxy.Upstream{
-				Name: method, Rank: 1, Match: allowed,
-				Takeover: func(ctx context.Context, host, port string, flight []byte) (smartproxy.Session, error) {
-					if !allowed(host) || port != "443" {
-						return nil, errors.New("target is outside this front strategy or CA permissions")
-					}
-					sni, offered, ok := smartproxy.ParseClientHello(flight)
-					name := normalize(sni)
-					if !ok || name == "" || name != normalize(host) || !allowed(name) {
-						return nil, errors.New("ClientHello does not match the permitted fronting target")
-					}
-					protos, err := chooseALPN(&fam, name, offered)
-					if err != nil {
-						return nil, err
-					}
-					conn, err := f.try(ctx, &fam, fr, name, protos)
-					if err != nil {
-						return nil, err
-					}
-					return &session{f: f, up: conn, name: name, protos: protos, fam: &fam, fr: fr}, nil
-				},
-			})
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
-}
-
 // A media cache (googlevideo) can accept the fronted TLS connection and then
 // return nothing or an error for every video request. Such a connection looks
 // like a success, so no other route is ever tried and only the video fails while
