@@ -68,29 +68,6 @@ func IsSTUNPacket(b []byte) bool {
 	return len(b) >= stunHeaderLen && b[0]&0xC0 == 0 && binary.BigEndian.Uint32(b[4:8]) == stunMagicCookie
 }
 
-// VerifySTUNFingerprint checks the RFC 8489 magic cookie and trailing
-// FINGERPRINT (CRC32 XOR 0x5354554e) attribute on a STUN packet.
-func VerifySTUNFingerprint(b []byte) bool {
-	if len(b) < stunHeaderLen+8 {
-		return false
-	}
-	if binary.BigEndian.Uint32(b[4:8]) != stunMagicCookie {
-		return false
-	}
-	msgLen := int(binary.BigEndian.Uint16(b[2:4]))
-	if stunHeaderLen+msgLen != len(b) {
-		return false
-	}
-	fpStart := len(b) - 8
-	if binary.BigEndian.Uint16(b[fpStart:fpStart+2]) != stunAttrFingerprint ||
-		binary.BigEndian.Uint16(b[fpStart+2:fpStart+4]) != 4 {
-		return false
-	}
-	want := crc32.ChecksumIEEE(b[:fpStart]) ^ stunFingerprintXOR
-	got := binary.BigEndian.Uint32(b[fpStart+4 : fpStart+8])
-	return got == want
-}
-
 func appendSTUNAttr(buf []byte, typ uint16, value []byte) []byte {
 	var hdr [4]byte
 	binary.BigEndian.PutUint16(hdr[0:2], typ)

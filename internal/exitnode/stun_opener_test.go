@@ -4,10 +4,34 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"hash/crc32"
 	"net"
 	"testing"
 	"time"
 )
+
+// VerifySTUNFingerprint checks, for these tests, the RFC 8489 magic cookie and trailing
+// FINGERPRINT (CRC32 XOR 0x5354554e) attribute on a STUN packet.
+func VerifySTUNFingerprint(b []byte) bool {
+	if len(b) < stunHeaderLen+8 {
+		return false
+	}
+	if binary.BigEndian.Uint32(b[4:8]) != stunMagicCookie {
+		return false
+	}
+	msgLen := int(binary.BigEndian.Uint16(b[2:4]))
+	if stunHeaderLen+msgLen != len(b) {
+		return false
+	}
+	fpStart := len(b) - 8
+	if binary.BigEndian.Uint16(b[fpStart:fpStart+2]) != stunAttrFingerprint ||
+		binary.BigEndian.Uint16(b[fpStart+2:fpStart+4]) != 4 {
+		return false
+	}
+	want := crc32.ChecksumIEEE(b[:fpStart]) ^ stunFingerprintXOR
+	got := binary.BigEndian.Uint32(b[fpStart+4 : fpStart+8])
+	return got == want
+}
 
 func TestBuildAndVerifySTUNBindingRequest(t *testing.T) {
 	pkt, err := BuildSTUNBindingRequest("user:pass")
@@ -46,7 +70,7 @@ func TestBuildAndVerifySTUNBindingRequest(t *testing.T) {
 }
 
 func TestSTUNOpenerAndSilentServerDemux(t *testing.T) {
-	// Capture packets sent by SendSTUNOpener through Mask.WrapUDP.
+	// Capture packets sent by SendSTUNOpener through wrapUDP.
 	peer, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatalf("listen peer: %v", err)
@@ -63,10 +87,7 @@ func TestSTUNOpenerAndSilentServerDemux(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseMask: %v", err)
 	}
-	wrapped, err := mask.WrapUDP(raw)
-	if err != nil {
-		t.Fatalf("WrapUDP: %v", err)
-	}
+	wrapped := wrapUDP(raw, mask)
 
 	payload := []byte("hello-tunnel")
 	if _, err := wrapped.WriteTo(payload, peer.LocalAddr()); err != nil {
@@ -176,10 +197,7 @@ func TestPresetUDPSTUNEmitsSequenceWithoutNoiseFlood(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Preset(%s): %v", PresetUDPSTUN, err)
 	}
-	wrapped, err := mask.WrapUDP(raw)
-	if err != nil {
-		t.Fatalf("WrapUDP: %v", err)
-	}
+	wrapped := wrapUDP(raw, mask)
 	payload := []byte("quic-initial")
 	if _, err := wrapped.WriteTo(payload, peer.LocalAddr()); err != nil {
 		t.Fatalf("WriteTo: %v", err)

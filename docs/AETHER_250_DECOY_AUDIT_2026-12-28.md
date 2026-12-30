@@ -1,5 +1,10 @@
 # Aether v2.5.x, Decoy222 Zero-Copy, Upload Stall Probe & Iran Routing Audit (2026-12-28)
 
+> **2026-12-30 cleanup:** this is a dated record. The exit-node XOR-FEC and UDP
+> resilience code described below (Phase 5, Phase 4 and the wiring closure) was
+> removed: no shipped preset enabled it and no compatible peer existed. The
+> escalation ladder, auto-connect engine and route test were removed as well.
+
 ## Scope & Context
 
 Audit and updates targeting December 2026 Iran firewall conditions:

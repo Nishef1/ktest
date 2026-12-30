@@ -33,7 +33,7 @@ func clientHello(body int) []byte {
 }
 
 func TestPresetsParse(t *testing.T) {
-	for _, name := range Presets() {
+	for _, name := range []string{PresetTLSHelloZero, PresetTLSHello, PresetUDPNoise, PresetUDPSTUN} {
 		m, err := Preset(name)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -146,7 +146,7 @@ func TestNoiseBeforeFirstDatagram(t *testing.T) {
 		m.UDP[0].Items[i].Delay = Range{}
 	}
 	raw := &countPacketConn{}
-	c := wrapUDP(raw, m, nil)
+	c := wrapUDP(raw, m)
 	addr := &net.UDPAddr{IP: net.IPv4(1, 2, 3, 4), Port: 2408}
 	_, _ = c.WriteTo([]byte("hello"), addr)
 	_, _ = c.WriteTo([]byte("again"), addr)

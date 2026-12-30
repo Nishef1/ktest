@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // Range is Xray's Int32Range: a number, or a string "n" or "min-max".
@@ -87,27 +86,14 @@ type NoiseItem struct {
 	Packet                 []byte
 }
 
-// FECConfig configures optional adaptive block XOR-FEC on UDP datagrams.
-// Disabled by default so wire format remains unchanged for legacy peers.
-type FECConfig struct {
-	Enabled         bool    `json:"enabled"`
-	InitialLossRate float64 `json:"initialLossRate,omitempty"`
-}
-
 // Mask is a parsed finalMask: TCP masks wrap in order, the first one
 // innermost, exactly as Xray's FinalMask.DialTCP stacks them.
 type Mask struct {
 	TCP []Fragment
 	UDP []Noise
-	// Resilience is the opt-in UDP resilience config (mask JSON
-	// "udpResilience"); zero/disabled preserves existing behaviour.
-	Resilience UDPResilience
 	// STUNOpener optionally emits an RFC 8489 STUN Binding Request on the
 	// same UDP socket before tunnel datagrams (mask JSON "stunOpener").
 	STUNOpener STUNOpenerConfig
-	// FEC optionally wraps UDP datagrams in adaptive block XOR-FEC
-	// (mask JSON "fec"); zero/disabled preserves the raw wire format.
-	FEC FECConfig
 }
 
 type rawMask struct {
@@ -135,23 +121,7 @@ type rawMask struct {
 			} `json:"noise"`
 		} `json:"settings"`
 	} `json:"udp"`
-	// UDPResilience is a KTest extension, not Xray finalMask: the explicit
-	// opt-in described on UDPResilience. Absent means disabled.
-	UDPResilience *struct {
-		Enabled           bool            `json:"enabled"`
-		DropWindow        []int           `json:"dropWindow"`
-		MaxBelowWindow    int             `json:"maxBelowWindow"`
-		MinAboveWindow    int             `json:"minAboveWindow"`
-		ClampPayload      bool            `json:"clampPayload"`
-		ProbeSizes        []int           `json:"probeSizes"`
-		ProbeAttempts     int             `json:"probeAttempts"`
-		ProbeTimeoutMS    int             `json:"probeTimeoutMs"`
-		CandidatePorts    json.RawMessage `json:"candidatePorts"`
-		FailoverThreshold int             `json:"failoverThreshold"`
-		ProbePorts        bool            `json:"probePorts"`
-	} `json:"udpResilience"`
 	STUNOpener *STUNOpenerConfig `json:"stunOpener"`
-	FEC        *FECConfig        `json:"fec"`
 }
 
 // ParseMask reads the subset of Xray's finalMask that PattNG's exit-node
@@ -229,69 +199,10 @@ func ParseMask(text string) (Mask, error) {
 		}
 		m.UDP = append(m.UDP, n)
 	}
-	if raw.UDPResilience != nil {
-		r := raw.UDPResilience
-		cfg := UDPResilience{
-			Enabled:           r.Enabled,
-			ClampPayload:      r.ClampPayload,
-			ProbeSizes:        r.ProbeSizes,
-			ProbeAttempts:     r.ProbeAttempts,
-			ProbeTimeout:      time.Duration(r.ProbeTimeoutMS) * time.Millisecond,
-			FailoverThreshold: r.FailoverThreshold,
-			ProbePorts:        r.ProbePorts,
-		}
-		if len(r.DropWindow) != 0 {
-			if len(r.DropWindow) != 2 {
-				return Mask{}, errors.New("finalMask: udpResilience.dropWindow wants [lo, hi]")
-			}
-			cfg.Bounds = SafePayloadBounds{
-				DropWindowLo: r.DropWindow[0], DropWindowHi: r.DropWindow[1],
-				MaxBelowWindow: r.MaxBelowWindow, MinAboveWindow: r.MinAboveWindow,
-			}
-		} else if r.MaxBelowWindow != 0 || r.MinAboveWindow != 0 {
-			return Mask{}, errors.New("finalMask: udpResilience window bounds need dropWindow")
-		}
-		if len(r.CandidatePorts) != 0 {
-			ports, err := parseCandidatePorts(r.CandidatePorts)
-			if err != nil {
-				return Mask{}, err
-			}
-			cfg.CandidatePorts = ports
-		}
-		if err := cfg.Validate(); err != nil {
-			return Mask{}, err
-		}
-		m.Resilience = cfg
-	}
 	if raw.STUNOpener != nil {
 		m.STUNOpener = *raw.STUNOpener
 	}
-	if raw.FEC != nil {
-		m.FEC = *raw.FEC
-	}
 	return m, nil
-}
-
-// parseCandidatePorts accepts "443,8443,8000-8002" (ParsePortList) or a
-// JSON array of port numbers, deduplicated in order.
-func parseCandidatePorts(raw json.RawMessage) ([]int, error) {
-	var spec string
-	if err := json.Unmarshal(raw, &spec); err == nil {
-		return ParsePortList(spec)
-	}
-	var ports []int
-	if err := json.Unmarshal(raw, &ports); err != nil {
-		return nil, errors.New(`finalMask: udpResilience.candidatePorts wants "443,8443" or [443, 8443]`)
-	}
-	seen := map[int]bool{}
-	out := ports[:0]
-	for _, port := range ports {
-		if !seen[port] {
-			seen[port] = true
-			out = append(out, port)
-		}
-	}
-	return out, nil
 }
 
 // PattNG's finalMask presets (V2rayNG/app/src/main/res/values/arrays.xml at
@@ -328,9 +239,4 @@ func Preset(name string) (Mask, error) {
 		return Mask{}, fmt.Errorf("unknown exit-node preset %q", name)
 	}
 	return ParseMask(text)
-}
-
-// Presets lists the preset names in PattNG's menu order.
-func Presets() []string {
-	return []string{PresetTLSHelloZero, PresetTLSHello, PresetUDPNoise, PresetUDPSTUN}
 }

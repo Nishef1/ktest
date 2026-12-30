@@ -133,78 +133,32 @@ type noiseConn struct {
 	cfg  Noise
 	mu   sync.Mutex
 	next map[string]time.Time
-	// res is the shared opt-in UDP resilience state, nil when disabled
-	// (the original path, byte for byte). resRecord marks the outermost
-	// layer so one datagram feeds the failover tracker exactly once,
-	// however many noise layers it crosses.
-	res        *resilienceState
-	resRecord  bool
+	// outer marks the outermost layer, which alone sends the STUN opener, so
+	// it goes out once however many noise layers a datagram crosses.
+	outer      bool
 	stunOpener STUNOpenerConfig
 	stunNext   map[string]time.Time
-	fec        *FECEncoder
 }
 
 func (c *noiseConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	target := addr
-	var bounds SafePayloadBounds
-	if c.res != nil {
-		target = c.res.targetAddr(addr)
-		bounds = c.res.boundsFor(target)
-	}
 	key := addr.String()
-	if c.stunOpener.Enabled && c.resRecord {
+	if c.stunOpener.Enabled && c.outer {
 		if st := c.stunNext[key]; st.IsZero() || time.Now().After(st) {
-			_ = SendSTUNOpener(c.PacketConn, target, c.stunOpener)
+			_ = SendSTUNOpener(c.PacketConn, addr, c.stunOpener)
 			c.stunNext[key] = time.Now().Add(c.stunOpener.resetInterval())
 		}
 	}
 	t := c.next[key]
 	if t.IsZero() || (c.cfg.Reset.Max > 0 && time.Now().After(t)) {
 		for _, item := range c.cfg.Items {
-			noise := item.build()
-			if c.res != nil {
-				noise = resizeDatagram(noise, bounds)
-			}
-			_, _ = c.PacketConn.WriteTo(noise, target)
+			_, _ = c.PacketConn.WriteTo(item.build(), addr)
 			sleepBetween(item.Delay)
 		}
 	}
 	c.next[key] = time.Now().Add(time.Duration(randBetween(c.cfg.Reset.Min, c.cfg.Reset.Max)) * time.Second)
-	payload := p
-	if c.res != nil && c.res.cfg.ClampPayload {
-		payload = resizeDatagram(p, bounds)
-	}
-	if c.fec != nil && c.resRecord {
-		frames, ferr := c.fec.Encode(payload)
-		if ferr != nil {
-			return 0, ferr
-		}
-		var lastErr error
-		for _, frame := range frames {
-			if _, err := c.PacketConn.WriteTo(frame, target); err != nil {
-				lastErr = err
-			}
-		}
-		if c.res != nil {
-			c.res.record(addr, lastErr)
-		}
-		if lastErr != nil {
-			return 0, lastErr
-		}
-		return len(p), nil
-	}
-	n, err := c.PacketConn.WriteTo(payload, target)
-	if c.res != nil && c.resRecord {
-		c.res.record(addr, err)
-	}
-	if err == nil && len(payload) != len(p) {
-		// The datagram went out resized (opt-in clamp); the caller
-		// handed over len(p) bytes and is told so, as fragmentConn does.
-		return len(p), nil
-	}
-	return n, err
+	return c.PacketConn.WriteTo(p, addr)
 }
 
 func (it NoiseItem) build() []byte {
@@ -218,32 +172,20 @@ func (it NoiseItem) build() []byte {
 	return b
 }
 
-// wrapUDP stacks the noise masks over conn, first innermost. With no
-// noise masks and resilience disabled it returns conn itself, exactly as
-// before; resilience alone still needs a carrier layer to act in.
-func wrapUDP(conn net.PacketConn, mask Mask, res *resilienceState) net.PacketConn {
+// wrapUDP stacks the noise masks over conn, first innermost. With no noise
+// masks and no STUN opener it returns conn itself.
+func wrapUDP(conn net.PacketConn, mask Mask) net.PacketConn {
 	masks := mask.UDP
 	if len(masks) == 0 {
-		if res == nil && !mask.STUNOpener.Enabled && !mask.FEC.Enabled {
+		if !mask.STUNOpener.Enabled {
 			return conn
 		}
 		masks = []Noise{{}}
 	}
-	var fecEnc *FECEncoder
-	if mask.FEC.Enabled {
-		fecEnc = NewFECEncoder()
-		fecEnc.SetLossRate(mask.FEC.InitialLossRate)
-	}
 	for i, m := range masks {
-		isOuter := i == len(masks)-1
-		var enc *FECEncoder
-		if isOuter {
-			enc = fecEnc
-		}
 		conn = &noiseConn{PacketConn: conn, cfg: m, next: map[string]time.Time{},
-			res: res, resRecord: isOuter,
-			stunOpener: mask.STUNOpener, stunNext: map[string]time.Time{},
-			fec: enc}
+			outer:      i == len(masks)-1,
+			stunOpener: mask.STUNOpener, stunNext: map[string]time.Time{}}
 	}
 	return conn
 }
@@ -251,14 +193,3 @@ func wrapUDP(conn net.PacketConn, mask Mask, res *resilienceState) net.PacketCon
 // WrapTCP gives an outgoing TCP connection this mask's TCP fragments, as the
 // exit-node's own dials carry them (used to measure a mask before using it).
 func (m Mask) WrapTCP(conn net.Conn) net.Conn { return wrapTCP(conn, m.TCP) }
-
-// WrapUDP gives an outgoing UDP socket this mask's noise bursts and, when
-// the mask opts in, its UDP resilience behaviour, with fresh failover and
-// probe state for this conn. A disabled opt-in is the original wrap.
-func (m Mask) WrapUDP(conn net.PacketConn) (net.PacketConn, error) {
-	res, err := newResilienceState(m.Resilience)
-	if err != nil {
-		return nil, err
-	}
-	return wrapUDP(conn, m, res), nil
-}
