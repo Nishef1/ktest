@@ -19,10 +19,20 @@ internal data class ProtocolItem(val mode: String, val method: String, val title
     val id: String get() = "$mode/$method"
 }
 
-internal data class PingResult(
-    val id: String, val mode: String, val method: String, val label: String,
-    val status: String, val rttMs: Long, val detail: String
-)
+internal data class TestResult(val ok: Boolean, val latencyMs: Long, val region: String, val detail: String) {
+    val badge: String
+        get() = when {
+            !ok -> "Failed"
+            latencyMs >= 0L -> "$latencyMs ms"
+            else -> "Works"
+        }
+    val summary: String
+        get() = listOfNotNull(
+            if (ok) "Works" else "Failed",
+            latencyMs.takeIf { ok && it >= 0L }?.let { "$it ms" },
+            region.takeIf { ok && it.isNotBlank() }?.let { "exit $it" }
+        ).joinToString(" · ")
+}
 
 internal const val GROUP_SMART = "Smart routing"
 internal const val GROUP_WARP = "WARP transports"
@@ -66,31 +76,27 @@ internal fun protocolTitle(mode: ConnectionMode, method: String): String = when 
     else -> mode.title
 }
 
-internal fun bestPing(results: List<PingResult>, item: ProtocolItem): PingResult? {
-    val own = results.filter { it.mode == item.mode && (it.method == item.method || item.mode != "aether") }
-    return own.filter { it.rttMs >= 0L }.minByOrNull { it.rttMs } ?: own.firstOrNull { it.status != "idle" }
+internal fun testMethod(item: ProtocolItem, saved: String?): String = when (item.mode) {
+    "aether" -> item.method
+    "balanced", "fast" -> "auto"
+    "sni-spoof" -> saved.orEmpty().takeUnless { it == "auto" }.orEmpty()
+    else -> saved?.takeIf { it.isNotBlank() } ?: "auto"
 }
 
-internal fun parsePingResults(raw: String): Triple<Boolean, Pair<Int, Int>, List<PingResult>> {
-    val json = runCatching { JSONObject(raw) }.getOrNull() ?: return Triple(false, 0 to 0, emptyList())
-    val entries = json.optJSONArray("results")
-    val results = (0 until (entries?.length() ?: 0)).map { index ->
-        val item = entries!!.getJSONObject(index)
-        PingResult(
-            item.optString("id"), item.optString("mode"), item.optString("method"), item.optString("label"),
-            item.optString("status", "unreachable"), if (item.has("rtt_ms")) item.optLong("rtt_ms", -1L) else -1L,
-            item.optString("detail")
-        )
-    }
-    return Triple(json.optBoolean("running"), json.optInt("done") to json.optInt("total"), results)
+internal fun parseTestResult(raw: String): TestResult {
+    val json = runCatching { JSONObject(raw) }.getOrNull()
+        ?: return TestResult(false, -1L, "", "The test returned no result")
+    return TestResult(
+        json.optBoolean("ok"), json.optLong("latency_ms", -1L), json.optString("region"), json.optString("detail")
+    )
 }
 
 internal class ProtocolsState {
-    var pinging by mutableStateOf(false)
-    var pingDone by mutableIntStateOf(0)
-    var pingTotal by mutableIntStateOf(0)
-    var results by mutableStateOf<List<PingResult>>(emptyList())
-    var verifyingId by mutableStateOf("")
+    var results by mutableStateOf<Map<String, TestResult>>(emptyMap())
+    var testingId by mutableStateOf("")
+    var testingAll by mutableStateOf(false)
+    var testDone by mutableIntStateOf(0)
+    var testTotal by mutableIntStateOf(0)
     var optimizing by mutableStateOf("")
     var optimizeProgress by mutableStateOf("")
     var message by mutableStateOf("")
@@ -98,7 +104,8 @@ internal class ProtocolsState {
     var report by mutableStateOf("")
     var messageFor by mutableStateOf("")
     var revision by mutableIntStateOf(0)
-    val busy: Boolean get() = pinging || verifyingId.isNotBlank() || optimizing.isNotBlank()
+    private var stopRequested = false
+    val busy: Boolean get() = testingAll || testingId.isNotBlank() || optimizing.isNotBlank()
 
     fun clearFeedback(id: String) {
         if (messageFor != id) {
@@ -109,73 +116,58 @@ internal class ProtocolsState {
         }
     }
 
-    private fun apply(raw: String) {
-        val (running, progress, parsed) = parsePingResults(raw)
-        pinging = running
-        pingDone = progress.first
-        pingTotal = progress.second
-        if (parsed.isNotEmpty()) results = parsed
+    fun forget(id: String) {
+        results = results - id
     }
 
-    fun pingAll(scope: CoroutineScope) {
-        if (busy) return
-        pinging = true
-        pingDone = 0
-        error = ""
-        messageFor = ""
+    fun test(scope: CoroutineScope, context: Context, preferences: SharedPreferences, items: List<ProtocolItem>) {
+        if (busy || items.isEmpty()) return
+        val app = context.applicationContext
+        stopRequested = false
+        testingAll = items.size > 1
+        testDone = 0
+        testTotal = items.size
+        testingId = items.first().id
+        results = results - items.map { it.id }.toSet()
         scope.launch {
-            val progress = launch {
-                while (true) {
-                    delay(500)
-                    val raw = withContext(Dispatchers.IO) { Mobilebridge.protocolPingStatus() }
-                    apply(raw)
-                }
-            }
             try {
-                val raw = withContext(Dispatchers.IO) { Mobilebridge.pingAllProtocols() }
-                progress.cancel()
-                apply(raw)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                error = e.message ?: "Test failed"
+                for (item in items) {
+                    if (stopRequested) break
+                    testingId = item.id
+                    val method = testMethod(item, preferences.getString("method_${item.mode}", null))
+                    val upstream = connectionUpstream(item.mode,
+                        preferences.getString("upstream_${item.mode}", "").orEmpty())
+                    val result = try {
+                        withContext(Dispatchers.IO) {
+                            val options = ConnectionOptions.read(app, item.mode, method)
+                            options.applyToBridge(
+                                preferences.getString("destination_family", "both") ?: "both", false, item.mode)
+                            ProxyService.prepareUnderlyingNetwork(app)
+                            if (stopRequested) throw CancellationException("Test stopped")
+                            parseTestResult(Mobilebridge.verifyRoute(item.mode, method, upstream,
+                                options.viaFast(item.mode), app.applicationInfo.nativeLibraryDir,
+                                app.filesDir.canonicalPath))
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        TestResult(false, -1L, "", e.message ?: "Test failed")
+                    }
+                    if (stopRequested) break
+                    results = results + (item.id to result)
+                    testDone++
+                }
             } finally {
-                progress.cancel()
-                pinging = false
+                testingId = ""
+                testingAll = false
             }
         }
     }
 
     fun stop() {
-        Mobilebridge.cancelProtocolPing()
+        stopRequested = true
+        Mobilebridge.cancelRouteVerification()
         Mobilebridge.cancelAetherNativeComparison()
-    }
-
-    fun verify(scope: CoroutineScope, context: Context, result: PingResult) {
-        if (busy) return
-        verifyingId = result.id
-        message = ""
-        error = ""
-        val app = context.applicationContext
-        scope.launch {
-            try {
-                val outcome = withContext(Dispatchers.IO) {
-                    ConnectionOptions.read(app, result.mode, result.method).applyToBridge("both")
-                    ProxyService.prepareUnderlyingNetwork(app)
-                    JSONObject(Mobilebridge.verifyProtocolReal(result.id, app.applicationInfo.nativeLibraryDir,
-                        app.filesDir.canonicalPath))
-                }
-                if (outcome.optBoolean("verified")) message = "${result.label}: real HTTPS passed."
-                else error = "${result.label}: ${outcome.optString("detail")}"
-                apply(withContext(Dispatchers.IO) { Mobilebridge.protocolPingStatus() })
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                error = e.message ?: "Verification failed"
-            } finally {
-                verifyingId = ""
-            }
-        }
     }
 
     fun optimize(scope: CoroutineScope, context: Context, preferences: SharedPreferences, method: String) {

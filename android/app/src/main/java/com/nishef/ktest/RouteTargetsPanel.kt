@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -101,7 +99,7 @@ internal fun RouteTargetsPanel(
         s.error?.let { Note(it, Tone.Warn) }
         s.message?.let { Note(it) }
         if (s.editing) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(K.bg).padding(14.dp),
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(K.surfaceHigh).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(if (s.editId.isBlank()) "Add target" else "Edit target", color = K.text,
                     fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -112,10 +110,7 @@ internal fun RouteTargetsPanel(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Allow fronting for this host", modifier = Modifier.weight(1f),
                         color = K.text, fontSize = 13.sp)
-                    Switch(s.fronting, { s.fronting = it }, enabled = canEdit,
-                        colors = SwitchDefaults.colors(checkedThumbColor = K.bg, checkedTrackColor = K.mint,
-                            uncheckedThumbColor = K.muted, uncheckedTrackColor = K.surfaceHigh,
-                            uncheckedBorderColor = K.strokeStrong))
+                    IosSwitch(s.fronting, { s.fronting = it }, enabled = canEdit)
                 }
                 Note("This preference does not enable arbitrary fronting. It requires an existing supported family on port 443, coverage by the current CA, the exact manually installed CA, and the separate fronting opt-in. Saving never expands or regenerates the CA.")
                 PrimaryButton("Save target", {
@@ -133,7 +128,7 @@ internal fun RouteTargetsPanel(
         if (targets != null && targets.length() == 0) Note("No targets configured. Every supported host follows the default fronting policy.")
         if (targets != null) for (i in 0 until targets.length()) {
             val target = targets.optJSONObject(i) ?: continue
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(K.bg).padding(14.dp),
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(K.surfaceHigh).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(target.optString("name"), color = K.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 SelectionContainer {

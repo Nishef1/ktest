@@ -88,7 +88,7 @@ internal fun FirewallClassifierTool(
             Column(
                 Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(K.bg)
+                    .background(K.surfaceHigh)
                     .border(1.dp, K.stroke, RoundedCornerShape(14.dp))
                     .padding(DesignTokens.space12),
                 verticalArrangement = Arrangement.spacedBy(DesignTokens.space8)

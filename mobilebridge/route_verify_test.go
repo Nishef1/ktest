@@ -18,8 +18,6 @@ import (
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/Nishef1/ktest/internal/aether"
 )
 
 func testCert(t *testing.T) tls.Certificate {
@@ -137,59 +135,6 @@ func TestProbeHTTPSThroughSOCKSAccepts204AndRejects403(t *testing.T) {
 	}
 	if _, _, err := probeHTTPSThroughSOCKS(context.Background(), socksAddr, "https://"+tlsLn.Addr().String()+"/blocked", cfg); err == nil {
 		t.Fatal("expected HTTP 403 to fail real verification")
-	}
-}
-
-func TestUpdateProtoPingResultPromotesVerified(t *testing.T) {
-	protoPingMu.Lock()
-	prev := protoPingResults
-	protoPingResults = []ProtocolPingResult{
-		{ID: "a", Label: "A", Status: "reachable", RTTMS: 120},
-		{ID: "b", Label: "B", Status: "reachable", RTTMS: 300},
-	}
-	protoPingMu.Unlock()
-	defer func() {
-		protoPingMu.Lock()
-		protoPingResults = prev
-		protoPingMu.Unlock()
-	}()
-
-	updateProtoPingResult(ProtocolPingResult{ID: "b", Label: "B", Status: "verified", RTTMS: 240, Verified: true, Detail: "Real HTTPS 204"})
-	protoPingMu.Lock()
-	first := protoPingResults[0]
-	protoPingMu.Unlock()
-	if first.ID != "b" || !first.Verified || first.Status != "verified" {
-		t.Fatalf("expected verified b first, got %+v", first)
-	}
-}
-
-func TestVerifyRunsTheVariantItsRowNames(t *testing.T) {
-	want := map[string]func(aether.Profile) bool{
-		"masque-h3-stun":    func(p aether.Profile) bool { return p.ExitNode() == "udp-stun" },
-		"masque-h3-direct":  func(p aether.Profile) bool { return p.ExitNode() == "" && !p.Has("-6") },
-		"masque-h2-chess":   func(p aether.Profile) bool { return p.Value("--masque-sni") == "www.chess.com" },
-		"masque-h2-chatgpt": func(p aether.Profile) bool { return p.Value("--masque-sni") == "chatgpt.com" },
-	}
-	for id, ok := range want {
-		entry, found := findProtocolEntry(id)
-		if !found {
-			t.Fatalf("missing entry %s", id)
-		}
-		p, err := verifyAetherProfile(entry, "")
-		if err != nil {
-			t.Fatalf("%s: %v", id, err)
-		}
-		if p.Method() != entry.Method || !ok(p) {
-			t.Errorf("%s picked %q %v", id, p.Label, p.Args)
-		}
-	}
-	for _, entry := range allProtocolEntries() {
-		if entry.Mode != "aether" || entry.IPVersion == "v6" {
-			continue
-		}
-		if _, err := verifyAetherProfile(entry, ""); err != nil {
-			t.Errorf("%s: %v", entry.ID, err)
-		}
 	}
 }
 

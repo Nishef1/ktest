@@ -2,7 +2,6 @@ package com.nishef.ktest
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,14 +21,22 @@ class ProtocolsTest {
     }
 
     @Test
-    fun rowsShowTheFastestMeasuredVariant() {
-        val item = ProtocolItem("aether", "wireguard", "WireGuard", "", GROUP_WARP)
-        fun result(method: String, rtt: Long, status: String) =
-            PingResult("$method-$rtt", "aether", method, method, status, rtt, "")
-        val results = listOf(result("wireguard", 90, "reachable"), result("wireguard", 40, "reachable"),
-            result("masque-h2", 10, "reachable"))
-        assertEquals(40L, bestPing(results, item)?.rttMs)
-        assertNull(bestPing(emptyList(), item))
+    fun rowsReportTheRealTestOutcome() {
+        assertEquals("120 ms", TestResult(true, 120, "DE", "").badge)
+        assertEquals("Works", TestResult(true, -1, "", "").badge)
+        assertEquals("Failed", TestResult(false, -1, "", "").badge)
+        assertEquals("Works · 120 ms · exit DE", TestResult(true, 120, "DE", "").summary)
+        assertEquals("Failed", TestResult(false, -1, "", "timeout").summary)
+    }
+
+    @Test
+    fun testsUseTheMethodThatConnectWouldUse() {
+        fun item(mode: String, method: String) = ProtocolItem(mode, method, mode, "", GROUP_OTHER)
+        assertEquals("masque-h3", testMethod(item("aether", "masque-h3"), "wireguard"))
+        assertEquals("auto", testMethod(item("fast", "auto"), "anything"))
+        assertEquals("DE", testMethod(item("lantern", "auto"), "DE"))
+        assertEquals("auto", testMethod(item("tor", "auto"), null))
+        assertEquals("", testMethod(item("sni-spoof", ""), "auto"))
     }
 
     @Test

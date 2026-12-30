@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -13,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -38,7 +38,7 @@ internal fun AppMark(size: androidx.compose.ui.unit.Dp = 36.dp) {
     Box(
         Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(K.cyan),
         contentAlignment = Alignment.Center
-    ) { Icon(KIcons.Power, null, tint = K.bg, modifier = Modifier.size(size * 0.56f)) }
+    ) { Icon(KIcons.Power, null, tint = Color.White, modifier = Modifier.size(size * 0.56f)) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -70,8 +70,7 @@ internal fun ManualDnsPanel(saved: String, editable: Boolean, canStart: () -> Bo
         SectionLabel("Resolver")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             presets.forEach { (address, title) ->
-                FilterChip(selected = saved == address, onClick = { save(address) }, enabled = editable,
-                    label = { Text(title) })
+                Chip(title, saved == address, { save(address) }, editable)
             }
         }
         KField(draft, { draft = it; error = null }, "Custom: IP or IP:port", enabled = editable, mono = true)
@@ -82,14 +81,16 @@ internal fun ManualDnsPanel(saved: String, editable: Boolean, canStart: () -> Bo
 }
 
 @Composable
-internal fun SettingsDestinationRow(title: String, detail: String, icon: ImageVector, onClick: () -> Unit) {
+internal fun SettingsDestinationRow(title: String, detail: String, icon: ImageVector, tint: Color, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconTile(icon, K.cyan, 34.dp)
+        Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(tint), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, color = K.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)

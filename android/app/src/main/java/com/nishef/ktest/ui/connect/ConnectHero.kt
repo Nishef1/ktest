@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -54,6 +55,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nishef.ktest.ui.theme.LocalNoirColors
+import com.nishef.ktest.ui.theme.glassRim
+import com.nishef.ktest.ui.theme.glassSurface
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -166,8 +169,8 @@ internal fun ConnectHero(
                 Text(
                     title,
                     color = if (heroFailed) colors.error else colors.textPrimary,
-                    fontSize = 30.sp,
-                    lineHeight = 36.sp,
+                    fontSize = 34.sp,
+                    lineHeight = 40.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.6).sp,
                     maxLines = 2,
@@ -202,7 +205,7 @@ internal fun ConnectHero(
             }
         }
 
-        Box(Modifier.fillMaxWidth().height(172.dp).clip(RoundedCornerShape(20.dp)).background(colors.card)) {
+        Box(Modifier.fillMaxWidth().height(184.dp).glassCard()) {
             FlagStage(countryCode, connected, heroFailed, Modifier.matchParentSize().padding(10.dp))
             if (connected && code.isNotBlank()) {
                 HeroChip(
@@ -249,7 +252,7 @@ private fun ConnectionPath(
     } else null
 
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.card)
+        Modifier.fillMaxWidth().glassCard()
             .padding(horizontal = 16.dp, vertical = 14.dp)
             .clearAndSetSemantics {
                 val at = (live ?: broken)?.label
@@ -341,25 +344,24 @@ private fun ConnectButton(
     }
     val fill by animateColorAsState(
         when {
-            cancels -> colors.error
-            disconnects || !enabled -> colors.surface
-            else -> colors.accent
+            cancels -> colors.error.copy(alpha = 0.72f)
+            disconnects || !enabled -> colors.clearGlass
+            else -> colors.accentGlass
         },
         tween(220), label = "connect-fill"
     )
     val content = when {
         !enabled -> colors.textSecondary
-        disconnects -> colors.textPrimary
-        else -> colors.canvas
+        disconnects -> colors.error
+        else -> colors.onAccent
     }
     val interaction = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
-            .height(60.dp)
+            .height(58.dp)
             .pressSpring(interaction, 0.975f)
-            .clip(RoundedCornerShape(18.dp))
-            .background(fill)
+            .glassSurface(fill, CircleShape)
             .clickable(
                 interactionSource = interaction, indication = null,
                 enabled = enabled, role = Role.Button, onClick = onClick
@@ -387,7 +389,7 @@ private fun HeroChip(text: String, modifier: Modifier) {
         fontWeight = FontWeight.SemiBold,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier.clip(CircleShape).background(colors.canvas.copy(alpha = 0.88f))
+        modifier = modifier.clip(CircleShape).background(colors.sheet.copy(alpha = 0.88f)).glassRim(CircleShape)
             .padding(horizontal = 12.dp, vertical = 6.dp)
     )
 }
@@ -398,6 +400,7 @@ private fun FlagStage(countryCode: String, connected: Boolean, failed: Boolean, 
     val code = countryCode.trim().uppercase(Locale.US)
     val flag = remember(code) { buildFlagMatrix(code, FLAG_COLS, FLAG_ROWS) }
     val rest = colors.textSecondary.copy(alpha = 0.18f)
+    val paleDot = if (colors.canvas.luminance() > 0.5f) Color(0xFFCFCFD8) else null
     Canvas(modifier) {
         val pitch = min(size.width / FLAG_COLS, size.height / FLAG_ROWS)
         if (pitch <= 0f) return@Canvas
@@ -411,7 +414,7 @@ private fun FlagStage(countryCode: String, connected: Boolean, failed: Boolean, 
                     failed -> colors.error.copy(alpha = 0.35f)
                     else -> rest
                 }
-                drawCircle(color, pitch * 0.34f, Offset(startX + column * pitch, startY + row * pitch))
+                drawCircle(if (paleDot != null && color.alpha == 1f && color.luminance() > 0.8f) paleDot else color, pitch * 0.34f, Offset(startX + column * pitch, startY + row * pitch))
             }
         }
     }

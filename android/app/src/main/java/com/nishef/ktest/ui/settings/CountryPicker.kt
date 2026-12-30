@@ -63,7 +63,7 @@ internal fun CountryPicker(value: String, onChange: (String) -> Unit, label: Str
     val display = if (value.isBlank() || value.equals(defaultValue, true)) defaultValue.ifBlank { "auto" }.replaceFirstChar { it.uppercase() }
         else value.split(",").joinToString(", ") { countryLabel(it.trim()) }
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(14.dp))
-        .background(K.bg).clickable(enabled = enabled, role = Role.Button) {
+        .background(K.surfaceHigh).clickable(enabled = enabled, role = Role.Button) {
             query = ""; custom = false; open = true
         }.padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -341,7 +341,7 @@ private fun DiagnoseTool(s: ToolsState, scope: CoroutineScope, allowed: Boolean,
             Triple("TCP", "tcp", when (r.optString("network")) { "tcp4" -> "IPv4"; "tcp6" -> "IPv6"; else -> "Automatic IP family" }),
             Triple("TLS", "tls", listOf(r.optString("tls_version"), r.optString("alpn")).filter { it.isNotBlank() }.joinToString(" · "))
         )
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(K.bg)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(K.surfaceHigh)
             .border(1.dp, K.stroke, RoundedCornerShape(16.dp)).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             stages.forEachIndexed { i, (label, key, detail) ->
@@ -463,7 +463,7 @@ private fun DNSResolverTool(s: ToolsState, scope: CoroutineScope, allowed: Boole
         val dnsOK = result.optBoolean("dns")
         val internetOK = result.optBoolean("internet")
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(K.bg)
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(K.surfaceHigh)
                 .border(1.dp, K.stroke, RoundedCornerShape(14.dp)).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
@@ -773,7 +773,7 @@ private fun CDNScanTool(s: ToolsState, scope: CoroutineScope, onCopy: (String) -
             val http = result.optBoolean("http_verified")
             val tcp = tls || http || result.optLong("tcp_ms") > 0 || result.optString("assessment") == "tcp_only"
             val color = if (tls && http) K.mint else if (tcp) K.amber else K.red
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(K.bg).padding(12.dp),
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(K.surfaceHigh).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val edgeIp = result.optString("ip")
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -824,7 +824,7 @@ private fun Stat(
     color: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified
 ) {
     val resolved = if (color == androidx.compose.ui.graphics.Color.Unspecified) K.text else color
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(K.bg).border(1.dp, K.stroke, RoundedCornerShape(14.dp))
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(K.surfaceHigh).border(1.dp, K.stroke, RoundedCornerShape(14.dp))
         .padding(horizontal = 12.dp, vertical = 10.dp)) {
         Text(label, color = K.faint, fontSize = 11.sp)
         Text(value, color = resolved, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = K.mono)

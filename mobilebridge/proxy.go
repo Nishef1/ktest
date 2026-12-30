@@ -259,6 +259,66 @@ func StartAndroidProxyWithUpstream(mode, upstream, privateDir string) (string, e
 	return startProxyConfigured(mode, upstream, nil, "", "", privateDir)
 }
 
+func launchSessionCore(ctx context.Context, mode string, native *nativeOptions) (managed *nativeCore, verified *observedExit, carrier *fastCarrier, err error) {
+	defer func() {
+		if err != nil && carrier != nil {
+			carrier.stop()
+			carrier = nil
+		}
+	}()
+	if native.viaFast && mode == "aether" && native.profile == nil && (!currentAetherTLS().AutomaticShaping() || !aetherFastEligible(native.method, currentAetherTLS().Fragment) || currentAetherTLS().Transport.Routes.H2Upstream != "") {
+		native.viaFast = false
+	}
+	if native.viaFast && mode == "aether" && native.profile == nil {
+		var carrierErr error
+		attempted := false
+		native.ensureCarrier = func(ctx context.Context) (string, error) {
+			if !attempted {
+				attempted = true
+				carrier, carrierErr = startFastCarrier(ctx, native.libraryDir, native.privateDir)
+			}
+			if carrierErr != nil {
+				return "", carrierErr
+			}
+			return carrier.address, nil
+		}
+	} else if native.viaFast {
+		if mode != "aether" && mode != "mozilla" && mode != "tor" && mode != "psiphon" {
+			err = errors.New("only Aether, Mozilla, Psiphon and Tor can run through Fast")
+			return
+		}
+		started, carrierErr := startFastCarrier(ctx, native.libraryDir, native.privateDir)
+		if carrierErr != nil {
+			native.carrier, native.viaFast = "", false
+		} else {
+			carrier, native.carrier = started, started.address
+		}
+	}
+	switch {
+	case mode == "lantern":
+		managed, err = launchLanternManaged(ctx, *native)
+	case mode == "mozilla":
+		managed, err = launchMozillaManaged(ctx, *native)
+	case mode == "aether" && native.profile == nil:
+		var checked observedExit
+		if managed, checked, err = launchVerifiedNativeProfiles(ctx, *native); err == nil {
+			verified = &checked
+		}
+	case mode == "psiphon" && native.profile == nil:
+		var checked observedExit
+		if managed, checked, err = launchPsiphonTorLadder(ctx, mode, *native); err == nil {
+			verified = &checked
+		}
+	default:
+		managed, err = launchNative(ctx, mode, *native)
+	}
+	if err == nil && carrier != nil && !managed.usesExternalCarrier {
+		carrier.stop()
+		carrier = nil
+	}
+	return
+}
+
 func startProxy(mode, upstream string, native *nativeOptions, localDir string) (report string, startErr error) {
 	return startProxyWithFronting(mode, upstream, native, localDir, "")
 }
@@ -363,74 +423,15 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 		startup.phase = "starting_core"
 		proxyMu.Unlock()
 		var err error
-		if native.viaFast && mode == "aether" && native.profile == nil && (!currentAetherTLS().AutomaticShaping() || !aetherFastEligible(native.method, currentAetherTLS().Fragment) || currentAetherTLS().Transport.Routes.H2Upstream != "") {
-			native.viaFast = false
-		}
-		if native.viaFast && mode == "aether" && native.profile == nil {
-			var carrierErr error
-			attempted := false
-			native.ensureCarrier = func(ctx context.Context) (string, error) {
-				if !attempted {
-					attempted = true
-					carrier, carrierErr = startFastCarrier(ctx, native.libraryDir, native.privateDir)
-				}
-				if carrierErr != nil {
-					return "", carrierErr
-				}
-				return carrier.address, nil
-			}
-			defer func() {
-				if !keepCarrier && carrier != nil {
-					carrier.stop()
-				}
-			}()
-		} else if native.viaFast {
-			if mode != "aether" && mode != "mozilla" && mode != "tor" && mode != "psiphon" {
-				return "", errors.New("only Aether, Mozilla, Psiphon and Tor can run through Fast")
-			}
-			carrier, err = startFastCarrier(startContext, native.libraryDir, native.privateDir)
-			if err != nil {
-				// This is an optional first-hop helper, not the chosen exit.
-				// Failure to start Fast must never prevent direct Aether,
-				// Psiphon CDN or Tor from being tried independently.
-				carrier, native.carrier, native.viaFast = nil, "", false
-			} else {
-				defer func() {
-					if !keepCarrier && carrier != nil {
-						carrier.stop()
-					}
-				}()
-				native.carrier = carrier.address
-			}
-		}
-		if mode == "lantern" {
-			managed, err = launchLanternManaged(startContext, *native)
-		} else if mode == "mozilla" {
-			managed, err = launchMozillaManaged(startContext, *native)
-		} else if mode == "aether" && native.profile == nil {
-			var verified observedExit
-			managed, verified, err = launchVerifiedNativeProfiles(startContext, *native)
-			if err == nil {
-				verifiedNative = &verified
-			}
-		} else if mode == "psiphon" && native.profile == nil {
-			// The old path launched only one profile, ignoring the WARP-first
-			// switch and never reaching standalone/CDN fallback methods.
-			var verified observedExit
-			managed, verified, err = launchPsiphonTorLadder(startContext, mode, *native)
-			if err == nil {
-				verifiedNative = &verified
-			}
-		} else {
-			managed, err = launchNative(startContext, mode, *native)
-		}
+		managed, verifiedNative, carrier, err = launchSessionCore(startContext, mode, native)
 		if err != nil {
 			return "", err
 		}
-		if carrier != nil && !managed.usesExternalCarrier {
-			carrier.stop()
-			carrier = nil
-		}
+		defer func() {
+			if !keepCarrier && carrier != nil {
+				carrier.stop()
+			}
+		}()
 		cancelNative := context.AfterFunc(startContext, managed.cancel)
 		defer func() {
 			cancelNative()

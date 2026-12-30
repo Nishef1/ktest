@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -112,13 +110,7 @@ internal fun MozillaPanel(
                     Text("For SNI filtering only. It cannot open a blocked edge IP, and sign-in does not use it.",
                         color = colors.textSecondary, fontSize = 12.sp, lineHeight = 16.sp)
                 }
-                Switch(
-                    viaFast,
-                    { viaFast = it; prefs.edit().putBoolean("mozilla_via_fast", it).apply() },
-                    enabled = enabled && !busy,
-                    colors = SwitchDefaults.colors(checkedThumbColor = K.bg, checkedTrackColor = K.mint,
-                        uncheckedThumbColor = K.muted, uncheckedTrackColor = K.surfaceHigh, uncheckedBorderColor = K.strokeStrong)
-                )
+                IosSwitch(viaFast, { viaFast = it; prefs.edit().putBoolean("mozilla_via_fast", it).apply() }, enabled = enabled && !busy)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SecondaryButton(

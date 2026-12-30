@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nishef.ktest.ui.theme.AppTheme
@@ -81,7 +82,7 @@ internal fun SettingsScreen(
     openUrl: (String) -> Unit,
     page: SettingsPage?, onPage: (SettingsPage?) -> Unit,
     theme: AppTheme, onThemeChange: (AppTheme) -> Unit,
-    destinationFamily: String, onDestinationFamily: (String) -> Unit
+    destinationFamily: String, onDestinationFamily: (String) -> Unit, bottomSpace: Dp
 ) {
     val context = LocalContext.current.applicationContext
     val privateDir = remember(context) { context.filesDir.canonicalPath }
@@ -99,7 +100,7 @@ internal fun SettingsScreen(
 
     key(page) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 24.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = bottomSpace),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (page == null) {
@@ -142,13 +143,14 @@ private fun SettingsHome(
     }
     Panel(padding = 4.dp) {
         Column {
-            SettingsPage.entries.forEach { entry ->
+            SettingsPage.entries.forEachIndexed { index, entry ->
+                if (index > 0) RowSeparator(58.dp)
                 val detail = when (entry) {
                     SettingsPage.Dns -> saved.dns.ifBlank { "Automatic" }
                     SettingsPage.ProxyPorts -> "SOCKS5 ${saved.socksPort} · HTTP ${saved.httpPort}"
                     else -> entry.detail
                 }
-                SettingsDestinationRow(entry.title, detail, entry.icon) { onPage(entry) }
+                SettingsDestinationRow(entry.title, detail, entry.icon, entry.tint) { onPage(entry) }
             }
         }
     }

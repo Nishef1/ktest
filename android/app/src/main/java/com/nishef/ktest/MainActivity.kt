@@ -44,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -58,6 +60,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nishef.ktest.ui.theme.AppTheme
 import com.nishef.ktest.ui.theme.LocalNoirColors
 import com.nishef.ktest.ui.theme.NoirTheme
+import com.nishef.ktest.ui.theme.ambientBackground
+import com.nishef.ktest.ui.theme.captureBackdrop
+import com.nishef.ktest.ui.theme.frostedGlass
+import com.nishef.ktest.ui.theme.glassSurface
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -427,12 +433,15 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
         }
     }
 
-    Box(Modifier.fillMaxSize().background(LocalNoirColors.current.canvas)) {
-        Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
+    val backdrop = rememberGraphicsLayer()
+    val showBar = !wideNavigation && !keyboardVisible
+    val bottomSpace = if (showBar) 92.dp + WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() else 24.dp
+    Box(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize().captureBackdrop(backdrop).ambientBackground().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
             if (wideNavigation) {
                 NavigationRail(
                     modifier = Modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
-                    containerColor = K.surface,
+                    containerColor = K.glass,
                     windowInsets = WindowInsets(0, 0, 0, 0)
                 ) {
                     for ((index, item) in navigationItems.withIndex()) {
@@ -460,7 +469,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                         if (page == TAB_SETTINGS) Modifier.padding(horizontal = gutter)
                         else Modifier.verticalScroll(
                             if (page == TAB_PROTOCOLS && openProtocol.isNotEmpty()) protocolScroll else scrolls[page]
-                        ).padding(horizontal = gutter).padding(top = 8.dp, bottom = 24.dp)
+                        ).padding(horizontal = gutter).padding(top = 8.dp, bottom = bottomSpace)
                     )
                 ) {
                     when (page) {
@@ -530,7 +539,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                         TAB_PROTOCOLS -> {
                             val item = protocolList.firstOrNull { it.id == openProtocol }
                             if (item == null) {
-                                ProtocolList(protocolList, modeId, nativeMethod, protocols, scope,
+                                ProtocolList(protocolList, modeId, nativeMethod, protocols, scope, prefs,
                                     editable = offline || protocols.busy, onSelect = selectProtocol,
                                     onOpen = { openProtocol = it.id })
                             } else {
@@ -568,7 +577,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                             scanAllowed = offline && !routeTargets.busy,
                             canStart = canStartOffline)
                         else -> SettingsScreen(
-                            s = settings, scope = scope,
+                            s = settings, scope = scope, bottomSpace = bottomSpace,
                             nativeLibraryDir = context.applicationInfo.nativeLibraryDir,
                             routeTargets = routeTargets, targetsEditable = offline, canStart = canStartOffline,
                             openUrl = openUrl,
@@ -587,28 +596,26 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                 }
                 }
             }
-            if (!wideNavigation && !keyboardVisible) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    BottomNav(tab, { selectTab(it) }, Modifier.widthIn(max = 720.dp))
-                }
-            }
             }
         }
+        if (showBar) BottomNav(backdrop, tab, { selectTab(it) }, Modifier.align(Alignment.BottomCenter))
     }
 }
 
 @Composable
 private fun Header(state: LinkState, proxy: ProxyServiceSnapshot, vpn: VpnServiceSnapshot, showStatus: Boolean) {
     val colors = LocalNoirColors.current
+    val quiet = state == LinkState.Idle && proxy.lastError == null && vpn.lastError == null
+    if (!showStatus || quiet) {
+        Spacer(Modifier.height(20.dp))
+        return
+    }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AppMark(34.dp)
-        Spacer(Modifier.width(11.dp))
-        Text("KTest", color = colors.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp,
-            modifier = Modifier.weight(1f))
-        if (showStatus) when (state) {
+        when (state) {
             LinkState.Active -> {
                 val label = activeConnectionLabel(proxy, vpn)
                 StatusPill(label, when (label) { "Connected", "VPN active" -> colors.connected; "Exit check failed", "VPN inactive" -> colors.error; else -> colors.probing })
@@ -625,33 +632,30 @@ private val navigationItems = appTabLabels.zip(
     listOf(KIcons.Power, KIcons.Shield, KIcons.Wrench, KIcons.Settings))
 
 @Composable
-private fun BottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
+private fun BottomNav(backdrop: GraphicsLayer, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
     val colors = LocalNoirColors.current
     Row(
-        modifier.fillMaxWidth().background(colors.card)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+        modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+            .padding(horizontal = 16.dp).padding(bottom = 10.dp)
+            .widthIn(max = 480.dp).fillMaxWidth().height(66.dp)
+            .frostedGlass(backdrop, CircleShape)
+            .padding(5.dp)
             .selectableGroup()
     ) {
         for ((index, item) in navigationItems.withIndex()) {
             val active = index == selected
-            val tint = if (active) colors.accent else colors.textSecondary
+            val tint = if (active) colors.accent else colors.textPrimary
             Column(
-                Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp))
-                    .selectable(selected = active, role = Role.Tab) { onSelect(index) }
-                    .padding(horizontal = 2.dp, vertical = 4.dp),
+                Modifier.weight(1f).fillMaxHeight()
+                    .then(if (active) Modifier.glassSurface(colors.clearGlass, CircleShape) else Modifier.clip(CircleShape))
+                    .selectable(selected = active, role = Role.Tab) { onSelect(index) },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Box(
-                    Modifier.clip(CircleShape)
-                        .background(if (active) colors.accent.copy(alpha = 0.16f) else Color.Transparent)
-                        .padding(horizontal = 16.dp, vertical = 3.dp)
-                ) { Icon(item.second, null, tint = tint, modifier = Modifier.size(20.dp)) }
+                Icon(item.second, null, tint = tint, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.height(2.dp))
-                Text(item.first, color = tint, fontSize = 11.sp,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
+                Text(item.first, color = tint, fontSize = 10.sp, maxLines = 1,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
             }
         }
     }

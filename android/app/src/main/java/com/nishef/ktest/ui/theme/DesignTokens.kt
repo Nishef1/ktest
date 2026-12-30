@@ -33,12 +33,24 @@ enum class AppTheme {
 data class NoirColors(
     val canvas: Color,
     val card: Color,
+    val sheet: Color,
     val surface: Color,
+    val thumb: Color,
     val border: Color,
-    val cardBorder: Color,
+    val rimTop: Color,
+    val rimBottom: Color,
+    val barTint: Color,
+    val barSolid: Color,
+    val glowTop: Color,
+    val glowSide: Color,
+    val glowBottom: Color,
     val textPrimary: Color,
     val textSecondary: Color,
     val accent: Color,
+    val accentGlass: Color,
+    val clearGlass: Color,
+    val onAccent: Color,
+    val toggle: Color,
     val connected: Color,
     val probing: Color,
     val error: Color
@@ -47,31 +59,55 @@ data class NoirColors(
 object DesignTokens {
 
     val dark = NoirColors(
-        canvas = Color(0xFF0E1013),
-        card = Color(0xFF171A1F),
-        surface = Color(0xFF20242B),
-        border = Color(0xFF2A2F38),
-        cardBorder = Color.Transparent,
-        textPrimary = Color(0xFFF3F4F6),
-        textSecondary = Color(0xFF9BA3AE),
-        accent = Color(0xFF7AA2FF),
-        connected = Color(0xFF3ECF8E),
-        probing = Color(0xFFF2B84B),
-        error = Color(0xFFFF6B6B)
+        canvas = Color(0xFF000000),
+        card = Color(0x6B1C1C1F),
+        sheet = Color(0xFF1C1C1E),
+        surface = Color(0x3D787880),
+        thumb = Color(0x3DFFFFFF),
+        border = Color(0x59545458),
+        rimTop = Color(0x3DFFFFFF),
+        rimBottom = Color(0x0DFFFFFF),
+        barTint = Color(0x3D1C1C1E),
+        barSolid = Color(0xF51C1C1E),
+        glowTop = Color(0x550A84FF),
+        glowSide = Color(0x3DBF5AF2),
+        glowBottom = Color(0x3330D5C8),
+        textPrimary = Color(0xFFFFFFFF),
+        textSecondary = Color(0xFFA1A1A8),
+        accent = Color(0xFF3B9BFF),
+        accentGlass = Color(0x992389FF),
+        clearGlass = Color(0x14FFFFFF),
+        onAccent = Color(0xFFFFFFFF),
+        toggle = Color(0xFF30D158),
+        connected = Color(0xFF30D158),
+        probing = Color(0xFFFF9F0A),
+        error = Color(0xFFFF453A)
     )
 
     val light = NoirColors(
-        canvas = Color(0xFFF5F6F8),
-        card = Color(0xFFFFFFFF),
-        surface = Color(0xFFECEEF2),
-        border = Color(0xFFDDE1E7),
-        cardBorder = Color(0xFFDDE1E7),
-        textPrimary = Color(0xFF12151A),
-        textSecondary = Color(0xFF545C69),
-        accent = Color(0xFF2457D6),
-        connected = Color(0xFF0F7A52),
-        probing = Color(0xFF8A5A00),
-        error = Color(0xFFB3261E)
+        canvas = Color(0xFFF2F2F7),
+        card = Color(0x8CFFFFFF),
+        sheet = Color(0xFFFFFFFF),
+        surface = Color(0x1F767680),
+        thumb = Color(0xB3FFFFFF),
+        border = Color(0x2E3C3C43),
+        rimTop = Color(0xFFFFFFFF),
+        rimBottom = Color(0x14000000),
+        barTint = Color(0x4DFFFFFF),
+        barSolid = Color(0xF7FFFFFF),
+        glowTop = Color(0x40007AFF),
+        glowSide = Color(0x30AF52DE),
+        glowBottom = Color(0x3332ADE6),
+        textPrimary = Color(0xFF000000),
+        textSecondary = Color(0xFF5C5C62),
+        accent = Color(0xFF0066D6),
+        accentGlass = Color(0xD1006FE8),
+        clearGlass = Color(0x59FFFFFF),
+        onAccent = Color(0xFFFFFFFF),
+        toggle = Color(0xFF34C759),
+        connected = Color(0xFF1C7A37),
+        probing = Color(0xFFA04800),
+        error = Color(0xFFC9001A)
     )
 
     fun colors(dark: Boolean): NoirColors = if (dark) this.dark else light
@@ -92,11 +128,12 @@ object DesignTokens {
     val radius12 = 12.dp
     val radius14 = 14.dp
     val radius16 = 16.dp
+    val radiusCard = 24.dp
     val radius24 = 24.dp
 
     val hairline = 1.dp
     val touchTarget = 48.dp
-    val buttonHeight = 50.dp
+    val buttonHeight = 52.dp
     val iconTileSize = 40.dp
     val iconSm = 16.dp
     val iconMd = 18.dp
@@ -105,16 +142,18 @@ object DesignTokens {
     val textSmall = 12.sp
     val textBodySmall = 13.sp
     val textBody = 14.sp
-    val textButton = 15.sp
+    val textButton = 17.sp
+    val textButtonSmall = 15.sp
     val textSheetTitle = 22.sp
-    val textTitle = 26.sp
+    val textTitle = 34.sp
 
     val lineSmall = 17.sp
     val lineMedium = 18.sp
     val lineBodySmall = 19.sp
     val lineBody = 20.sp
+    val lineTitle = 40.sp
 
-    val trackingTitle = (-0.4).sp
+    val trackingTitle = (-0.8).sp
 
     val monoFontFamily = FontFamily.Monospace
 }

@@ -370,7 +370,7 @@ private fun EndpointRow(label: String, address: String, onCopy: (String) -> Unit
     LaunchedEffect(copied) { if (copied) { delay(1600); copied = false } }
     val shape = RoundedCornerShape(14.dp)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape).background(K.bg).border(1.dp, K.stroke, shape)
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape).background(K.surfaceHigh).border(1.dp, K.stroke, shape)
             .semantics { contentDescription = "Copy $label proxy address" }
             .clickable(role = Role.Button) { onCopy(address); copied = true }
             .padding(start = 14.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),

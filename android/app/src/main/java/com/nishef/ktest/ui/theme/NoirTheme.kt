@@ -26,34 +26,34 @@ fun NoirTheme(
     val colors = DesignTokens.colors(dark)
     val colorScheme = if (!dark) {
         lightColorScheme(
-            primary = colors.accent, onPrimary = colors.canvas,
-            primaryContainer = colors.surface, onPrimaryContainer = colors.textPrimary,
+            primary = colors.accent, onPrimary = colors.onAccent,
+            primaryContainer = colors.sheet, onPrimaryContainer = colors.textPrimary,
             secondary = colors.accent, onSecondary = colors.canvas,
             secondaryContainer = colors.accent.copy(alpha = 0.22f), onSecondaryContainer = colors.accent,
             tertiary = colors.connected, onTertiary = colors.canvas,
             background = colors.canvas, onBackground = colors.textPrimary,
-            surface = colors.card, onSurface = colors.textPrimary,
+            surface = colors.sheet, onSurface = colors.textPrimary,
             surfaceVariant = colors.surface, onSurfaceVariant = colors.textSecondary,
-            surfaceContainerLowest = colors.canvas, surfaceContainerLow = colors.card,
-            surfaceContainer = colors.card, surfaceContainerHigh = colors.surface,
-            surfaceContainerHighest = colors.surface,
+            surfaceContainerLowest = colors.canvas, surfaceContainerLow = colors.sheet,
+            surfaceContainer = colors.sheet, surfaceContainerHigh = colors.sheet,
+            surfaceContainerHighest = colors.sheet,
             outline = colors.border, outlineVariant = colors.border,
             error = colors.error, onError = colors.canvas,
             scrim = DesignTokens.scrim
         )
     } else {
         darkColorScheme(
-            primary = colors.accent, onPrimary = colors.canvas,
-            primaryContainer = colors.surface, onPrimaryContainer = colors.textPrimary,
+            primary = colors.accent, onPrimary = colors.onAccent,
+            primaryContainer = colors.sheet, onPrimaryContainer = colors.textPrimary,
             secondary = colors.accent, onSecondary = colors.canvas,
             secondaryContainer = colors.accent.copy(alpha = 0.22f), onSecondaryContainer = colors.accent,
             tertiary = colors.connected, onTertiary = colors.canvas,
             background = colors.canvas, onBackground = colors.textPrimary,
-            surface = colors.card, onSurface = colors.textPrimary,
+            surface = colors.sheet, onSurface = colors.textPrimary,
             surfaceVariant = colors.surface, onSurfaceVariant = colors.textSecondary,
-            surfaceContainerLowest = colors.canvas, surfaceContainerLow = colors.card,
-            surfaceContainer = colors.card, surfaceContainerHigh = colors.surface,
-            surfaceContainerHighest = colors.surface,
+            surfaceContainerLowest = colors.canvas, surfaceContainerLow = colors.sheet,
+            surfaceContainer = colors.sheet, surfaceContainerHigh = colors.sheet,
+            surfaceContainerHighest = colors.sheet,
             outline = colors.border, outlineVariant = colors.border,
             error = colors.error, onError = colors.canvas,
             scrim = DesignTokens.scrim
@@ -65,7 +65,7 @@ fun NoirTheme(
             typography = Typography(
                 titleLarge = TextStyle(
                     fontSize = DesignTokens.textTitle,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     letterSpacing = DesignTokens.trackingTitle
                 ),
                 titleMedium = TextStyle(

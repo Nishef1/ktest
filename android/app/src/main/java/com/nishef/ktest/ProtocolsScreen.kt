@@ -1,16 +1,15 @@
 package com.nishef.ktest
 
 import android.content.SharedPreferences
-import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -39,39 +38,42 @@ import org.json.JSONObject
 @Composable
 internal fun ProtocolList(
     items: List<ProtocolItem>, selectedMode: String, selectedMethod: String, state: ProtocolsState,
-    scope: CoroutineScope, editable: Boolean, onSelect: (ProtocolItem) -> Unit, onOpen: (ProtocolItem) -> Unit
+    scope: CoroutineScope, preferences: SharedPreferences, editable: Boolean,
+    onSelect: (ProtocolItem) -> Unit, onOpen: (ProtocolItem) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        ScreenTitle("Protocols", "Tap a protocol to use it or tune it for this network.")
-        if (state.pinging) {
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        ScreenTitle("Protocols", "A test opens the real tunnel and loads a page through it.")
+        if (state.testingAll) {
             Panel {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Testing ${state.pingDone} of ${state.pingTotal}", color = K.text, fontSize = 14.sp,
+                    Text("Testing ${state.testDone + 1} of ${state.testTotal}", color = K.text, fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     TextButton(onClick = { state.stop() }) { Text("Stop") }
                 }
                 LinearProgressIndicator(
-                    progress = { if (state.pingTotal > 0) state.pingDone.toFloat() / state.pingTotal else 0f },
+                    progress = { if (state.testTotal > 0) state.testDone.toFloat() / state.testTotal else 0f },
                     modifier = Modifier.fillMaxWidth(), color = K.cyan, trackColor = K.surfaceHigh
                 )
+                Note("Each tunnel is opened in turn, so this can take many minutes.")
             }
         } else {
-            SecondaryButton("Test reachability of all", { state.pingAll(scope) }, Modifier.fillMaxWidth(),
-                enabled = editable && !state.busy, icon = KIcons.Bolt)
+            SecondaryButton("Test all protocols", { state.test(scope, context, preferences, items) },
+                Modifier.fillMaxWidth(), enabled = editable && !state.busy, icon = KIcons.Bolt)
         }
-        if (!editable) Note("Disconnect to switch or tune protocols.")
-        if (state.error.isNotBlank() && state.messageFor.isBlank()) Note(state.error, Tone.Danger)
+        if (!editable) Note("Disconnect to switch, test or tune protocols.")
         for ((group, entries) in items.groupBy { it.group }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(group, color = K.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 4.dp).semantics { heading() })
-                Panel(padding = 4.dp) {
+                Text(group.uppercase(), color = K.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.4.sp, modifier = Modifier.padding(start = 16.dp).semantics { heading() })
+                Panel(padding = 0.dp) {
                     Column {
-                        entries.forEach { item ->
+                        entries.forEachIndexed { index, item ->
+                            if (index > 0) RowSeparator(52.dp)
                             val selected = item.mode == selectedMode &&
                                 (item.mode != "aether" || item.method == selectedMethod)
-                            ProtocolRow(item, selected, bestPing(state.results, item), editable,
-                                { onSelect(item) }, { onOpen(item) })
+                            ProtocolRow(item, selected, state.results[item.id], state.testingId == item.id,
+                                editable, { onSelect(item) }, { onOpen(item) })
                         }
                     }
                 }
@@ -82,49 +84,36 @@ internal fun ProtocolList(
 
 @Composable
 private fun ProtocolRow(
-    item: ProtocolItem, selected: Boolean, ping: PingResult?, editable: Boolean,
+    item: ProtocolItem, selected: Boolean, result: TestResult?, testing: Boolean, editable: Boolean,
     onSelect: () -> Unit, onOpen: () -> Unit
 ) {
     val colors = LocalNoirColors.current
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(if (selected) colors.accent.copy(alpha = 0.10f) else colors.card),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(52.dp).selectable(selected = selected, enabled = editable, role = Role.RadioButton,
                 onClick = onSelect).semantics { contentDescription = "Use ${item.title}" },
             contentAlignment = Alignment.Center
         ) {
-            Box(
-                Modifier.size(20.dp).clip(CircleShape)
-                    .background(if (selected) colors.accent else colors.surface),
-                contentAlignment = Alignment.Center
-            ) {
-                if (selected) Icon(KIcons.Check, null, tint = colors.canvas, modifier = Modifier.size(14.dp))
-            }
+            if (selected) Icon(KIcons.Check, null, tint = colors.accent, modifier = Modifier.size(22.dp))
+            else Box(Modifier.size(18.dp).border(1.5.dp, colors.textSecondary.copy(alpha = 0.45f), CircleShape))
         }
         Row(
-            Modifier.weight(1f).heightIn(min = 60.dp).clickable(role = Role.Button, onClick = onOpen)
-                .padding(end = 10.dp, top = 8.dp, bottom = 8.dp),
+            Modifier.weight(1f).heightIn(min = 62.dp).clickable(role = Role.Button, onClick = onOpen)
+                .padding(end = 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text(item.title, color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text(item.detail, color = colors.textSecondary, fontSize = 12.sp, lineHeight = 16.sp,
+                Text(item.title, color = colors.textPrimary, fontSize = 17.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                Text(item.detail, color = colors.textSecondary, fontSize = 13.sp, lineHeight = 17.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            if (ping != null) {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (ping.rttMs >= 0L) "${ping.rttMs} ms" else if (ping.status == "unavailable") "N/A" else "Failed",
-                    color = when {
-                        ping.status == "verified" -> colors.connected
-                        ping.rttMs >= 0L -> colors.accent
-                        else -> colors.textSecondary
-                    },
-                    fontSize = 12.sp, fontFamily = K.mono
-                )
+            Spacer(Modifier.width(8.dp))
+            if (testing) {
+                CircularProgressIndicator(Modifier.size(16.dp), color = colors.accent, strokeWidth = 2.dp)
+            } else if (result != null) {
+                Text(result.badge, color = if (result.ok) colors.connected else colors.error, fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.width(4.dp))
             Icon(KIcons.ChevronRight, null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
@@ -152,6 +141,7 @@ internal fun ProtocolPage(
         if (!editable) Note("Disconnect to change these settings.")
         PrimaryButton(if (selected) "Selected for connecting" else "Use this protocol", onUse,
             enabled = editable && !selected && !state.busy)
+        TestCard(item, state, editable) { state.test(scope, context, preferences, listOf(item)) }
 
         if (item.group == GROUP_SMART || item.group == GROUP_WARP) {
             val method = if (item.mode == "aether") item.method else "auto"
@@ -196,7 +186,6 @@ internal fun ProtocolPage(
             }
         }
 
-        VariantTests(item, state, scope, editable)
         if (item.mode in nativeModes) CoreLog(linkState)
     }
 }
@@ -268,6 +257,7 @@ private fun ProtocolEditor(method: String, state: ProtocolsState, preferences: S
                 saved = checked
                 draft = checked
                 error = ""
+                state.revision++
             } catch (e: Exception) {
                 error = e.message ?: "Invalid value"
             }
@@ -294,8 +284,7 @@ private fun FieldEditor(field: ProtocolField, value: String, enabled: Boolean, o
             Text(field.label, color = K.muted, fontSize = 12.sp)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 field.options.forEach { (option, label) ->
-                    FilterChip(selected = value.ifBlank { "auto" }.equals(option, true),
-                        onClick = { onChange(option) }, enabled = enabled, label = { Text(label) })
+                    Chip(label, value.ifBlank { "auto" }.equals(option, true), { onChange(option) }, enabled)
                 }
             }
         }
@@ -319,7 +308,7 @@ internal fun PreferenceSwitch(
             Text(detail, color = K.muted, fontSize = 12.sp, lineHeight = 16.sp)
         }
         Spacer(Modifier.width(12.dp))
-        Switch(checked, { checked = it; preferences.edit().putBoolean(key, it).apply() }, enabled = enabled)
+        IosSwitch(checked, { checked = it; preferences.edit().putBoolean(key, it).apply() }, enabled = enabled)
     }
 }
 
@@ -388,26 +377,20 @@ private fun LanternSettings(editable: Boolean, method: String, onMethod: (String
 }
 
 @Composable
-private fun VariantTests(item: ProtocolItem, state: ProtocolsState, scope: CoroutineScope, editable: Boolean) {
-    val context = LocalContext.current
-    val variants = state.results.filter { it.mode == item.mode && (it.method == item.method || item.mode != "aether") }
-    if (variants.isEmpty()) return
+private fun TestCard(item: ProtocolItem, state: ProtocolsState, editable: Boolean, onTest: () -> Unit) {
+    val result = state.results[item.id]
     Panel {
-        SectionLabel("Variants")
-        variants.take(12).forEach { variant ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(variant.label, color = K.text, fontSize = 14.sp)
-                    Text(if (variant.rttMs >= 0L) "${variant.rttMs} ms · ${variant.detail}" else variant.detail,
-                        color = K.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                if (state.verifyingId == variant.id) {
-                    Text("Testing", color = K.muted, fontSize = 12.sp)
-                } else {
-                    TextButton(onClick = { state.verify(scope, context, variant) },
-                        enabled = editable && !state.busy && variant.status != "unavailable") { Text("Verify") }
-                }
+        if (state.testingId == item.id) {
+            TestActivity("Testing the real connection", "Opening the tunnel and loading a page through it. This can take a few minutes.")
+            SecondaryButton("Cancel", { state.stop() }, Modifier.fillMaxWidth())
+        } else {
+            if (result != null) {
+                Note(result.summary, if (result.ok) Tone.Good else Tone.Danger)
+                if (result.detail.isNotBlank()) Text(result.detail, color = K.muted, fontSize = 12.sp,
+                    lineHeight = 16.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
             }
+            SecondaryButton(if (result == null) "Test this connection" else "Test again", onTest,
+                Modifier.fillMaxWidth(), enabled = editable && !state.busy, icon = KIcons.Bolt)
         }
     }
 }

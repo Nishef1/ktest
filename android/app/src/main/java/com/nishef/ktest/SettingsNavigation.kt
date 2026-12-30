@@ -1,5 +1,6 @@
 package com.nishef.ktest
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 
 internal const val TAB_CONNECT = 0
@@ -24,5 +25,16 @@ internal enum class SettingsPage(val title: String, val detail: String) {
             Dns -> KIcons.Globe
             Fronting, Identities -> KIcons.Key
             About -> KIcons.Info
+        }
+
+    val tint: Color
+        get() = when (this) {
+            SplitApps -> Color(0xFF007AFF)
+            RouteTargets -> Color(0xFF34A853)
+            Dns -> Color(0xFF5856D6)
+            ProxyPorts -> Color(0xFFE8810C)
+            Fronting -> Color(0xFFAF52DE)
+            Identities -> Color(0xFF12879E)
+            About -> Color(0xFF8E8E93)
         }
 }

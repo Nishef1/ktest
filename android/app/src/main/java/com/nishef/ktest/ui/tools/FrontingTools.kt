@@ -137,9 +137,7 @@ internal fun FrontingTool(s: ToolsState, scope: CoroutineScope, allowed: Boolean
             Text("Require origin proof", color = K.text, fontSize = 14.sp)
             Text("Only count edges that reach your controlled origin", color = K.muted, fontSize = 12.sp)
         }
-        Switch(s.frontProof, { s.frontProof = it }, enabled = !busy,
-            colors = SwitchDefaults.colors(checkedThumbColor = K.bg, checkedTrackColor = K.mint,
-                uncheckedThumbColor = K.muted, uncheckedTrackColor = K.surfaceHigh, uncheckedBorderColor = K.strokeStrong))
+        IosSwitch(s.frontProof, { s.frontProof = it }, enabled = !busy)
     }
     PrimaryButton(if (busy) "Testing edges…" else "Compare edges", {
         if (!canStart()) return@PrimaryButton
@@ -189,7 +187,7 @@ internal fun FrontingTool(s: ToolsState, scope: CoroutineScope, allowed: Boolean
             val verified = attempts > 0 && c.optInt("origin_verified") == attempts
             val color = if (verified) K.mint else if (c.optInt("tcp_connected") > 0 ||
                 c.optInt("tls_verified") > 0 || c.optInt("http_2xx") > 0) K.amber else K.red
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(K.bg)
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(K.surfaceHigh)
                 .border(1.dp, K.stroke, RoundedCornerShape(16.dp)).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(c.optString("ip"), color = K.text, fontFamily = K.mono, fontSize = 14.sp)

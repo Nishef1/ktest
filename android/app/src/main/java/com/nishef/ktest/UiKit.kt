@@ -1,6 +1,7 @@
 package com.nishef.ktest
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -10,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +29,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -44,10 +48,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nishef.ktest.ui.theme.DesignTokens
 import com.nishef.ktest.ui.theme.LocalNoirColors
+import com.nishef.ktest.ui.theme.glassRim
+import com.nishef.ktest.ui.theme.glassSurface
 
 internal object K {
     val bg: Color @Composable get() = LocalNoirColors.current.canvas
-    val surface: Color @Composable get() = LocalNoirColors.current.card
+    val glass: Color @Composable get() = LocalNoirColors.current.card
+    val surface: Color @Composable get() = LocalNoirColors.current.sheet
     val surfaceHigh: Color @Composable get() = LocalNoirColors.current.surface
     val stroke: Color @Composable get() = LocalNoirColors.current.border
     val strokeStrong: Color @Composable get() = LocalNoirColors.current.border
@@ -79,17 +86,18 @@ internal fun Modifier.pressSpring(
 }
 
 @Composable
+internal fun Modifier.glassCard(shape: Shape = RoundedCornerShape(DesignTokens.radiusCard)): Modifier =
+    clip(shape).background(LocalNoirColors.current.card).glassRim(shape)
+
+@Composable
 internal fun Panel(
     modifier: Modifier = Modifier,
     padding: Dp = DesignTokens.space16,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val colors = LocalNoirColors.current
-    val shape = RoundedCornerShape(DesignTokens.radius16)
     Column(
-        modifier.fillMaxWidth().clip(shape).background(colors.card)
-            .border(DesignTokens.hairline, colors.cardBorder, shape)
+        modifier.fillMaxWidth().glassCard()
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(padding),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.space12),
@@ -109,11 +117,11 @@ internal fun SectionLabel(text: String, color: Color = Color.Unspecified) {
 internal fun ScreenTitle(title: String, subtitle: String) {
     val colors = LocalNoirColors.current
     Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.space4)) {
-        Text(title, color = colors.textPrimary, fontSize = DesignTokens.textTitle,
-            fontWeight = FontWeight.SemiBold, letterSpacing = DesignTokens.trackingTitle,
+        Text(title, color = colors.textPrimary, fontSize = DesignTokens.textTitle, lineHeight = DesignTokens.lineTitle,
+            fontWeight = FontWeight.Bold, letterSpacing = DesignTokens.trackingTitle,
             modifier = Modifier.semantics { heading() })
-        Text(subtitle, color = colors.textSecondary, fontSize = DesignTokens.textBodySmall,
-            lineHeight = DesignTokens.lineMedium)
+        if (subtitle.isNotBlank()) Text(subtitle, color = colors.textSecondary, fontSize = DesignTokens.textBody,
+            lineHeight = DesignTokens.lineBody)
     }
 }
 
@@ -163,12 +171,11 @@ internal fun PrimaryButton(
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier.pressSpring(interaction).fillMaxWidth().heightIn(min = DesignTokens.buttonHeight)
-            .clip(RoundedCornerShape(DesignTokens.radius14))
-            .background(if (active) colors.accent else colors.surface)
+            .glassSurface(if (active) colors.accentGlass else colors.clearGlass, CircleShape)
             .clickable(interactionSource = interaction, indication = null, enabled = active, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Row(Modifier.padding(horizontal = DesignTokens.space12, vertical = DesignTokens.space8),
+        Row(Modifier.padding(horizontal = DesignTokens.space16, vertical = DesignTokens.space8),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center) {
             if (busy) {
@@ -176,7 +183,7 @@ internal fun PrimaryButton(
                     color = colors.accent, strokeWidth = 2.dp)
                 Spacer(Modifier.width(DesignTokens.space10))
             }
-            Text(text, color = if (active) colors.canvas else colors.textSecondary,
+            Text(text, color = if (active) colors.onAccent else colors.textSecondary,
                 fontWeight = FontWeight.SemiBold, fontSize = DesignTokens.textButton,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
@@ -191,26 +198,61 @@ internal fun SecondaryButton(
 ) {
     val colors = LocalNoirColors.current
     val interaction = remember { MutableInteractionSource() }
-    Button(
-        onClick = onClick, enabled = enabled && !busy,
-        interactionSource = interaction,
-        modifier = modifier.pressSpring(interaction).heightIn(min = DesignTokens.touchTarget),
-        shape = RoundedCornerShape(DesignTokens.radius14),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = colors.surface,
-            contentColor = if (tint == Color.Unspecified) colors.textPrimary else tint,
-            disabledContainerColor = colors.surface.copy(alpha = .5f),
-            disabledContentColor = colors.textSecondary.copy(alpha = .6f))
+    val active = enabled && !busy
+    val content = when {
+        !active -> colors.textSecondary.copy(alpha = .7f)
+        tint == Color.Unspecified -> colors.accent
+        else -> tint
+    }
+    Row(
+        modifier.pressSpring(interaction).heightIn(min = DesignTokens.touchTarget)
+            .glassSurface(colors.clearGlass, CircleShape)
+            .clickable(interactionSource = interaction, indication = null, enabled = active, role = Role.Button, onClick = onClick)
+            .padding(horizontal = DesignTokens.space16, vertical = DesignTokens.space10),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         if (busy) {
             CircularProgressIndicator(Modifier.size(15.dp), color = colors.accent, strokeWidth = 2.dp)
             Spacer(Modifier.width(DesignTokens.space8))
         } else if (icon != null) {
-            Icon(icon, null, Modifier.size(17.dp))
+            Icon(icon, null, Modifier.size(17.dp), tint = content)
             Spacer(Modifier.width(DesignTokens.space8))
         }
-        Text(text, fontWeight = FontWeight.Medium, fontSize = DesignTokens.textBody,
+        Text(text, color = content, fontWeight = FontWeight.SemiBold, fontSize = DesignTokens.textButtonSmall,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+@Composable
+internal fun IosSwitch(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val colors = LocalNoirColors.current
+    val offset by animateDpAsState(if (checked) 22.dp else 2.dp, label = "switch-thumb")
+    val track by animateColorAsState(if (checked) colors.toggle else colors.surface, label = "switch-track")
+    Box(
+        modifier.minimumInteractiveComponentSize()
+            .size(width = 51.dp, height = 31.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .clip(CircleShape).background(track)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+    ) {
+        Box(Modifier.offset(x = offset, y = 2.dp).size(27.dp).shadow(3.dp, CircleShape).background(Color.White, CircleShape))
+    }
+}
+
+@Composable
+internal fun Chip(label: String, selected: Boolean, onClick: () -> Unit, enabled: Boolean = true) {
+    val colors = LocalNoirColors.current
+    Box(
+        Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp)
+            .glassSurface(if (selected) colors.accentGlass else colors.clearGlass, CircleShape)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.55f }
+            .padding(horizontal = DesignTokens.space14, vertical = DesignTokens.space8),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = if (selected) colors.onAccent else colors.textPrimary, fontSize = DesignTokens.textBody,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
     }
 }
 
@@ -234,13 +276,13 @@ internal fun KField(
             { Text(it, fontSize = DesignTokens.textSmall, lineHeight = DesignTokens.lineSmall) }
         },
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = colors.accent, unfocusedBorderColor = colors.border,
-            disabledBorderColor = colors.border, focusedLabelColor = colors.accent,
+            focusedBorderColor = colors.accent, unfocusedBorderColor = Color.Transparent,
+            disabledBorderColor = Color.Transparent, focusedLabelColor = colors.accent,
             unfocusedLabelColor = colors.textSecondary, focusedTextColor = colors.textPrimary,
             unfocusedTextColor = colors.textPrimary, disabledTextColor = colors.textSecondary,
             cursorColor = colors.accent,
-            focusedContainerColor = colors.canvas, unfocusedContainerColor = colors.canvas,
-            disabledContainerColor = colors.canvas
+            focusedContainerColor = colors.surface, unfocusedContainerColor = colors.surface,
+            disabledContainerColor = colors.surface
         )
     )
 }
@@ -253,9 +295,9 @@ internal fun Segmented(
     val colors = LocalNoirColors.current
     val itemShape = RoundedCornerShape(DesignTokens.radius10)
     BoxWithConstraints(
-        Modifier.fillMaxWidth().selectableGroup().clip(RoundedCornerShape(DesignTokens.radius14))
-            .background(colors.canvas)
-            .padding(DesignTokens.space4)
+        Modifier.fillMaxWidth().selectableGroup().clip(RoundedCornerShape(DesignTokens.radius12))
+            .background(colors.surface)
+            .padding(DesignTokens.space2)
     ) {
         val rows = when {
             (maxWidth < 244.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f) && options.size > 2 -> options.chunked(1)
@@ -267,10 +309,10 @@ internal fun Segmented(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DesignTokens.space4)) {
                 for ((value, label) in row) {
                     val active = value == selected
-                    val bg by animateColorAsState(if (active) colors.accent.copy(alpha = .16f) else Color.Transparent, label = "seg")
+                    val bg by animateColorAsState(if (active) colors.thumb else Color.Transparent, label = "seg")
                     Box(
-                        Modifier.weight(1f).heightIn(min = DesignTokens.touchTarget)
-                            .clip(itemShape).background(bg)
+                        Modifier.weight(1f).heightIn(min = 40.dp)
+                            .then(if (active) Modifier.glassSurface(bg, itemShape) else Modifier.clip(itemShape))
                             .selectable(selected = active, enabled = enabled, role = Role.RadioButton) { onSelect(value) }
                             .padding(horizontal = DesignTokens.space4, vertical = DesignTokens.space8),
                         contentAlignment = Alignment.Center
@@ -280,8 +322,7 @@ internal fun Segmented(
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                             color = when {
                                 !enabled -> colors.textSecondary.copy(alpha = .6f)
-                                active -> colors.accent
-                                else -> colors.textSecondary
+                                else -> colors.textPrimary
                             })
                     }
                 }
@@ -378,6 +419,11 @@ internal fun ResultBadge(ok: Boolean?, text: String) {
     val colors = LocalNoirColors.current
     val color = when (ok) { true -> colors.connected; false -> colors.probing; null -> colors.textSecondary }
     Tag(text, color)
+}
+
+@Composable
+internal fun RowSeparator(inset: Dp) {
+    HorizontalDivider(Modifier.padding(start = inset), thickness = 0.6.dp, color = LocalNoirColors.current.border)
 }
 
 @Composable
