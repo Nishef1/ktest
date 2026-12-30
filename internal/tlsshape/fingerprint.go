@@ -53,6 +53,15 @@ func FingerprintByName(name string) (Fingerprint, bool) {
 	return Fingerprint{}, false
 }
 
+func FingerprintName(ciphers string) (string, bool) {
+	for _, f := range Fingerprints {
+		if f.Ciphers == ciphers {
+			return f.Name, true
+		}
+	}
+	return "", false
+}
+
 func (f Fingerprint) Args() []string {
 	if f.Name == None || f.Name == Chrome || f.Name == "" {
 		return nil

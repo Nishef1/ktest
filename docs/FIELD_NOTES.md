@@ -4,6 +4,30 @@ Dated measurements. The filter changes often, so read each entry as true for
 its date and line, not as a property of the network. Add new entries at the top;
 do not edit old ones.
 
+## 2026-12-30 night, the same line: what lets a QUIC flow through
+
+A probe sent real QUIC v1 Initials (with the site's name in the ClientHello)
+from one socket and counted the server's replies, bound to the physical
+interface. Six flows per row, five Initials each.
+
+| First datagram of the flow | Flows answered |
+| --- | --- |
+| The QUIC Initial itself | 0 of 6, to every server tried |
+| 64 random bytes | 6 of 6 |
+| A fake QUIC v2 packet | 6 of 6 |
+| One or two STUN Binding Requests | 6 of 6 |
+| A STUN request sent after the first Initial | 0 of 6 |
+
+The filter judges a UDP flow by its first datagram. STUN is not special: any
+datagram that is not a QUIC v1 Initial passes, and it has to come first. In a
+longer run of 30 Initials per flow, a flow either got every reply or none; no
+cut after a number of packets was seen. Names were not filtered after the
+opener (x.com, youtube.com and discord.com all answered on a Cloudflare
+address). Some addresses stayed silent either way: the discord.com address
+tried answered 0 of 6 and one youtube.com address 1 of 6, while a google.com
+address answered for youtube.com. This measured handshake replies, not full
+HTTP/3 downloads.
+
 ## 2026-12-30 evening, the same line: WARP through Aether
 
 Each case ran the desktop core against the line with an existing WARP identity,

@@ -2,6 +2,7 @@ package mobilebridge
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -244,7 +245,66 @@ func betterNativeSample(a, b nativeComparisonSample) bool {
 }
 
 func CompareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bool) (string, error) {
-	return compareAetherNativeAxis(nativeDir, privateDir, method, axis, deep)
+	report, _, err := compareAetherNativeAxis(nativeDir, privateDir, method, axis, deep)
+	return report, err
+}
+
+type optimizedValues struct {
+	SNI         string `json:"sni"`
+	Fingerprint string `json:"fingerprint"`
+	Fragment    string `json:"fragment"`
+	Opener      string `json:"opener"`
+	MTU         string `json:"mtu"`
+}
+
+type optimizedProtocol struct {
+	Found     bool             `json:"found"`
+	Report    string           `json:"report"`
+	Route     string           `json:"route,omitempty"`
+	Requests  string           `json:"requests,omitempty"`
+	LatencyMS int64            `json:"latencyMs,omitempty"`
+	DownKiBs  int              `json:"downKiBs,omitempty"`
+	UpKiBs    int              `json:"upKiBs,omitempty"`
+	Values    *optimizedValues `json:"values,omitempty"`
+}
+
+func OptimizeAetherProtocol(nativeDir, privateDir, method string, deep bool) (string, error) {
+	report, best, err := compareAetherNativeAxis(nativeDir, privateDir, method, "route", deep)
+	if err != nil {
+		return "", err
+	}
+	result := optimizedProtocol{Report: report}
+	if best != nil {
+		values := optimizedValuesFor(best.profile)
+		result.Found = true
+		result.Route = best.profile.Label
+		result.Requests = fmt.Sprintf("%d/%d", best.successes, best.attempts)
+		result.LatencyMS = best.latency.Milliseconds()
+		result.DownKiBs = int(best.bytesPerSecond / 1024)
+		result.UpKiBs = int(best.uploadPerSecond / 1024)
+		result.Values = &values
+	}
+	encoded, err := json.Marshal(result)
+	return string(encoded), err
+}
+
+func optimizedValuesFor(p aether.Profile) optimizedValues {
+	values := optimizedValues{SNI: tlsshape.Auto, Fingerprint: tlsshape.Auto, Fragment: tlsshape.Auto, Opener: tlsshape.Auto, MTU: p.MTU}
+	if name := p.Value("--masque-sni"); name != "" {
+		values.SNI = name
+	}
+	if name, ok := tlsshape.FingerprintName(p.Value("--tls-ciphers")); ok {
+		values.Fingerprint = name
+	}
+	if size, delay := p.Value("--fragment-size"), p.Value("--fragment-delay"); size != "" && delay != "" {
+		values.Fragment = size + "/" + delay
+	} else if p.Has("--no-fragment") {
+		values.Fragment = "off"
+	}
+	if opener := p.Value("--opener"); opener != "" {
+		values.Opener = opener
+	}
+	return values
 }
 
 func comparisonFlag(p aether.Profile, flag, value string) aether.Profile {
@@ -379,34 +439,34 @@ func comparisonAxisProfiles(profiles []aether.Profile, o tlsshape.Options, metho
 	return out[:min(limit, len(out))], max(0, len(out)-limit)
 }
 
-func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bool) (string, error) {
+func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bool) (string, *nativeComparisonSample, error) {
 	switch method {
 	case "auto", "masque-h2", "masque-h3", "wireguard", "gool-h2", "gool-h3", "mim-h2", "mim-h3", "wiw":
 	default:
-		return "", errors.New("unsupported comparison transport")
+		return "", nil, errors.New("unsupported comparison transport")
 	}
 	switch axis {
 	case "route", "sni", "fingerprint", "fragment", "opener", "nat64", "mtu":
 	default:
-		return "", errors.New("unsupported comparison axis")
+		return "", nil, errors.New("unsupported comparison axis")
 	}
 	if axis != "route" && currentAetherTLS().Transport.Routes.CustomTLS() && method != "wireguard" {
-		return "", errors.New("test the saved custom TLS or upstream route rather than changing an individual axis")
+		return "", nil, errors.New("test the saved custom TLS or upstream route rather than changing an individual axis")
 	}
 	if !calibrateMu.TryLock() {
-		return "", errors.New("another Aether measurement is running")
+		return "", nil, errors.New("another Aether measurement is running")
 	}
 	defer calibrateMu.Unlock()
 	if !proxyStartMu.TryLock() {
-		return "", errors.New("finish the current startup before comparing")
+		return "", nil, errors.New("finish the current startup before comparing")
 	}
 	if routeWorkActive() {
 		proxyStartMu.Unlock()
-		return "", errors.New("disconnect before comparing Aether")
+		return "", nil, errors.New("disconnect before comparing Aether")
 	}
 	if cdnScanRunning() {
 		proxyStartMu.Unlock()
-		return "", errors.New("stop the CDN scan before comparing")
+		return "", nil, errors.New("stop the CDN scan before comparing")
 	}
 	budget, limit, attemptBudget := 2*time.Minute, 3, 35*time.Second
 	if deep {
@@ -453,11 +513,11 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 	o := nativeOptions{method: method, libraryDir: nativeDir, privateDir: privateDir, stateDir: filepath.Join(privateDir, "aether"), profileHelp: &nativeProfileHelp{}, identityChecks: make(map[string]error)}
 	key := nativeTLSHistoryKey(o)
 	if key == "" {
-		return "", errors.New("network identity is unavailable")
+		return "", nil, errors.New("network identity is unavailable")
 	}
 	profiles, err := nativeAdaptiveCandidates(false, "", "", privateDir, method)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	var untested []string
 	var ready []aether.Profile
@@ -488,7 +548,7 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 		profiles = transportComparisonCandidates(ready, method, scanLimit)
 	}
 	if len(profiles) == 0 {
-		return "", errors.New("no compatible candidates; check saved settings, set the tested option to Auto, and connect the selected transport once first")
+		return "", nil, errors.New("no compatible candidates; check saved settings, set the tested option to Auto, and connect the selected transport once first")
 	}
 	if axis == "route" {
 		if saved, ok := freshNativeHint(privateDir, nativeMeasuredKey(key, method)); ok {
@@ -548,7 +608,7 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 			break
 		}
 		if nativeTLSHistoryKey(o) != key {
-			return "", errors.New("network or settings changed; comparison discarded")
+			return "", nil, errors.New("network or settings changed; comparison discarded")
 		}
 		setNativeCompareStatus(fmt.Sprintf("Candidate %d (max %d) · %s", i+1, limit, comparisonLabel(p)))
 		candidateBudget := attemptBudget
@@ -644,18 +704,18 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 		}
 	}
 	if parent.Err() != nil || nativeTLSHistoryKey(o) != key {
-		return strings.Join(lines, "\n") + "\nComparison cancelled or network changed; no winner saved.", nil
+		return strings.Join(lines, "\n") + "\nComparison cancelled or network changed; no winner saved.", nil, nil
 	}
 	if ctx.Err() != nil {
 		lines = append(lines, "Time budget reached; only completed samples qualify.")
 	}
 	if !best.transferMeasured() {
-		return strings.Join(lines, "\n") + "\nNo complete bidirectional transfer sample; previous winner kept.", nil
+		return strings.Join(lines, "\n") + "\nNo complete bidirectional transfer sample; previous winner kept.", nil, nil
 	}
 	nativeCompareMu.Lock()
 	if parent.Err() != nil || nativeCompareStopping {
 		nativeCompareMu.Unlock()
-		return strings.Join(lines, "\n") + "\nComparison cancelled; previous winner kept.", nil
+		return strings.Join(lines, "\n") + "\nComparison cancelled; previous winner kept.", nil, nil
 	}
 	nativeCompareStatus = "Saving measured route"
 	err = saveNativeTLSHistory(privateDir, nativeMeasuredKey(key, best.profile.Method()), measuredNativeProfile(best.profile))
@@ -667,9 +727,9 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 	}
 	nativeCompareMu.Unlock()
 	if err != nil {
-		return "", fmt.Errorf("native comparison winner could not be saved: %w", err)
+		return "", nil, fmt.Errorf("native comparison winner could not be saved: %w", err)
 	}
-	return strings.Join(lines, "\n") + "\nSaved sampled winner for " + method + ": " + comparisonLabel(best.profile) + ". Revalidation required on connection.", nil
+	return strings.Join(lines, "\n") + "\nSaved sampled winner for " + method + ": " + comparisonLabel(best.profile) + ". Revalidation required on connection.", &best, nil
 }
 
 // AetherTLSCapabilities reports the exact APK binary's advertised options.

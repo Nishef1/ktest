@@ -145,6 +145,9 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 						continue
 					}
 					_ = conn.SetReadDeadline(time.Now().Add(idle))
+					if opener := quicOpener(dstPort, payload); opener != nil {
+						_, _ = conn.Write(opener)
+					}
 					entry = directSocket{conn: conn, done: make(chan struct{})}
 					directSockets[key] = entry
 					jobs.Add(1)
