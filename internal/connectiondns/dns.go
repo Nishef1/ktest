@@ -70,8 +70,15 @@ func MobileResolversPolicy(mode, exitSOCKS, customDNS string, encryptedOnly bool
 		DoH:    smartproxy.NewDoH(endpoints, dial, nil),
 	}
 	options.Filtering = filteringDNS(customDNS)
+	evasive := exitSOCKS == "" && !strict && !encryptedOnly
+	if evasive {
+		options.DoH = WithEvasiveLookup(options.DoH, false)
+	}
 	a := smartproxy.NewTrusted(options)
 	options.DoH = smartproxy.NewDoHType(endpoints, dial, nil, "AAAA")
+	if evasive {
+		options.DoH = WithEvasiveLookup(options.DoH, true)
+	}
 	options.IPv6 = true
 	aaaa := smartproxy.NewTrusted(options)
 	return a, aaaa, nil
@@ -115,6 +122,9 @@ func MobilePacketDNSWithCustom(mode, exitSOCKS, customDNS string) (func(context.
 		}
 	}
 	exchange, closeIdle := smartproxy.NewWireDoH(PacketEndpoints(!strict && exitSOCKS == ""), dial, nil)
+	if !strict && exitSOCKS == "" {
+		exchange = WithEvasiveExchange(exchange)
+	}
 	if strings.TrimSpace(customDNS) == "" {
 		return exchange, closeIdle, nil
 	}

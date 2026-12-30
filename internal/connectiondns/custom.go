@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -104,9 +105,24 @@ func resolverForServer(server, forcedNetwork string, dial smartproxy.DialFunc) (
 			if network != "tcp" && network != "udp" {
 				network = "udp"
 			}
-			return (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, network, address)
+			conn, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, network, address)
+			if udp, ok := conn.(*net.UDPConn); ok {
+				return reservedConn{udp}, err
+			}
+			return conn, err
 		},
 	}, nil
+}
+
+type reservedConn struct{ *net.UDPConn }
+
+func (c reservedConn) Write(query []byte) (int, error) {
+	if len(query) < dnsHeaderLength {
+		return c.UDPConn.Write(query)
+	}
+	marked := slices.Clone(query)
+	marked[3] |= reservedBit
+	return c.UDPConn.Write(marked)
 }
 
 func ProbeServer(parent context.Context, raw string) ProbeResult {
@@ -264,10 +280,18 @@ func NewCustomWireDNS(raw string, dial smartproxy.DialFunc) (func(context.Contex
 			return exchangeWireTCP(ctx, server, query, qend, dial)
 		}
 		udpCtx, cancel := context.WithTimeout(ctx, 1600*time.Millisecond)
-		response, udpErr := exchangeWireUDP(udpCtx, server, query, qend)
+		response, udpErr := evasiveUDP(udpCtx, server, query, qend)
 		cancel()
-		if udpErr == nil && response[2]&0x02 == 0 {
+		if udpErr == nil {
 			return response, nil
+		}
+		if ctx.Err() == nil {
+			udpCtx, cancel = context.WithTimeout(ctx, 1600*time.Millisecond)
+			response, udpErr = exchangeWireUDP(udpCtx, server, query, qend)
+			cancel()
+			if udpErr == nil && response[2]&0x02 == 0 {
+				return response, nil
+			}
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err

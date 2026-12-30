@@ -1018,6 +1018,11 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		dohA = smartproxy.NewDoH(endpoints, dial, nil)
 		dohAAAA = smartproxy.NewDoHType(endpoints, dial, nil, "AAAA")
 		exchange, closePacketDNS := smartproxy.NewWireDoH(connectiondns.PacketEndpoints(!o.mode.exitOnly() && !singleFamily), wireDial, nil)
+		if !o.mode.exitOnly() && !singleFamily {
+			dohA = connectiondns.WithEvasiveLookup(dohA, false)
+			dohAAAA = connectiondns.WithEvasiveLookup(dohAAAA, true)
+			exchange = connectiondns.WithEvasiveExchange(exchange)
+		}
 		cfg.ExchangeDNS = exchange
 		defer closePacketDNS()
 	}
