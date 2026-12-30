@@ -26,6 +26,7 @@ type RelayOptions struct {
 	ListenAddr    string // defaults to "127.0.0.1:0"
 	TLSConfig     *tls.Config
 	UseUTLS       bool // defaults to true when TLSConfig is nil
+	DialContext   func(ctx context.Context, network, addr string) (net.Conn, error)
 	OnAuthRefresh func(ctx context.Context) (string, error)
 }
 
@@ -34,11 +35,12 @@ type RelayOptions struct {
 type Relay struct {
 	Addr string
 
-	candidate Candidate
-	tlsCfg    *tls.Config
-	useUTLS   bool
-	onRefresh func(context.Context) (string, error)
-	jwt       atomic.Value
+	candidate   Candidate
+	tlsCfg      *tls.Config
+	useUTLS     bool
+	dialContext func(ctx context.Context, network, addr string) (net.Conn, error)
+	onRefresh   func(context.Context) (string, error)
+	jwt         atomic.Value
 
 	ln      net.Listener
 	cancel  context.CancelFunc
@@ -65,14 +67,15 @@ func StartRelay(parent context.Context, opts RelayOptions) (*Relay, error) {
 	ctx, cancel := context.WithCancel(parent)
 	useUTLS := opts.TLSConfig == nil && opts.UseUTLS
 	r := &Relay{
-		Addr:      ln.Addr().String(),
-		candidate: opts.Candidate,
-		tlsCfg:    opts.TLSConfig,
-		useUTLS:   useUTLS,
-		onRefresh: opts.OnAuthRefresh,
-		ln:        ln,
-		cancel:    cancel,
-		done:      make(chan struct{}),
+		Addr:        ln.Addr().String(),
+		candidate:   opts.Candidate,
+		tlsCfg:      opts.TLSConfig,
+		useUTLS:     useUTLS,
+		dialContext: opts.DialContext,
+		onRefresh:   opts.OnAuthRefresh,
+		ln:          ln,
+		cancel:      cancel,
+		done:        make(chan struct{}),
 	}
 	r.jwt.Store(strings.TrimSpace(opts.ProxyPass))
 
@@ -215,8 +218,14 @@ func (r *Relay) openConnectWithRetry(ctx context.Context, target string) (net.Co
 
 func (r *Relay) openConnect(ctx context.Context, target, jwt string) (net.Conn, *bufio.Reader, int, error) {
 	edgeAddr := net.JoinHostPort(r.candidate.Host, strconv.Itoa(r.candidate.Port))
-	d := net.Dialer{Timeout: 8 * time.Second}
-	raw, err := d.DialContext(ctx, "tcp", edgeAddr)
+	var raw net.Conn
+	var err error
+	if r.dialContext != nil {
+		raw, err = r.dialContext(ctx, "tcp", edgeAddr)
+	} else {
+		d := net.Dialer{Timeout: 8 * time.Second}
+		raw, err = d.DialContext(ctx, "tcp", edgeAddr)
+	}
 	if err != nil {
 		return nil, nil, 0, err
 	}

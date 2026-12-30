@@ -96,13 +96,12 @@ func StartNativeProxyViaFast(method, libraryDir, stateDir, privateDir string) (s
 	return StartNativeModeViaFast("aether", method, libraryDir, stateDir, privateDir)
 }
 
-// StartNativeModeViaFast runs Aether, Psiphon or Tor with every outbound
-// connection carried by a private Fast proxy (Go ClientHello cuts, ByeDPI and
-// learned priors). Psiphon and Tor need no WARP: they dial through the carrier
-// directly, and Psiphon's CDN fronting also gets this network's verified edges.
+// StartNativeModeViaFast runs Aether, Mozilla, Psiphon or Tor with outbound
+// connections carried by a private Fast proxy (Go ClientHello cuts, ByeDPI and
+// learned priors).
 func StartNativeModeViaFast(mode, method, libraryDir, stateDir, privateDir string) (string, error) {
-	if mode != "aether" && mode != "tor" && mode != "psiphon" {
-		return "", errors.New("only Aether, Psiphon and Tor can run through Fast")
+	if mode != "aether" && mode != "mozilla" && mode != "tor" && mode != "psiphon" {
+		return "", errors.New("only Aether, Mozilla, Psiphon and Tor can run through Fast")
 	}
 	return startProxy(mode, "", &nativeOptions{method: method, libraryDir: libraryDir, stateDir: stateDir, viaFast: true, privateDir: privateDir}, "")
 }

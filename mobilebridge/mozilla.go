@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Nishef1/ktest/internal/mozilla"
+	"github.com/Nishef1/ktest/internal/sockswire"
 )
 
 var (
@@ -236,10 +238,25 @@ func launchMozillaManaged(ctx context.Context, opts nativeOptions) (*nativeCore,
 	}
 	logBuf.add("mozilla: selected " + cand.CityName + " (" + strings.ToUpper(cand.CountryCode) + ") " + rtt.String())
 
+	var dialCtx func(context.Context, string, string) (net.Conn, error)
+	usesCarrier := false
+	if opts.carrier != "" {
+		carrierAddr := opts.carrier
+		dialCtx = func(dctx context.Context, _, addr string) (net.Conn, error) {
+			h, p, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			return sockswire.Dial(dctx, carrierAddr, h, p, 8*time.Second)
+		}
+		usesCarrier = true
+		logBuf.add("mozilla: dialing edge through local Fast anti-DPI carrier")
+	}
 	relay, err := mozilla.StartRelay(ctx, mozilla.RelayOptions{
-		Candidate: cand,
-		ProxyPass: jwt,
-		UseUTLS:   true,
+		Candidate:   cand,
+		ProxyPass:   jwt,
+		UseUTLS:     true,
+		DialContext: dialCtx,
 		OnAuthRefresh: func(rctx context.Context) (string, error) {
 			_, fresh, err := refreshMozillaProxyPass(rctx, opts.privateDir)
 			return fresh, err
@@ -251,13 +268,14 @@ func launchMozillaManaged(ctx context.Context, opts nativeOptions) (*nativeCore,
 
 	done := make(chan struct{})
 	nc := &nativeCore{
-		address:          relay.Addr,
-		method:           "mozilla-" + strings.ToUpper(cand.CountryCode),
-		requestedCountry: strings.ToUpper(cand.CountryCode),
-		tlsSummary:       "Mozilla HTTPS CONNECT · uTLS Firefox",
-		cancel:           relay.Cancel,
-		done:             done,
-		log:              logBuf,
+		address:             relay.Addr,
+		method:              "mozilla-" + strings.ToUpper(cand.CountryCode),
+		requestedCountry:    strings.ToUpper(cand.CountryCode),
+		tlsSummary:          "Mozilla HTTPS CONNECT · uTLS Firefox",
+		cancel:              relay.Cancel,
+		done:                done,
+		log:                 logBuf,
+		usesExternalCarrier: usesCarrier,
 	}
 	go func() {
 		<-relay.Done()

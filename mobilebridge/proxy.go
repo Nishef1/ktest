@@ -419,8 +419,8 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 				}
 			}()
 		} else if native.viaFast {
-			if mode != "aether" && mode != "tor" && mode != "psiphon" {
-				return "", errors.New("only Aether, Psiphon and Tor can run through Fast")
+			if mode != "aether" && mode != "mozilla" && mode != "tor" && mode != "psiphon" {
+				return "", errors.New("only Aether, Mozilla, Psiphon and Tor can run through Fast")
 			}
 			carrier, err = startFastCarrier(startContext, native.libraryDir, native.privateDir)
 			if err != nil {
