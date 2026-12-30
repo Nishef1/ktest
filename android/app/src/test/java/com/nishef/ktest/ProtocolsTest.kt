@@ -30,6 +30,32 @@ class ProtocolsTest {
     }
 
     @Test
+    fun partlyOpenAndUnansweredRoutesAreNamed() {
+        val media = listOf(
+            MediaPlatform("X", listOf(MediaItem("video", "open", ""), MediaItem("photo", "unknown", ""))),
+            MediaPlatform("Telegram", listOf(MediaItem("chat", "open", ""), MediaItem("photo", "blocked", "")))
+        )
+        val result = TestResult(true, 90, "", "", media = media)
+        assertEquals(listOf("Telegram"), result.closed)
+        assertEquals("Works · 90 ms · not fully open: Telegram", result.summary)
+        assertEquals("No answer", TestResult(false, -1, "", "", timedOut = true).badge)
+        assertEquals("Skipped", TestResult(false, -1, "", "", skipped = true).badge)
+    }
+
+    @Test
+    fun aBatchDoesNotRepeatWhatItAlreadyKnows() {
+        fun item(mode: String, method: String) = ProtocolItem(mode, method, mode, "", GROUP_OTHER)
+        val works = TestResult(true, 50, "", "")
+        val fails = TestResult(false, -1, "", "")
+        assertEquals(works, resultWithoutTesting(item("fast", "auto"), mapOf("balanced/auto" to works)))
+        assertTrue(resultWithoutTesting(item("aether", "gool-h2"), mapOf("aether/masque-h2" to fails))!!.skipped)
+        assertEquals(null, resultWithoutTesting(item("aether", "gool-h2"), mapOf("aether/masque-h2" to works)))
+        assertEquals(null, resultWithoutTesting(item("aether", "gool-h2"),
+            mapOf("aether/masque-h2" to fails.copy(skipped = true))))
+        assertEquals(null, resultWithoutTesting(item("aether", "wiw"), emptyMap()))
+    }
+
+    @Test
     fun testsUseTheMethodThatConnectWouldUse() {
         fun item(mode: String, method: String) = ProtocolItem(mode, method, mode, "", GROUP_OTHER)
         assertEquals("masque-h3", testMethod(item("aether", "masque-h3"), "wireguard"))

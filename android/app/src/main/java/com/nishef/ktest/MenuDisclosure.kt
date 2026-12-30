@@ -2,7 +2,6 @@ package com.nishef.ktest
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,10 +28,21 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nishef.ktest.ui.theme.Motion
 
 @Composable
-internal fun MenuDisclosureHeader(title: String, expanded: Boolean, subtitle: String = "", onToggle: () -> Unit) {
-    val rotation by animateFloatAsState(if (expanded) 180f else 0f, tween(180), label = "menu arrow")
+internal fun MenuDisclosure(
+    title: String, expanded: Boolean, subtitle: String = "", onToggle: () -> Unit, content: @Composable () -> Unit
+) {
+    Column {
+        MenuDisclosureHeader(title, expanded, subtitle, onToggle)
+        MenuDisclosureBody(expanded, content)
+    }
+}
+
+@Composable
+private fun MenuDisclosureHeader(title: String, expanded: Boolean, subtitle: String = "", onToggle: () -> Unit) {
+    val rotation by animateFloatAsState(if (expanded) 180f else 0f, Motion.bouncy(), label = "menu arrow")
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
             .clickable(role = Role.Button, onClick = onToggle)
@@ -49,13 +59,13 @@ internal fun MenuDisclosureHeader(title: String, expanded: Boolean, subtitle: St
 }
 
 @Composable
-internal fun MenuDisclosureBody(expanded: Boolean, content: @Composable () -> Unit) {
+private fun MenuDisclosureBody(expanded: Boolean, content: @Composable () -> Unit) {
     AnimatedVisibility(
         visible = expanded,
-        enter = expandVertically(tween(210), expandFrom = Alignment.Top) + fadeIn(tween(170)),
-        exit = shrinkVertically(tween(170), shrinkTowards = Alignment.Top) + fadeOut(tween(130))
+        enter = expandVertically(Motion.bouncy(), expandFrom = Alignment.Top) + fadeIn(Motion.smooth()),
+        exit = shrinkVertically(Motion.smooth(), shrinkTowards = Alignment.Top) + fadeOut(Motion.smooth(0.2f))
     ) {
-        Column(Modifier.fillMaxWidth().padding(start = 8.dp, top = 3.dp),
+        Column(Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Hairline()
             content()

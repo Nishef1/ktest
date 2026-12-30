@@ -743,7 +743,7 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 						return
 					}
 					// Balanced/Fast still race the remaining methods.
-					proxy.Remove(child.method)
+					removeCorePaths(proxy, localCores.upstreams, child.address)
 				}
 			}()
 		}

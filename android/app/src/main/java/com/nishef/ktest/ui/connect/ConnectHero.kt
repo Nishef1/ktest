@@ -28,6 +28,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.nishef.ktest.ui.theme.Motion
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -352,7 +353,7 @@ private fun ConnectButton(
             disconnects || !enabled -> colors.clearGlass
             else -> colors.accentGlass
         },
-        tween(220), label = "connect-fill"
+        Motion.smooth(), label = "connect-fill"
     )
     val content = when {
         !enabled -> colors.textSecondary

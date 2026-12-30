@@ -51,6 +51,9 @@ type Session interface {
 }
 
 type Config struct {
+	TelegramDetour bool
+	DetourDial     func(ctx context.Context, network, address string) (net.Conn, error)
+
 	Split *SplitPolicy // explicit Android session bypass; nil preserves original routing
 	// DestinationFamily governs managed application destinations, not the
 	// native tunnel's gateway, loopback IPC, or encrypted DNS bootstrap.
@@ -1302,7 +1305,10 @@ func (p *Proxy) plainAttempt(ctx context.Context, host, port string) (winner, er
 			local = append(local, u)
 		}
 	}
-	if len(local) == 0 || len(exits) == 0 || cands[0].Exit {
+	if len(local) > 0 && len(exits) == 0 {
+		return p.dialLocal(ctx, local, host, port)
+	}
+	if len(local) == 0 || cands[0].Exit {
 		return p.dialInTurn(ctx, cands, host, port)
 	}
 	return p.dialWithExitBehind(ctx, local, exits, host, port)
@@ -1319,14 +1325,14 @@ func (p *Proxy) dialWithExitBehind(ctx context.Context, local, exits []*upstream
 	}
 	results := make(chan dialed, 2)
 	pending := 0
-	start := func(list []*upstreamState) {
+	start := func(dial func(context.Context, []*upstreamState, string, string) (winner, error), list []*upstreamState) {
 		pending++
 		go func() {
-			w, err := p.dialInTurn(ctx, list, host, port)
+			w, err := dial(ctx, list, host, port)
 			results <- dialed{w, err}
 		}()
 	}
-	start(local)
+	start(p.dialLocal, local)
 	head := time.NewTimer(plainHeadStart)
 	defer head.Stop()
 	exitStarted := false
@@ -1351,7 +1357,7 @@ func (p *Proxy) dialWithExitBehind(ctx context.Context, local, exits []*upstream
 		}
 		if !exitStarted && ctx.Err() == nil {
 			exitStarted = true
-			start(exits)
+			start(p.dialInTurn, exits)
 		}
 	}
 	return winner{}, lastErr

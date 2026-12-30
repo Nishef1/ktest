@@ -29,7 +29,20 @@ func aetherFastEligible(method, fragment string) bool {
 	}
 }
 
-func startFastCarrier(ctx context.Context, nativeDir, privateDir string) (_ *fastCarrier, err error) {
+func startFastCarrier(ctx context.Context, nativeDir, privateDir string) (*fastCarrier, error) {
+	routes := currentAetherTLS().Transport.Routes
+	return startFastPaths(ctx, nativeDir, privateDir, routes.SNISpoofDomain != "" && routes.AntiDPI != "off", true)
+}
+
+func removeCorePaths(proxy *smartproxy.Proxy, upstreams []smartproxy.Upstream, address string) {
+	for _, u := range upstreams {
+		if u.Addr == address {
+			proxy.Remove(u.Name)
+		}
+	}
+}
+
+func startFastPaths(ctx context.Context, nativeDir, privateDir string, withXray, xrayRequired bool) (_ *fastCarrier, err error) {
 	if nativeDir == "" {
 		return nil, errors.New("Fast carrier needs the packaged core directory")
 	}
@@ -42,8 +55,8 @@ func startFastCarrier(ctx context.Context, nativeDir, privateDir string) (_ *fas
 			cores.stop()
 		}
 	}()
-	if currentAetherTLS().Transport.Routes.SNISpoofDomain != "" && currentAetherTLS().Transport.Routes.AntiDPI != "off" {
-		if err := attachAndroidXray(ctx, cores, nativeDir, privateDir); err != nil {
+	if withXray {
+		if err := attachAndroidXray(ctx, cores, nativeDir, privateDir); err != nil && xrayRequired {
 			return nil, err
 		}
 	}
@@ -73,7 +86,7 @@ func startFastCarrier(ctx context.Context, nativeDir, privateDir string) (_ *fas
 			select {
 			case <-runCtx.Done():
 			case <-child.done:
-				proxy.Remove(child.method)
+				removeCorePaths(proxy, cores.upstreams, child.address)
 			}
 		}()
 	}

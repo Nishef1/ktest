@@ -90,6 +90,7 @@ func Details(id string) string {
 func Configure(id string, cfg *smartproxy.Config) {
 	switch id {
 	case "balanced", "fast":
+		cfg.TelegramDetour = true
 		cfg.MaxParallel = 6
 		cfg.RecoverPinnedExit = true
 		if cfg.Stagger == 0 || cfg.Stagger > 200*time.Millisecond {
@@ -99,6 +100,7 @@ func Configure(id string, cfg *smartproxy.Config) {
 			cfg.Stagger = 125 * time.Millisecond
 		}
 	case "sni-spoof":
+		cfg.TelegramDetour = true
 		// A pinned loopback-only Xray, never a remote SOCKS substitute.
 		cfg.LocalOnly = true
 		cfg.RejectExits = true

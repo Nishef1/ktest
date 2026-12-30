@@ -9,6 +9,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import com.nishef.ktest.ui.theme.Motion
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -96,7 +97,8 @@ internal fun ConnectScreen(
             onPower = onPower,
             onOpenProtocols = onOpenProtocol
         )
-        AnimatedVisibility(error != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+        AnimatedVisibility(error != null, enter = fadeIn(Motion.smooth()) + expandVertically(Motion.bouncy()),
+            exit = fadeOut(Motion.smooth(0.2f)) + shrinkVertically(Motion.smooth())) {
             Banner(error.orEmpty(), Tone.Danger, onDismissError)
         }
         if (scanBusy) Note("A CDN scan is running. Stop it in Tools before connecting.", Tone.Warn)
@@ -158,9 +160,8 @@ private fun ConnectionDetails(
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     Panel {
-        MenuDisclosureHeader("Connection details", open,
-            status.optString("method").ifBlank { "Transport and session counters" }) { open = !open }
-        if (open) {
+        MenuDisclosure("Connection details", open,
+            status.optString("method").ifBlank { "Transport and session counters" }, { open = !open }) {
             status.optString("method").takeIf { it.isNotBlank() }?.let { KeyValue("Transport", it) }
             verifiedExit?.optString("country")?.takeIf { it.isNotBlank() }?.let {
                 KeyValue("Verified exit country", countryLabel(it))

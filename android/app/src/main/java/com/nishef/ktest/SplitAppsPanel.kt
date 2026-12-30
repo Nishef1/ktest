@@ -188,9 +188,8 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
             }
     }
     Panel {
-        MenuDisclosureHeader("Direct and blocked addresses", advancedOpen,
-            "Domains and IP ranges") { advancedOpen = !advancedOpen }
-        if (advancedOpen) {
+        MenuDisclosure("Direct and blocked addresses", advancedOpen,
+            "Domains and IP ranges", { advancedOpen = !advancedOpen }) {
             SectionLabel("Direct destinations")
             KField(domains, { domains = it }, "Direct domains (one per line; *.example.org)", enabled = editable, singleLine = false)
             KField(cidrs, { cidrs = it }, "Direct IP prefixes (CIDR)", enabled = editable, singleLine = false)
@@ -232,9 +231,8 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
     }
     Note("Changes apply on the next VPN connection. Bypassed apps use your ordinary Internet and DNS; apps sharing an Android UID cannot be separated.")
     Panel {
-        MenuDisclosureHeader("Routing profiles", profilesOpen,
-            "Save and load these rules") { profilesOpen = !profilesOpen }
-        if (profilesOpen) {
+        MenuDisclosure("Routing profiles", profilesOpen,
+            "Save and load these rules", { profilesOpen = !profilesOpen }) {
             if (dirty) Note("Save or discard changes before switching profiles.", Tone.Warn)
             SplitRoutingProfiles(saved, editable && !dirty, { !dirty && canStart() }, preferences, context.packageName)
         }

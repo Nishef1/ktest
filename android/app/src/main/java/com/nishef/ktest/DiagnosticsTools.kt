@@ -112,7 +112,7 @@ internal fun CoroutineScope.runTool(
 }
 
 @Composable
-internal fun ToolsScreen(s: ToolsState, scope: CoroutineScope, onCopy: (String) -> Unit,
+internal fun ToolsScreen(s: ToolsState, page: String, scope: CoroutineScope, onCopy: (String) -> Unit,
                          offlineAllowed: Boolean, scanAllowed: Boolean, canStart: () -> Boolean) {
     val items = listOf(
         ToolTileSpec("diagnose", KIcons.Globe, "Diagnosis",
@@ -136,7 +136,7 @@ internal fun ToolsScreen(s: ToolsState, scope: CoroutineScope, onCopy: (String) 
             busy = s.echBusy, hasResult = s.echReport != null, failed = s.echError != null,
             subtitle = "Get the key")
     )
-    val active = items.firstOrNull { it.id == s.expanded }
+    val active = items.firstOrNull { it.id == page }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (active != null) {
             TextButton(onClick = { s.expanded = null }, contentPadding = PaddingValues(end = 12.dp)) {

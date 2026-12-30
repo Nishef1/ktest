@@ -189,7 +189,7 @@ func newerRecords(flight []byte, cuts []int) []byte {
 	return concat(records)
 }
 
-func sendNewerRecord(c net.Conn, f []byte) error {
+func SendNewerRecord(c net.Conn, f []byte) error {
 	_, err := c.Write(newerRecords(f, nil))
 	return err
 }
@@ -226,7 +226,7 @@ func recordVersionUpstreams() []Upstream {
 			Send: sendNewerSplitRecords, Match: under(domains...)}
 	}
 	return []Upstream{
-		{Name: "self: newer record version", LocalDNS: true, Rank: 1, Family: FamilyRecVer, Send: sendNewerRecord},
+		{Name: "self: newer record version", LocalDNS: true, Rank: 1, Family: FamilyRecVer, Send: SendNewerRecord},
 		{Name: "self: newer record version, two records", LocalDNS: true, Rank: 1, Family: FamilyRecVer, Send: sendNewerSplitRecords},
 		{Name: "self: far record version", LocalDNS: true, Rank: 2, Family: FamilyRecVer, Send: sendFarRecord},
 		siblings("Instagram server address", "www.instagram.com", "cdninstagram.com", "instagram.com"),
@@ -258,6 +258,15 @@ func packetDesyncUpstreams() []Upstream {
 				return sendPacketDesync(c, f, func(tc *net.TCPConn) error {
 					cfg := packetdesync.ResolveZeroCopyTTL(context.Background(), packetdesync.ZeroCopyConfig{}, "", nil)
 					return packetdesync.SendZeroCopyDecoy(tc, f, cfg)
+				})
+			},
+		}, Upstream{
+			Name: "self: zerocopy decoy + newer record version", LocalDNS: true, Rank: 2, Family: FamilyFake,
+			Send: func(c net.Conn, f []byte) error {
+				newer := newerRecords(f, nil)
+				return sendPacketDesync(c, newer, func(tc *net.TCPConn) error {
+					cfg := packetdesync.ResolveZeroCopyTTL(context.Background(), packetdesync.ZeroCopyConfig{}, "", nil)
+					return packetdesync.SendZeroCopyDecoy(tc, newer, cfg)
 				})
 			},
 		})

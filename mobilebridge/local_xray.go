@@ -53,14 +53,52 @@ func (t *tailBuffer) String() string {
 // A failing optional Xray core must not disable already working ByeDPI paths.
 func attachAndroidXray(ctx context.Context, set *localCoreSet, nativeDir, privateDir string) error {
 	shape := currentAetherTLS()
-	spoof := shape.Transport.Routes.SNISpoofDomain
 	if shape.Transport.Routes.AntiDPI == "off" {
-		spoof = ""
+		if shape.Fragment == "off" {
+			return nil
+		}
+		return attachAndroidXrayProfile(ctx, set, nativeDir, privateDir, "", shape.Fragment)
 	}
-	if spoof == "" && shape.Fragment == "off" {
+	spoof := shape.Transport.Routes.SNISpoofDomain
+	if spoof != "" {
+		return attachDecoyPaths(ctx, set, nativeDir, privateDir, spoof)
+	}
+	decoys := &localCoreSet{}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := attachDecoyPaths(ctx, decoys, nativeDir, privateDir, xraycfg.DefaultSNISpoofDomain); err != nil {
+			decoys.stop()
+			decoys = &localCoreSet{}
+		}
+	}()
+	var err error
+	if shape.Fragment != "off" {
+		err = attachAndroidXrayProfile(ctx, set, nativeDir, privateDir, "", shape.Fragment)
+	}
+	<-done
+	set.cores = append(set.cores, decoys.cores...)
+	set.upstreams = append(set.upstreams, decoys.upstreams...)
+	if len(set.upstreams) > 0 {
 		return nil
 	}
-	return attachAndroidXrayProfile(ctx, set, nativeDir, privateDir, spoof, shape.Fragment)
+	return err
+}
+
+func attachDecoyPaths(ctx context.Context, set *localCoreSet, nativeDir, privateDir, domain string) error {
+	if err := attachAndroidXrayProfile(ctx, set, nativeDir, privateDir, domain, ""); err != nil {
+		return err
+	}
+	set.upstreams = append(set.upstreams, decoyWithNewerRecord(set.upstreams[len(set.upstreams)-1]))
+	return nil
+}
+
+func decoyWithNewerRecord(helper smartproxy.Upstream) smartproxy.Upstream {
+	helper.Name += " + newer record version"
+	helper.Family = smartproxy.FamilyFake
+	helper.Rank = 2
+	helper.Send = smartproxy.SendNewerRecord
+	return helper
 }
 
 func launchAndroidSNISpoof(ctx context.Context, nativeDir, privateDir, domain string) (*localCoreSet, error) {
@@ -181,7 +219,7 @@ func attachAndroidXrayProfile(ctx context.Context, set *localCoreSet, nativeDir,
 	set.cores = append(set.cores, core)
 	family := smartproxy.FamilyTLSRec
 	if spoof != "" {
-		family = ""
+		family = smartproxy.FamilyFake
 	}
 	set.upstreams = append(set.upstreams, smartproxy.Upstream{
 		Name: core.method, Addr: core.address, Family: family,

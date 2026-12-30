@@ -13,11 +13,12 @@ import (
 )
 
 type routeCheck struct {
-	Verified  int                 `json:"verified"`
-	Reachable int                 `json:"reachable"`
-	Attempted int                 `json:"attempted"`
-	Targets   []quickcheck.Result `json:"targets"`
-	Note      string              `json:"note"`
+	Verified  int                        `json:"verified"`
+	Reachable int                        `json:"reachable"`
+	Attempted int                        `json:"attempted"`
+	Targets   []quickcheck.Result        `json:"targets"`
+	Note      string                     `json:"note"`
+	Media     []quickcheck.MediaPlatform `json:"media"`
 }
 
 func CheckRoute() (string, error) {
@@ -48,7 +49,10 @@ func CheckRoute() (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(parent, 31*time.Second)
 	defer cancel()
+	media := make(chan []quickcheck.MediaPlatform, 1)
+	go func() { media <- quickcheck.RunMedia(ctx, port, 30*time.Second, probeTLS) }()
 	results := quickcheck.RunSites(ctx, port, 30*time.Second, probeTLS)
+	platforms := <-media
 	proxyMu.Lock()
 	sameSession := activeProxy == session
 	proxyMu.Unlock()
@@ -57,6 +61,7 @@ func CheckRoute() (string, error) {
 	}
 	check := routeCheck{
 		Targets: results,
+		Media:   platforms,
 		Note:    "Only listed HTTPS targets were checked through the SOCKS5 listener. This does not verify a VPN, exit country, or traffic from other apps.",
 	}
 	if fronting {

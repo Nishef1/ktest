@@ -22,11 +22,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
@@ -43,6 +42,10 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import com.nishef.ktest.ui.theme.Motion
+import com.nishef.ktest.ui.theme.ScreenPlace
+import kotlin.math.abs
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -51,6 +54,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -298,8 +303,6 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
             (0 until methods.length()).map { methods.getJSONObject(it).getString("id") }
         }.getOrDefault(listOf("auto")))
     }
-    val protocolScroll = remember(openProtocol) { androidx.compose.foundation.ScrollState(0) }
-    val toolScroll = remember(tools.expanded) { androidx.compose.foundation.ScrollState(0) }
     val openUrl: (String) -> Unit = { url ->
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     }
@@ -461,18 +464,24 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                 else Modifier
             )) {
             Header(linkState, proxySnapshot, vpnSnapshot, showStatus = tab != TAB_CONNECT)
-            AnimatedContent(tab, Modifier.weight(1f).fillMaxWidth().imePadding(), label = "tab",
+            val place = ScreenPlace(tab, when (tab) {
+                TAB_PROTOCOLS -> openProtocol
+                TAB_TOOLS -> tools.expanded.orEmpty()
+                TAB_SETTINGS -> settingsPage?.name.orEmpty()
+                else -> ""
+            })
+            AnimatedContent(place, Modifier.weight(1f).fillMaxWidth().imePadding(), label = "tab",
                 contentAlignment = Alignment.TopCenter,
-                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) }) { page ->
-                pageState.SaveableStateProvider(page) {
+                transitionSpec = { Motion.screen(initialState, targetState) }) { shown ->
+                val page = shown.tab
+                pageState.SaveableStateProvider(shown.key) {
                 BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 val gutter = if (maxWidth < 360.dp) 12.dp else 20.dp
                 Column(
                     Modifier.widthIn(max = 720.dp).fillMaxSize().then(
                         if (page == TAB_SETTINGS) Modifier.padding(horizontal = gutter)
                         else Modifier.verticalScroll(
-                            if (page == TAB_PROTOCOLS && openProtocol.isNotEmpty()) protocolScroll
-                            else if (page == TAB_TOOLS && tools.expanded != null) toolScroll else scrolls[page]
+                            if (shown.page.isEmpty()) scrolls[page] else remember { androidx.compose.foundation.ScrollState(0) }
                         ).padding(horizontal = gutter).padding(top = 8.dp, bottom = bottomSpace)
                     )
                 ) {
@@ -539,7 +548,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                             }
                         )
                         TAB_PROTOCOLS -> {
-                            val item = protocolList.firstOrNull { it.id == openProtocol }
+                            val item = protocolList.firstOrNull { it.id == shown.page }
                             if (item == null) {
                                 ProtocolList(protocolList, modeId, nativeMethod, protocols, scope, prefs,
                                     editable = offline || protocols.busy, onSelect = selectProtocol,
@@ -575,7 +584,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                                 }
                             }
                         }
-                        TAB_TOOLS -> ToolsScreen(tools, scope, copy, offlineAllowed = offline,
+                        TAB_TOOLS -> ToolsScreen(tools, shown.page, scope, copy, offlineAllowed = offline,
                             scanAllowed = offline && !routeTargets.busy,
                             canStart = canStartOffline)
                         else -> SettingsScreen(
@@ -583,7 +592,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                             nativeLibraryDir = context.applicationInfo.nativeLibraryDir,
                             routeTargets = routeTargets, targetsEditable = offline, canStart = canStartOffline,
                             openUrl = openUrl,
-                            page = settingsPage, onPage = { settingsPage = it },
+                            page = SettingsPage.entries.firstOrNull { it.name == shown.page }, onPage = { settingsPage = it },
                             theme = appTheme, onThemeChange = onThemeChange,
                             destinationFamily = destinationFamily,
                             onDestinationFamily = { value ->
@@ -641,28 +650,41 @@ private val navigationItems = appTabLabels.zip(
 @Composable
 private fun BottomNav(backdrop: GraphicsLayer, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
     val colors = LocalNoirColors.current
-    Row(
+    val position = remember { Animatable(selected.toFloat()) }
+    LaunchedEffect(selected) { position.animateTo(selected.toFloat(), Motion.bouncy(0.46f)) }
+    BoxWithConstraints(
         modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
             .padding(horizontal = 16.dp).padding(bottom = 10.dp)
             .widthIn(max = 480.dp).fillMaxWidth().height(66.dp)
             .frostedGlass(backdrop, CircleShape)
             .padding(5.dp)
-            .selectableGroup()
     ) {
-        for ((index, item) in navigationItems.withIndex()) {
-            val active = index == selected
-            val tint = if (active) colors.accent else colors.textSecondary
-            Column(
-                Modifier.weight(1f).fillMaxHeight()
-                    .then(if (active) Modifier.glassSurface(colors.clearGlass, CircleShape) else Modifier.clip(CircleShape))
-                    .selectable(selected = active, role = Role.Tab) { onSelect(index) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(item.second, null, tint = tint, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.height(2.dp))
-                Text(item.first, color = tint, fontSize = 11.sp, maxLines = 1,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+        val cell = maxWidth / navigationItems.size
+        val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+        Box(Modifier.width(cell).fillMaxHeight().graphicsLayer {
+            val stretch = (abs(position.velocity) * 0.025f).coerceAtMost(0.28f)
+            translationX = position.value * cell.toPx() * direction
+            scaleX = 1f + stretch
+            scaleY = 1f - stretch * 0.45f
+        }.glassSurface(colors.clearGlass, CircleShape))
+        Row(Modifier.fillMaxSize().selectableGroup()) {
+            for ((index, item) in navigationItems.withIndex()) {
+                val active = index == selected
+                val interaction = remember { MutableInteractionSource() }
+                val tint by animateColorAsState(if (active) colors.accent else colors.textSecondary, Motion.smooth(), label = "tab-tint")
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
+                        .selectable(selected = active, interactionSource = interaction, indication = null,
+                            role = Role.Tab) { onSelect(index) }
+                        .pressSpring(interaction, 0.88f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(item.second, null, tint = tint, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.height(2.dp))
+                    Text(item.first, color = tint, fontSize = 11.sp, maxLines = 1,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+                }
             }
         }
     }

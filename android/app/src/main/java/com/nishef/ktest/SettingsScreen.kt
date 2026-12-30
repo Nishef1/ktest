@@ -370,8 +370,7 @@ private fun FrontingPanel(
         s.caError?.let { Note(it, Tone.Danger) }
         s.caMessage?.let { Note(it, Tone.Good) }
         var helpOpen by rememberSaveable { mutableStateOf(false) }
-        MenuDisclosureHeader("How to install it", helpOpen) { helpOpen = !helpOpen }
-        if (helpOpen) {
+        MenuDisclosure("How to install it", helpOpen, onToggle = { helpOpen = !helpOpen }) {
             Note("After saving: Android Settings → Security & privacy → More security settings → " +
                 "Encryption & credentials → Install a certificate → CA certificate. Menu names depend on the device.")
             Note("Only apps that trust user-installed certificates accept it, and certificate pinning still applies. " +

@@ -104,7 +104,7 @@ func probeEdgeOnce(ctx context.Context, address string) bool {
 	defer raw.Close()
 	deadline, _ := ctx.Deadline()
 	_ = raw.SetDeadline(deadline)
-	conn := tls.Client(&windscribeHelloConn{Conn: raw, send: sendNewerRecord}, &tls.Config{ServerName: edgeProbeHost, NextProtos: []string{"http/1.1"}})
+	conn := tls.Client(&windscribeHelloConn{Conn: raw, send: SendNewerRecord}, &tls.Config{ServerName: edgeProbeHost, NextProtos: []string{"http/1.1"}})
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+edgeProbeHost+"/__down?bytes="+edgeProbeBytes, nil)
 	if err != nil || request.Write(conn) != nil {
 		return false

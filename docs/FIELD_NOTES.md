@@ -133,6 +133,13 @@ VPN, so it is the path's doing, not the server's or the client's.
 * Telegram: TCP did not connect to 11 of 13 data-centre addresses tried
   (149.154.0.0/16 and 91.108.0.0/16). `95.161.76.100` and `91.105.192.100`
   accepted TCP. No ClientHello method can help an address block.
+* Telegram, 2026-12-30: `95.161.76.100` completes the MTProto key exchange for
+  data centre 2, including its media connections, on ports 443, 80 and 5222.
+  It refuses data centres 1, 3, 4 and 5. Balanced, Fast and SNI Spoof now dial
+  the original data centre 2 address first and this one 400 ms later. Through
+  Fast, `149.154.167.51`, `.151` and `.222` completed the exchange. File
+  transfer in the Telegram app itself was not measured. Files kept in the other
+  data centres still need an exit such as WARP or Psiphon.
 * DNS: later the same day the system resolver path answered x.com with
   `10.10.34.36`, the filter's own address.
 * UDP: DNS (8.8.8.8, 1.1.1.1), NTP, STUN and a QUIC version probe to port 443

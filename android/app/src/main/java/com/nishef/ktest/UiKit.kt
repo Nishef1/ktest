@@ -3,7 +3,8 @@ package com.nishef.ktest
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateRectAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +30,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.runtime.mutableStateMapOf
+import kotlin.math.roundToInt
+import com.nishef.ktest.ui.theme.Motion
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Color
@@ -76,7 +86,7 @@ internal fun Modifier.pressSpring(
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 600f),
+        animationSpec = Motion.bouncy(0.34f),
         label = "press"
     )
     return graphicsLayer {
@@ -96,9 +106,10 @@ internal fun Panel(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Column(
-        modifier.fillMaxWidth().glassCard()
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+        modifier.then(if (onClick != null) Modifier.pressSpring(interaction) else Modifier).fillMaxWidth().glassCard()
+            .then(if (onClick != null) Modifier.clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick) else Modifier)
             .padding(padding),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.space12),
         content = content
@@ -227,26 +238,34 @@ internal fun SecondaryButton(
 @Composable
 internal fun IosSwitch(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val colors = LocalNoirColors.current
-    val offset by animateDpAsState(if (checked) 22.dp else 2.dp, label = "switch-thumb")
-    val track by animateColorAsState(if (checked) colors.toggle else colors.surface, label = "switch-track")
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val width by animateDpAsState(if (pressed && enabled) 32.dp else 27.dp, Motion.bouncy(0.3f), label = "switch-width")
+    val travel by animateFloatAsState(if (checked) 1f else 0f, Motion.bouncy(0.36f), label = "switch-thumb")
+    val track by animateColorAsState(if (checked) colors.toggle else colors.surface, Motion.smooth(), label = "switch-track")
     Box(
         modifier.minimumInteractiveComponentSize()
             .size(width = 51.dp, height = 31.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .clip(CircleShape).background(track)
-            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .toggleable(value = checked, interactionSource = interaction, indication = null, enabled = enabled,
+                role = Role.Switch, onValueChange = onChange)
     ) {
-        Box(Modifier.offset(x = offset, y = 2.dp).size(27.dp).shadow(3.dp, CircleShape).background(Color.White, CircleShape))
+        Box(Modifier.offset { IntOffset((2.dp + (47.dp - width) * travel).roundToPx(), 2.dp.roundToPx()) }
+            .size(width = width, height = 27.dp).shadow(3.dp, CircleShape).background(Color.White, CircleShape))
     }
 }
 
 @Composable
 internal fun Chip(label: String, selected: Boolean, onClick: () -> Unit, enabled: Boolean = true) {
     val colors = LocalNoirColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val fill by animateColorAsState(if (selected) colors.accentGlass else colors.clearGlass, Motion.smooth(), label = "chip")
     Box(
-        Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp)
-            .glassSurface(if (selected) colors.accentGlass else colors.clearGlass, CircleShape)
-            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+        Modifier.minimumInteractiveComponentSize().pressSpring(interaction, 0.93f).heightIn(min = 36.dp)
+            .glassSurface(fill, CircleShape)
+            .selectable(selected = selected, interactionSource = interaction, indication = LocalIndication.current,
+                enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .graphicsLayer { alpha = if (enabled) 1f else 0.55f }
             .padding(horizontal = DesignTokens.space14, vertical = DesignTokens.space8),
         contentAlignment = Alignment.Center
@@ -304,15 +323,25 @@ internal fun Segmented(
             maxWidth < 440.dp && options.size == 4 -> options.chunked(2)
             else -> listOf(options)
         }
-        Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.space4)) {
+        val places = remember { mutableStateMapOf<String, Rect>() }
+        val frame = remember { arrayOfNulls<LayoutCoordinates>(1) }
+        places[selected]?.let { target ->
+            val thumb by animateRectAsState(target, Motion.bouncy(), label = "segment")
+            Box(Modifier.layout { measurable, _ ->
+                val placeable = measurable.measure(Constraints.fixed(
+                    thumb.width.roundToInt().coerceAtLeast(0), thumb.height.roundToInt().coerceAtLeast(0)))
+                layout(0, 0) { placeable.place(thumb.left.roundToInt(), thumb.top.roundToInt()) }
+            }.glassSurface(colors.thumb, itemShape))
+        }
+        Column(Modifier.onPlaced { frame[0] = it }, verticalArrangement = Arrangement.spacedBy(DesignTokens.space4)) {
         for (row in rows) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DesignTokens.space4)) {
                 for ((value, label) in row) {
                     val active = value == selected
-                    val bg by animateColorAsState(if (active) colors.thumb else Color.Transparent, label = "seg")
                     Box(
                         Modifier.weight(1f).heightIn(min = 40.dp)
-                            .then(if (active) Modifier.glassSurface(bg, itemShape) else Modifier.clip(itemShape))
+                            .onPlaced { item -> frame[0]?.let { places[value] = it.localBoundingBoxOf(item) } }
+                            .clip(itemShape)
                             .selectable(selected = active, enabled = enabled, role = Role.RadioButton) { onSelect(value) }
                             .padding(horizontal = DesignTokens.space4, vertical = DesignTokens.space8),
                         contentAlignment = Alignment.Center

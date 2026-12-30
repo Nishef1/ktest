@@ -19,18 +19,25 @@ internal data class ProtocolItem(val mode: String, val method: String, val title
     val id: String get() = "$mode/$method"
 }
 
-internal data class TestResult(val ok: Boolean, val latencyMs: Long, val region: String, val detail: String) {
+internal data class TestResult(
+    val ok: Boolean, val latencyMs: Long, val region: String, val detail: String,
+    val timedOut: Boolean = false, val skipped: Boolean = false, val media: List<MediaPlatform> = emptyList()
+) {
+    val closed: List<String> get() = media.filter { it.blocked }.map { it.name }
     val badge: String
         get() = when {
+            skipped -> "Skipped"
+            timedOut -> "No answer"
             !ok -> "Failed"
             latencyMs >= 0L -> "$latencyMs ms"
             else -> "Works"
         }
     val summary: String
         get() = listOfNotNull(
-            if (ok) "Works" else "Failed",
+            if (skipped) "Skipped" else if (timedOut) "No answer in time" else if (ok) "Works" else "Failed",
             latencyMs.takeIf { ok && it >= 0L }?.let { "$it ms" },
-            region.takeIf { ok && it.isNotBlank() }?.let { "exit $it" }
+            region.takeIf { ok && it.isNotBlank() }?.let { "exit $it" },
+            closed.takeIf { ok && it.isNotEmpty() }?.let { "not fully open: ${it.joinToString(", ")}" }
         ).joinToString(" · ")
 }
 
@@ -87,13 +94,33 @@ internal fun parseTestResult(raw: String): TestResult {
     val json = runCatching { JSONObject(raw) }.getOrNull()
         ?: return TestResult(false, -1L, "", "The test returned no result")
     return TestResult(
-        json.optBoolean("ok"), json.optLong("latency_ms", -1L), json.optString("region"), json.optString("detail")
+        json.optBoolean("ok"), json.optLong("latency_ms", -1L), json.optString("region"), json.optString("detail"),
+        timedOut = json.optBoolean("timed_out"), media = parseMedia(json.optJSONArray("media"))
     )
 }
+
+private val outerMethods = mapOf(
+    "gool-h2" to "masque-h2", "mim-h2" to "masque-h2",
+    "gool-h3" to "masque-h3", "mim-h3" to "masque-h3", "wiw" to "wireguard"
+)
+
+internal fun resultWithoutTesting(item: ProtocolItem, finished: Map<String, TestResult>): TestResult? {
+    if (item.mode == "fast") return finished["balanced/auto"]?.takeUnless { it.skipped }
+    val outer = outerMethods[item.method]?.takeIf { item.mode == "aether" } ?: return null
+    val result = finished["aether/$outer"] ?: return null
+    if (result.ok || result.skipped) return null
+    return TestResult(false, -1L, "", "It runs over ${warpDetails[outer]?.first}, which did not connect just now. " +
+        "Test it here to try it on its own.", skipped = true)
+}
+
+private const val CLEANUP_WAIT_MS = 15_000L
 
 internal class ProtocolsState {
     var results by mutableStateOf<Map<String, TestResult>>(emptyMap())
     var testingId by mutableStateOf("")
+    var testingTitle by mutableStateOf("")
+    var elapsed by mutableIntStateOf(0)
+    var skipping by mutableStateOf(false)
     var testingAll by mutableStateOf(false)
     var testDone by mutableIntStateOf(0)
     var testTotal by mutableIntStateOf(0)
@@ -131,37 +158,74 @@ internal class ProtocolsState {
         results = results - items.map { it.id }.toSet()
         scope.launch {
             try {
+                val finished = mutableMapOf<String, TestResult>()
                 for (item in items) {
                     if (stopRequested) break
                     testingId = item.id
+                    testingTitle = item.title
+                    elapsed = 0
+                    skipping = false
+                    val known = resultWithoutTesting(item, finished)
+                    if (known != null) {
+                        finished[item.id] = known
+                        results = results + (item.id to known)
+                        testDone++
+                        continue
+                    }
+                    val clock = launch {
+                        while (true) {
+                            delay(1_000)
+                            elapsed++
+                        }
+                    }
                     val method = testMethod(item, preferences.getString("method_${item.mode}", null))
                     val upstream = connectionUpstream(item.mode,
                         preferences.getString("upstream_${item.mode}", "").orEmpty())
                     val result = try {
                         withContext(Dispatchers.IO) {
+                            check(Mobilebridge.awaitRouteVerification(CLEANUP_WAIT_MS)) {
+                                "The previous core is still closing. Try this one again in a moment."
+                            }
                             val options = ConnectionOptions.read(app, item.mode, method)
                             options.applyToBridge(
                                 preferences.getString("destination_family", "both") ?: "both", false, item.mode)
                             ProxyService.prepareUnderlyingNetwork(app)
                             if (stopRequested) throw CancellationException("Test stopped")
-                            parseTestResult(Mobilebridge.verifyRoute(item.mode, method, upstream,
-                                options.viaFast(item.mode), app.applicationInfo.nativeLibraryDir,
-                                app.filesDir.canonicalPath))
+                            check(!skipping) { "Skipped" }
+                            val libraries = app.applicationInfo.nativeLibraryDir
+                            val files = app.filesDir.canonicalPath
+                            parseTestResult(
+                                if (testingAll) Mobilebridge.verifyRouteQuick(item.mode, method, upstream,
+                                    options.viaFast(item.mode), libraries, files)
+                                else Mobilebridge.verifyRoute(item.mode, method, upstream,
+                                    options.viaFast(item.mode), libraries, files))
                         }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        TestResult(false, -1L, "", e.message ?: "Test failed")
+                        if (skipping) TestResult(false, -1L, "", "You skipped this one.", skipped = true)
+                        else TestResult(false, -1L, "", e.message ?: "Test failed")
+                    } finally {
+                        clock.cancel()
                     }
                     if (stopRequested) break
+                    finished[item.id] = result
                     results = results + (item.id to result)
                     testDone++
                 }
             } finally {
                 testingId = ""
+                testingTitle = ""
                 testingAll = false
+                skipping = false
             }
         }
+    }
+
+    fun skip() {
+        if (!testingAll) return
+        skipping = true
+        Mobilebridge.cancelRouteVerification()
     }
 
     fun stop() {

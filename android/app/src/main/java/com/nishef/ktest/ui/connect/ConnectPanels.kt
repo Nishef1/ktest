@@ -356,6 +356,7 @@ internal fun SiteCheckPanel(
                     color = K.muted, fontSize = 12.sp, fontFamily = K.mono)
             }
         }
+        MediaChecks(remember(report) { parseMedia(report?.optJSONArray("media")) })
         if (details && report != null) Note(report.optString("note"))
         SecondaryButton(if (checking) "Checking…" else "Check sites again", onCheck,
             Modifier.fillMaxWidth(), busy = checking, icon = KIcons.Check)

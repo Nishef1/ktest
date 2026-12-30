@@ -48,15 +48,21 @@ internal fun ProtocolList(
         if (state.testingAll) {
             Panel {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Testing ${state.testDone + 1} of ${state.testTotal}", color = K.text, fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text(state.testingTitle, color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${state.testDone + 1} of ${state.testTotal} · ${state.elapsed} s",
+                            color = K.muted, fontSize = 13.sp)
+                    }
+                    TextButton(onClick = { state.skip() }, enabled = !state.skipping) {
+                        Text(if (state.skipping) "Skipping…" else "Skip")
+                    }
                     TextButton(onClick = { state.stop() }) { Text("Stop") }
                 }
                 LinearProgressIndicator(
                     progress = { if (state.testTotal > 0) state.testDone.toFloat() / state.testTotal else 0f },
                     modifier = Modifier.fillMaxWidth(), color = K.cyan, trackColor = K.surfaceHigh
                 )
-                Note("Each tunnel is opened in turn, so this can take many minutes.")
+                Note("One that does not answer in about a minute is passed over; Tor and Psiphon get a little longer. Open a protocol to give it a longer test.")
             }
         } else {
             SecondaryButton("Test all protocols", { state.test(scope, context, preferences, items) },
@@ -104,15 +110,21 @@ private fun ProtocolRow(
             Column(Modifier.weight(1f)) {
                 Text(item.title, color = colors.textPrimary, fontSize = 17.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-                Text(item.detail, color = colors.textSecondary, fontSize = 13.sp, lineHeight = 17.sp,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val closed = result?.takeIf { it.ok }?.closed.orEmpty()
+                Text(if (closed.isEmpty()) item.detail else "Not fully open: ${closed.joinToString(", ")}",
+                    color = if (closed.isEmpty()) colors.textSecondary else colors.probing,
+                    fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(8.dp))
             if (testing) {
                 CircularProgressIndicator(Modifier.size(16.dp), color = colors.accent, strokeWidth = 2.dp)
             } else if (result != null) {
-                Text(result.badge, color = if (result.ok) colors.connected else colors.error, fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold)
+                Text(result.badge, color = when {
+                    result.skipped -> colors.textSecondary
+                    result.timedOut || (result.ok && result.closed.isNotEmpty()) -> colors.probing
+                    result.ok -> colors.connected
+                    else -> colors.error
+                }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         IconButton(onClick = onOpen, modifier = Modifier.padding(end = 4.dp).size(48.dp)) {
@@ -222,8 +234,9 @@ private fun OptimizeCard(state: ProtocolsState, editable: Boolean, onOptimize: (
         if (state.error.isNotBlank()) Note(state.error, Tone.Danger)
         if (state.report.isNotBlank() && state.optimizing.isBlank()) {
             var open by rememberSaveable { mutableStateOf(false) }
-            MenuDisclosureHeader("Test details", open) { open = !open }
-            if (open) Text(state.report, color = K.muted, fontSize = 11.sp, lineHeight = 15.sp, fontFamily = K.mono)
+            MenuDisclosure("Test details", open, onToggle = { open = !open }) {
+                Text(state.report, color = K.muted, fontSize = 11.sp, lineHeight = 15.sp, fontFamily = K.mono)
+            }
         }
     }
 }
@@ -248,18 +261,19 @@ private fun ProtocolEditor(method: String, state: ProtocolsState, preferences: S
         val own = fields.filter { it.section == section && visible(it) }
         if (own.isEmpty()) continue
         Panel {
-            if (section == SECTION_TLS) {
-                MenuDisclosureHeader(section, advancedOpen) { advancedOpen = !advancedOpen }
-            } else {
-                SectionLabel(section)
-            }
-            if (section != SECTION_TLS || advancedOpen) {
+            val editors: @Composable () -> Unit = {
                 own.forEach { field ->
                     FieldEditor(field, draft.get(field.key), enabled && (modern || field.key !in modernOnly)) { value ->
                         draft = draft.with(field.key, value)
                         error = ""
                     }
                 }
+            }
+            if (section == SECTION_TLS) {
+                MenuDisclosure(section, advancedOpen, onToggle = { advancedOpen = !advancedOpen }, content = editors)
+            } else {
+                SectionLabel(section)
+                editors()
             }
         }
     }
@@ -400,13 +414,19 @@ private fun TestCard(item: ProtocolItem, state: ProtocolsState, editable: Boolea
     }
     Panel {
         if (state.testingId == item.id) {
-            TestActivity("Testing the real connection", "Opening the tunnel and loading a page through it. This can take a few minutes.")
+            TestActivity("Testing the real connection", "${state.elapsed} s. Opening the tunnel, then loading profiles, photos and videos through it.")
             SecondaryButton("Cancel", { state.stop() }, Modifier.fillMaxWidth())
         } else {
             if (result != null) {
-                Note(result.summary, if (result.ok) Tone.Good else Tone.Danger)
+                Note(result.summary, when {
+                    result.skipped -> Tone.Info
+                    result.timedOut || (result.ok && result.closed.isNotEmpty()) -> Tone.Warn
+                    result.ok -> Tone.Good
+                    else -> Tone.Danger
+                })
                 if (result.detail.isNotBlank()) Text(result.detail, color = K.muted, fontSize = 12.sp,
                     lineHeight = 16.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                MediaChecks(result.media)
             }
             SecondaryButton("Test again", onTest,
                 Modifier.fillMaxWidth(), enabled = editable && !state.busy, icon = KIcons.Bolt)
@@ -419,8 +439,7 @@ private fun CoreLog(linkState: LinkState) {
     var open by rememberSaveable { mutableStateOf(false) }
     var log by remember { mutableStateOf("") }
     Panel {
-        MenuDisclosureHeader("Core log", open) { open = !open }
-        if (open) {
+        MenuDisclosure("Core log", open, onToggle = { open = !open }) {
             key(linkState) {
                 WhileVisible {
                     do {
