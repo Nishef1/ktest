@@ -212,6 +212,15 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
         !serviceTransitioning && canStartNativeSession(proxySnapshot, vpnSnapshot)
     val connectBlocked = protocols.busy || routeTargets.busy || scanBusy || settings.connectionTaskBusy || tools.networkTaskBusy ||
         proxySnapshot.cleanupPending || vpnSnapshot.cleanupPending
+    val blockedReason = when {
+        protocols.optimizing.isNotBlank() -> "Protocol settings are being optimized. Cancel that in Protocols to connect now."
+        protocols.busy -> "A protocol test is running. Stop it in Protocols to connect now."
+        scanBusy -> "A CDN scan is running. Stop it in Tools before connecting."
+        tools.networkTaskBusy -> "A network check is running in Tools. Connect when it finishes."
+        routeTargets.busy || settings.connectionTaskBusy -> "A task is running in Settings. Connect when it finishes."
+        connectBlocked -> "The last connection is still closing."
+        else -> ""
+    }
     val canStartOffline: () -> Boolean = {
         !protocols.busy && !settings.connectionTaskBusy && !tools.networkTaskBusy && !tools.cdnStarting && !tools.cdnMonitoring &&
             !tools.cdnStatus.optBoolean("running") && !routeTargets.busy &&
@@ -493,7 +502,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                             nativeMethod = proxySnapshot.activeSettings?.requestedMethod ?: nativeMethod,
                             upstream = proxySnapshot.activeSettings?.requestedUpstream ?: connectionUpstream(activeMode.id, upstream),
                             error = error, onDismissError = { error = null; ProxyService.lastError = null },
-                            connectBlocked = connectBlocked, scanBusy = scanBusy,
+                            connectBlocked = connectBlocked, blockedReason = blockedReason,
                             routeReport = routeReport.takeIf { appState.routeReportSession == proxySnapshot.connectedAt && running }, checkingRoute = checkingRoute,
                             onCheckRoute = checkSites,
                             coverage = effectiveCoverage, vpnActive = vpnState == "tun_running_unverified",

@@ -114,6 +114,10 @@ jobs:
           tar -xzf aether-dist/aether-android-arm64.tar.gz -C aether-dist LICENSES
           mkdir -p android/app/src/main/assets/third_party/aether
           cp -R aether-dist/LICENSES/. android/app/src/main/assets/third_party/aether/
+      - name: Build pinned Lantern core
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/30.0.16248370"
+          bash android/scripts/build-lantern-core.sh arm64-v8a
       - name: Validate Go mobile API
         run: |
           gofmt -w mobilebridge
@@ -175,11 +179,15 @@ jobs:
           for ABI in arm64-v8a; do
             unzip -Z1 "$APK" | grep -Fx "lib/$ABI/libgojni.so"
             unzip -Z1 "$APK" | grep -Fx "lib/$ABI/libhev-socks5-tunnel.so"
-            for CORE in aether psiphon-tunnel-core lyrebird ciadpi xray; do
+            for CORE in aether psiphon-tunnel-core lyrebird ciadpi xray lantern; do
               unzip -Z1 "$APK" | grep -Fx "lib/$ABI/lib$CORE.so"
             done
           done
           python3 android/scripts/prepare-native-cores.py --abis arm64-v8a --verify-apk "$APK"
+          cmp <(unzip -p "$APK" lib/arm64-v8a/liblantern.so) android/app/src/main/jniLibs/arm64-v8a/liblantern.so
+          for NOTICE in LICENSE SOURCE.txt DEPENDENCIES.txt; do
+            unzip -Z1 "$APK" | grep -Fx "assets/third_party/lantern/$NOTICE"
+          done
           mkdir -p android/dist
           cp "$APK" "android/dist/KTest-Connection-android-arm64-v8a-v${{ steps.version.outputs.name }}.apk"
           sha256sum android/dist/*.apk

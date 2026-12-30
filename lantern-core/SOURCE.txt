@@ -1,0 +1,12 @@
+Lantern core shipped with KTest
+
+This executable is a small command line program around Radiance, the client
+library published by the Lantern project under the GNU General Public License,
+version 3. It is not an official Lantern release and the Lantern project does
+not endorse it. KTest runs it as a separate process.
+
+Program source:  https://github.com/Nishef1/ktest/tree/main/lantern-core
+Library source:  https://github.com/getlantern/radiance
+Library commit:  7c7c116dcef325025021f3fe98e2c24aad7210a8
+Exact versions of every dependency: go.mod and go.sum next to the program source
+Service terms:   https://lantern.io/en/terms

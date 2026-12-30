@@ -1,6 +1,11 @@
 package com.nishef.ktest
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -56,7 +61,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nishef.ktest.ui.theme.LocalNoirColors
-import com.nishef.ktest.ui.theme.glassRim
 import com.nishef.ktest.ui.theme.glassSurface
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -114,7 +118,6 @@ internal fun ConnectHero(
         heroFailed -> "Connection failed"
         state == LinkState.Active -> "Not confirmed"
         state == LinkState.Unavailable -> "Not available"
-        connectBlocked -> "Paused"
         else -> "Not connected"
     }
 
@@ -208,18 +211,27 @@ internal fun ConnectHero(
             }
         }
 
-        Column(Modifier.fillMaxWidth().glassCard().padding(bottom = 12.dp)) {
-        Box(Modifier.fillMaxWidth().height(156.dp)) {
-            FlagStage(countryCode, connected, heroFailed, Modifier.matchParentSize().padding(10.dp))
-            if (connected && code.isNotBlank()) {
-                HeroChip(
-                    listOf(cityName.substringBefore('(').trim(), countryLabel(code))
-                        .filter { it.isNotBlank() }.distinct().joinToString(", "),
-                    Modifier.align(Alignment.BottomStart).padding(10.dp)
-                )
-            }
-            if (connected && rttMs > 0L) {
-                HeroChip("$rttMs ms", Modifier.align(Alignment.TopEnd).padding(10.dp))
+        Column(Modifier.fillMaxWidth().glassCard().padding(vertical = 12.dp)) {
+        AnimatedVisibility(
+            connected,
+            enter = expandVertically(Motion.bouncy(0.5f), expandFrom = Alignment.Top) + fadeIn(Motion.smooth()),
+            exit = shrinkVertically(Motion.smooth(), shrinkTowards = Alignment.Top) + fadeOut(Motion.smooth(0.2f))
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                FlagStage(countryCode, Modifier.fillMaxWidth().height(136.dp).padding(horizontal = 10.dp).padding(top = 12.dp))
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        listOf(cityName.substringBefore('(').trim(), if (code.isNotBlank()) countryLabel(code) else "")
+                            .filter { it.isNotBlank() }.distinct().joinToString(", "),
+                        color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                    )
+                    if (rttMs > 0L) Text("$rttMs ms", color = colors.textSecondary, fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium)
+                }
             }
         }
 
@@ -344,7 +356,6 @@ private fun ConnectButton(
         stopping -> "Stopping…"
         failed -> "Retry"
         state == LinkState.Unavailable -> "Unavailable"
-        connectBlocked -> "Wait…"
         else -> "Connect"
     }
     val fill by animateColorAsState(
@@ -385,26 +396,10 @@ private fun ConnectButton(
 }
 
 @Composable
-private fun HeroChip(text: String, modifier: Modifier) {
-    val colors = LocalNoirColors.current
-    Text(
-        text,
-        color = colors.textPrimary,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier.clip(CircleShape).background(colors.sheet.copy(alpha = 0.88f)).glassRim(CircleShape)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-    )
-}
-
-@Composable
-private fun FlagStage(countryCode: String, connected: Boolean, failed: Boolean, modifier: Modifier) {
+private fun FlagStage(countryCode: String, modifier: Modifier) {
     val colors = LocalNoirColors.current
     val code = countryCode.trim().uppercase(Locale.US)
     val flag = remember(code) { buildFlagMatrix(code, FLAG_COLS, FLAG_ROWS) }
-    val rest = colors.textSecondary.copy(alpha = 0.18f)
     val paleDot = if (colors.canvas.luminance() > 0.5f) Color(0xFFCFCFD8) else null
     Canvas(modifier) {
         val pitch = min(size.width / FLAG_COLS, size.height / FLAG_ROWS)
@@ -413,12 +408,8 @@ private fun FlagStage(countryCode: String, connected: Boolean, failed: Boolean, 
         val startY = (size.height - pitch * FLAG_ROWS) / 2f + pitch / 2f
         for (row in 0 until FLAG_ROWS) {
             for (column in 0 until FLAG_COLS) {
-                val color = when {
-                    connected && flag != null -> flag[row * FLAG_COLS + column]
-                    connected -> colors.connected.copy(alpha = if ((row + column) % 2 == 0) 1f else 0.6f)
-                    failed -> colors.error.copy(alpha = 0.35f)
-                    else -> rest
-                }
+                val color = flag?.get(row * FLAG_COLS + column)
+                    ?: colors.connected.copy(alpha = if ((row + column) % 2 == 0) 1f else 0.6f)
                 drawCircle(if (paleDot != null && color.alpha == 1f && color.luminance() > 0.8f) paleDot else color, pitch * 0.34f, Offset(startX + column * pitch, startY + row * pitch))
             }
         }

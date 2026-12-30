@@ -171,15 +171,15 @@ internal fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRef
         "ipv6" -> listOf("ipv6" to "v6")
         else -> listOf("ipv4" to "v4", "ipv6" to "v6")
     }
-    Panel(padding = 12.dp) {
-        Column {
+    Panel(padding = 0.dp) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionLabel("IP & country")
             Spacer(Modifier.weight(1f))
-            if (busy) Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            if (busy) Box(Modifier.offset(x = 10.dp).size(40.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(16.dp), color = K.mint, strokeWidth = 2.dp)
             }
-            else IconButton(onClick = { refresh++ }, enabled = canRefresh, modifier = Modifier.size(40.dp)) {
+            else IconButton(onClick = { refresh++ }, enabled = canRefresh, modifier = Modifier.offset(x = 10.dp).size(40.dp)) {
                 Icon(KIcons.Refresh, "Check IP again", tint = K.muted, modifier = Modifier.size(20.dp))
             }
         }
@@ -190,8 +190,13 @@ internal fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRef
             if (!missing) IpRow(if (connected) "Before $shortName" else "IP$shortName", direct, K.muted,
                 placeholder = if (busyDirect) "Checking…" else if (before != null || !directError.isNullOrBlank())
                     "Not available" else "Not checked")
-            if (connected) IpRow("Exit $shortName", exit, if (exit != null) K.mint else K.amber,
+            val unchanged = exit != null && direct?.optString("ip").orEmpty().isNotBlank() &&
+                exit.optString("ip") == direct?.optString("ip")
+            if (connected) IpRow("Exit $shortName", exit,
+                if (exit == null) K.amber else if (unchanged) K.text else K.mint,
                 placeholder = if (exitBusy) "Checking…" else "Not verified")
+            if (connected && unchanged) Text("Sites see your own address. This route opens blocked sites without changing it.",
+                color = K.muted, fontSize = 12.sp, lineHeight = 16.sp)
             val failure = if (connected) checkedExit?.optString("${key}_error")
                 else before?.optString("${key}_error")
             if (!failure.isNullOrBlank() && (key == "ipv4" || families.size == 1)) {

@@ -65,7 +65,7 @@ internal fun ConnectScreen(
     servicePhase: String, connectedAt: Long,
     nativeMethod: String, upstream: String,
     error: String?, onDismissError: () -> Unit,
-    connectBlocked: Boolean, scanBusy: Boolean,
+    connectBlocked: Boolean, blockedReason: String,
     routeReport: JSONObject?, checkingRoute: Boolean, onCheckRoute: () -> Unit,
     coverage: String, vpnActive: Boolean, vpnReport: JSONObject, ipv6RouteInstalled: Boolean, onCoverage: (String) -> Unit,
     destinationFamily: String,
@@ -101,7 +101,7 @@ internal fun ConnectScreen(
             exit = fadeOut(Motion.smooth(0.2f)) + shrinkVertically(Motion.smooth())) {
             Banner(error.orEmpty(), Tone.Danger, onDismissError)
         }
-        if (scanBusy) Note("A CDN scan is running. Stop it in Tools before connecting.", Tone.Warn)
+        if (blockedReason.isNotBlank() && state == LinkState.Idle) Note(blockedReason, Tone.Warn)
         if (activeMode.id == "sni-spoof") {
             Note("SNI Spoof keeps your ISP address. Only TCP is supported.", Tone.Warn)
         }

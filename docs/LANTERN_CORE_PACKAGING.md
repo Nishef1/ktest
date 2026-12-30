@@ -1,48 +1,52 @@
-# Packaging the Lantern core
+# The Lantern core
 
-No workflow or script in this repository builds or downloads a Lantern core, so
-released APKs and Windows bundles do not contain one. The app says so on the
-Connect screen. This page lists what a binary must satisfy before it can be
-added.
+Android builds contain `liblantern.so`, a position-independent executable built
+from [`lantern-core/`](../lantern-core). It wraps
+[Radiance](https://github.com/getlantern/radiance), the client library of the
+Lantern project, at commit `7c7c116dcef325025021f3fe98e2c24aad7210a8`. Windows
+bundles do not contain it.
 
-## Location
+## License and terms
 
-| Platform | File |
-| --- | --- |
-| Android | `android/app/src/main/jniLibs/arm64-v8a/liblantern.so` |
-| Windows | `lantern.exe` in the directory passed as the library directory |
+Radiance is GPL-3.0, so `lantern-core/` is GPL-3.0 too and runs as a separate
+process. The APK carries the license, the source location and the notices of all
+dependencies in `assets/third_party/lantern/`.
 
-Android extracts it to `nativeLibraryDir` (`useLegacyPackaging = true`) and runs
-it from there. Never copy it into writable app storage.
+[Lantern's terms](https://lantern.io/en/terms) allow personal, non-commercial
+use of the service and give no right to its logo or trademarks. They neither
+allow nor forbid other clients explicitly. KTest uses the name only to say which
+network this is.
 
-## Binary contract
+## What the program does
 
-- A position-independent **executable** for the ABI, not a shared library; only
-  the name ends in `.so`.
-- Every `PT_LOAD` segment aligned to at least 16384 bytes on arm64.
-- Accepts `--data`, `--device-id`, `--locale`, `--timezone`, `--log-level`,
-  `--socks host:port`, `--wait 95s`, and optionally
-  `--country CC --fallback-auto`.
-- `--fetch-only` writes `config.json` into `--data` and exits.
-- Serves SOCKS5 on the `--socks` address once connected.
-- Reports a failed country as a line starting `@nd COUNTRY` that contains
-  `failed=`.
+- `--data`, `--device-id`, `--locale`, `--timezone`, `--log-level`, `--socks
+  host:port`, `--wait 95s`, and optionally `--country CC --fallback-auto`.
+- Builds with the upstream `novpn` tag, so it opens a local proxy and no TUN.
+- Sends no telemetry consent and turns off traffic sharing through the device.
+- Opens the proxy port only after the tunnel starts, then prints `@nd READY`.
+- On Android, gives sing-box a fixed description of the default network, because
+  Android denies netlink to apps. The app itself restarts the core when the
+  network changes.
+- Prints `@nd COUNTRY requested=CC failed=no-server` when Lantern assigned no
+  server in that country within five seconds.
 
-`internal/lantern/runner_test.go` exercises the process side of this contract
-with a fake core.
+## Exit country
 
-## Adding it in CI
+The preferred country goes to Lantern through the client's own setting. On
+2026-12-30 free users in Iran who asked for US or NL were still given only
+German servers. With no preference, one answer also held NL, PL and SE. Treat
+the choice as a preference.
 
-In `.github/workflows/android-build.yml` (not the Aether 16 KB workflow), before
-the Gradle step:
+KTest uses one device identifier per installation. An earlier design collected
+servers with several identifiers and made-up locations; it was removed because
+it loads a free service and gets around its server assignment.
 
-1. Fetch or build the core from a source pinned by commit and SHA-256, with its
-   license copied into `android/app/src/main/assets/third_party/lantern/`.
-2. Check the ELF contract with `check_elf` from
-   `android/scripts/prepare-native-cores.py` (machine 183, 64 bits, minimum load
-   alignment 16384).
-3. Place it at the path above and add `**/liblantern.so` to
-   `jniLibs.keepDebugSymbols` in `android/app/build.gradle.kts`, so Gradle does
-   not rewrite the pinned bytes.
+## Building
 
-Choosing the upstream source and license is an open decision.
+`android/scripts/build-lantern-core.sh arm64-v8a` builds the program, checks its
+ELF header and 16 KB alignment, and writes the notices. Both Android workflows
+run it. The dependency versions are fixed by `lantern-core/go.sum`.
+
+To update, change the commit with `go get
+github.com/getlantern/radiance@<commit>` in `lantern-core/`, copy the `replace`
+lines from the new Radiance `go.mod`, and update `SOURCE.txt` and this page.

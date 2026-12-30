@@ -12,3 +12,4 @@ android/app/libs/
 
 # Runtime state Aether Tor writes into the working directory.
 /aether-tor/
+android/app/src/main/assets/third_party/lantern/

@@ -81,7 +81,8 @@ android {
     packaging {
         jniLibs.useLegacyPackaging = true
         jniLibs.keepDebugSymbols += setOf(
-            "**/libaether.so", "**/libpsiphon-tunnel-core.so", "**/liblyrebird.so", "**/libciadpi.so", "**/libxray.so"
+            "**/libaether.so", "**/libpsiphon-tunnel-core.so", "**/liblyrebird.so", "**/libciadpi.so", "**/libxray.so",
+            "**/liblantern.so"
         )
     }
 

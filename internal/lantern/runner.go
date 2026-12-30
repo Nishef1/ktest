@@ -30,7 +30,6 @@ type Options struct {
 type Instance struct {
 	Addr    string
 	Country string
-	Pinned  bool
 
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -71,9 +70,6 @@ func (i *Instance) Done() <-chan struct{} {
 	return i.done
 }
 
-// Start launches Lantern with a dedicated data directory, optional country
-// pool pinning (with --fallback-auto), and waits until its local SOCKS5 port
-// accepts TCP connections.
 func Start(parent context.Context, opts Options) (*Instance, error) {
 	if strings.TrimSpace(opts.Binary) == "" {
 		return nil, errors.New("lantern binary is missing from this build")
@@ -90,23 +86,8 @@ func Start(parent context.Context, opts Options) (*Instance, error) {
 	}
 	country := NormalizeCountry(opts.Country)
 	dataDir := filepath.Join(opts.StateDir, "lantern")
-	if country != "" {
-		dataDir = filepath.Join(opts.StateDir, "lantern-"+country)
-	}
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, err
-	}
-
-	lists := NewListManager(opts.Binary, filepath.Join(opts.StateDir, "lantern-lists"), logFn)
-	pinned := false
-	if country != "" {
-		pinned = lists.Prepare(parent, country, dataDir)
-		if err := parent.Err(); err != nil {
-			return nil, err
-		}
-		if !pinned {
-			logFn("lantern: no " + country + " server returned right now; using automatic selection")
-		}
 	}
 
 	deviceID, err := EnsureDeviceID(dataDir)
@@ -138,7 +119,7 @@ func Start(parent context.Context, opts Options) (*Instance, error) {
 		"--socks", addr,
 		"--wait", fmt.Sprintf("%ds", int(waitBudget.Seconds())),
 	}
-	if pinned && country != "" {
+	if country != "" {
 		args = append(args, "--country", country, "--fallback-auto")
 	}
 
@@ -156,7 +137,6 @@ func Start(parent context.Context, opts Options) (*Instance, error) {
 	inst := &Instance{
 		Addr:    addr,
 		Country: country,
-		Pinned:  pinned,
 		cancel:  cancel,
 		done:    make(chan struct{}),
 	}
@@ -169,9 +149,6 @@ func Start(parent context.Context, opts Options) (*Instance, error) {
 			line := strings.TrimSpace(sc.Text())
 			if line == "" {
 				continue
-			}
-			if country != "" && strings.HasPrefix(line, "@nd COUNTRY") && strings.Contains(line, "failed=") {
-				lists.Forget(country)
 			}
 			logFn("lantern: " + line)
 		}

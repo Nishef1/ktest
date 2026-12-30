@@ -398,9 +398,9 @@ private fun LanternSettings(editable: Boolean, method: String, onMethod: (String
     }
     Panel {
         SectionLabel("Exit")
-        CountryPicker(method, onMethod, "Exit country", editable, defaultValue = "auto", allowed = countries)
+        CountryPicker(method, onMethod, "Preferred country", editable, defaultValue = "auto", allowed = countries)
         if (!ready) Note("The Lantern core is not included in this build.", Tone.Warn)
-        else Note("Another country is tried if the selected one stalls; check the exit after connecting.")
+        else Note("Lantern assigns servers to free users. Your country is used only when Lantern offers it, so check the exit after connecting.")
     }
 }
 

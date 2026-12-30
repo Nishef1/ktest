@@ -45,6 +45,10 @@ jobs:
           tar -xzf aether-dist/aether-android-x86_64.tar.gz -C aether-dist LICENSES
           mkdir -p android/app/src/main/assets/third_party/aether
           cp -R aether-dist/LICENSES/. android/app/src/main/assets/third_party/aether/
+      - name: Build pinned Lantern core
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/30.0.16248370"
+          bash android/scripts/build-lantern-core.sh x86_64
       - name: Build Go mobile AAR
         run: |
           export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/30.0.16248370"
