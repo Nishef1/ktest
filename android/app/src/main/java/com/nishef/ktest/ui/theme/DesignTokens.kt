@@ -122,7 +122,6 @@ object DesignTokens {
     /** Ambient liquid-glass lagoon orbs rendered behind frosted panes. */
     val glassAmbientTop = Color(0xFF0A4DA6)
     val glassAmbientMid = Color(0xFF0E7490)
-    val glassAmbientBottom = Color(0xFF06253A)
 
     /** Light variant; accent/status colors are darkened for contrast on light surfaces. */
     val light = NoirColors(
@@ -156,11 +155,7 @@ object DesignTokens {
     val space10 = 10.dp
     val space12 = 12.dp
     val space14 = 14.dp
-    val space16 = 16.dp
     val space18 = 18.dp
-    val space20 = 20.dp
-    val space24 = 24.dp
-    val space32 = 32.dp
 
     // Corner radii.
     val radius8 = 8.dp

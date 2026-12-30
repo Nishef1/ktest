@@ -9,14 +9,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,7 +55,6 @@ import com.nishef.ktest.ui.theme.AppTheme
 import com.nishef.ktest.ui.theme.DesignTokens
 import com.nishef.ktest.ui.theme.LocalAppTheme
 import com.nishef.ktest.ui.theme.LocalNoirColors
-import com.nishef.ktest.ui.theme.NoirTheme
 
 /**
  * Legacy static palette, kept so screens that still reference `K.*` compile
@@ -155,12 +152,6 @@ internal fun Modifier.glassInnerLip(
     }
 }
 
-/** Legacy entry point; delegates to [NoirTheme] with the default Glass theme. */
-@Composable
-internal fun KTheme(content: @Composable () -> Unit) {
-    NoirTheme(AppTheme.Glass, content)
-}
-
 @Composable
 internal fun Panel(
     modifier: Modifier = Modifier,
@@ -196,17 +187,6 @@ internal fun Panel(
         verticalArrangement = Arrangement.spacedBy(DesignTokens.space12),
         content = content
     )
-}
-
-/** Card container for new code; same visuals as [Panel], named for the token role. */
-@Composable
-internal fun NoirCard(
-    modifier: Modifier = Modifier,
-    padding: Dp = DesignTokens.space18,
-    onClick: (() -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Panel(modifier = modifier, padding = padding, onClick = onClick, content = content)
 }
 
 @Composable
@@ -264,29 +244,6 @@ internal fun Tag(text: String, color: Color = Color.Unspecified) {
         modifier = Modifier.clip(RoundedCornerShape(DesignTokens.radius8))
             .background(resolvedColor.copy(alpha = .1f))
             .padding(horizontal = DesignTokens.space8, vertical = DesignTokens.space4))
-}
-
-/** Monospace technical badge for protocol names, addresses, versions and the like. */
-@Composable
-internal fun MonoBadge(text: String, color: Color = Color.Unspecified, dot: Boolean = false) {
-    val colors = LocalNoirColors.current
-    val resolvedColor = if (color == Color.Unspecified) colors.accent else color
-    Row(
-        Modifier.clip(RoundedCornerShape(DesignTokens.radius8))
-            .background(resolvedColor.copy(alpha = .1f))
-            .border(DesignTokens.hairline, resolvedColor.copy(alpha = .25f),
-                RoundedCornerShape(DesignTokens.radius8))
-            .padding(horizontal = DesignTokens.space8, vertical = DesignTokens.space4),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (dot) {
-            Box(Modifier.size(6.dp).background(resolvedColor, CircleShape))
-            Spacer(Modifier.width(DesignTokens.space6))
-        }
-        Text(text, color = resolvedColor, fontSize = DesignTokens.textCaption,
-            fontFamily = K.mono, fontWeight = FontWeight.SemiBold,
-            letterSpacing = DesignTokens.trackingPill)
-    }
 }
 
 @Composable
@@ -436,115 +393,6 @@ internal fun Segmented(
                 }
             }
         }
-        }
-    }
-}
-
-/** Pill-shaped single-choice control for 2–4 short options; see [Segmented] for the boxed variant. */
-@Composable
-internal fun SegmentedPills(
-    options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit,
-    enabled: Boolean = true, modifier: Modifier = Modifier
-) {
-    val colors = LocalNoirColors.current
-    Row(
-        modifier.fillMaxWidth().selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(DesignTokens.space8)
-    ) {
-        for ((value, label) in options) {
-            val active = value == selected
-            val bg by animateColorAsState(
-                if (active) colors.accent.copy(alpha = .14f) else Color.Transparent, label = "pill")
-            Box(
-                Modifier.weight(1f).heightIn(min = DesignTokens.touchTarget)
-                    .clip(CircleShape).background(bg)
-                    .border(DesignTokens.hairline,
-                        if (active) colors.accent.copy(alpha = .45f) else colors.border, CircleShape)
-                    .selectable(selected = active, enabled = enabled, role = Role.RadioButton) { onSelect(value) }
-                    .padding(horizontal = DesignTokens.space8, vertical = DesignTokens.space8),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(label, fontSize = DesignTokens.textBodySmall,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    color = when {
-                        !enabled -> colors.textSecondary.copy(alpha = .6f)
-                        active -> colors.accent
-                        else -> colors.textSecondary
-                    })
-            }
-        }
-    }
-}
-
-/**
- * Modal bottom-sheet single-choice selector. The caller owns visibility:
- * compose this only while the sheet should be shown, and hide it from
- * [onSelect]/[onDismiss]. Options are value-to-label pairs, as in [Segmented].
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun BottomSheetSelector(
-    title: String,
-    options: List<Pair<String, String>>,
-    selected: String,
-    onSelect: (String) -> Unit,
-    onDismiss: () -> Unit,
-    subtitle: String? = null,
-    enabled: Boolean = true
-) {
-    val colors = LocalNoirColors.current
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.card,
-        contentColor = colors.textPrimary,
-        scrimColor = DesignTokens.scrim
-    ) {
-        Column(
-            Modifier.fillMaxWidth().heightIn(max = 620.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = DesignTokens.space18)
-                .padding(bottom = DesignTokens.space24),
-            verticalArrangement = Arrangement.spacedBy(DesignTokens.space8)
-        ) {
-            Text(title, color = colors.textPrimary, fontSize = DesignTokens.textSheetTitle,
-                fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
-            if (subtitle != null) {
-                Text(subtitle, color = colors.textSecondary,
-                    fontSize = DesignTokens.textBodySmall, lineHeight = DesignTokens.lineMedium)
-            }
-            Spacer(Modifier.height(DesignTokens.space4))
-            for ((value, label) in options) {
-                val isSelected = value == selected
-                val shape = RoundedCornerShape(DesignTokens.radius18)
-                Row(
-                    Modifier.fillMaxWidth().clip(shape)
-                        .background(if (isSelected) colors.accent.copy(alpha = .08f) else colors.canvas)
-                        .border(DesignTokens.hairline,
-                            if (isSelected) colors.accent.copy(alpha = .45f) else colors.border, shape)
-                        .clickable(enabled = enabled, role = Role.RadioButton) { onSelect(value) }
-                        .semantics { this.selected = isSelected }
-                        .heightIn(min = DesignTokens.touchTarget)
-                        .padding(DesignTokens.space14),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        Modifier.size(DesignTokens.iconMd).clip(CircleShape)
-                            .border(2.dp, if (isSelected) colors.accent else colors.border, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isSelected) Box(Modifier.size(8.dp).background(colors.accent, CircleShape))
-                    }
-                    Spacer(Modifier.width(DesignTokens.space12))
-                    Text(label, fontSize = DesignTokens.textButton,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (enabled) colors.textPrimary
-                            else colors.textSecondary.copy(alpha = .6f),
-                        modifier = Modifier.weight(1f))
-                    if (isSelected) Tag("Selected", colors.accent)
-                }
-            }
         }
     }
 }
