@@ -1,10 +1,10 @@
 {
-  "version": "v2.4.0",
+  "version": "v2.5.4",
   "repository": "https://github.com/patterniha/Aether",
   "abis": {
     "arm64-v8a": {
       "archive": "aether-android-arm64.tar.gz",
-      "sha256": "2857c8ec11090bacb40c94dc1126af1abb59d8270e86992fc239affb61dd2f48",
+      "sha256": "d0e3ed3a96d23f1c53e6f277cecc27492a9383cbc9db60e0e9c40550dbb0a1f7",
       "machine": 183,
       "bits": 64,
       "min_load_alignment": 16384,
@@ -12,23 +12,23 @@
         {
           "source": "aether",
           "name": "libaether.so",
-          "sha256": "1c36661a7b06d79f9b5caeaefc68a50d33d47bfe437ac082e699498a5b326c13"
+          "sha256": "ec102d8814cd4fe856a8a456076d2132ebc24f2d1a46060342fc6dbb349996d4"
         },
         {
           "source": "pt/psiphon-tunnel-core",
           "name": "libpsiphon-tunnel-core.so",
-          "sha256": "7cab04ebf82ceed76ae53b99c306db26233b80825b930e2e7288f07a4087387a"
+          "sha256": "a9a2114fedc2e5399230771463bd053ad9da1d125f96ef4be84a7c48264dc62a"
         },
         {
           "source": "pt/lyrebird",
           "name": "liblyrebird.so",
-          "sha256": "185cdbcfb8189cb502e841bc21ee5e19545bd0c4699bb656d21028ef5eacbd73"
+          "sha256": "c8c37a0af978d83220405eee697543001dcf5f878fdd61213e0179a629fec586"
         }
       ]
     },
     "armeabi-v7a": {
       "archive": "aether-android-armv7.tar.gz",
-      "sha256": "d3d37017151c482e04eab857f87e212ba39eb6f5694f31f6e307d1d2e987b75b",
+      "sha256": "679f6eee61ece736e7ec907df8c8f53709155979260c162df39045f9ec4cb0a2",
       "machine": 40,
       "bits": 32,
       "min_load_alignment": 4096,
@@ -36,43 +36,46 @@
         {
           "source": "aether",
           "name": "libaether.so",
-          "sha256": "91c984e44c0084592c82b3727076ce263248d293f3e7e2f20f01d1a98f2191dc"
+          "sha256": "16a935b24eeeb2a4151824956c59b2c703744b35a0ad5e2be4e42466dc028080"
         },
         {
           "source": "pt/psiphon-tunnel-core",
           "name": "libpsiphon-tunnel-core.so",
-          "sha256": "719bf754d197ecb2b320e6251ace79109dc1972c6675206950bf8cb5a55f03ca"
+          "sha256": "36ad273fde4bc88f557fe2328328ab664f731cd1483dc17daa0aa2be5268f4b1"
         },
         {
           "source": "pt/lyrebird",
           "name": "liblyrebird.so",
-          "sha256": "9745d7799856c6993aae01ebd657472dce9e1049962eb820b6f525873b9cf667"
+          "sha256": "886986ac528cffafad6487fc153765162436d199b0cc5c9ee3b4cdf39356570e"
         }
       ]
     },
     "x86_64": {
       "archive": "aether-android-x86_64.tar.gz",
-      "sha256": "7ec197b85d157e4c38e68d181c28bd15d4f02e59f23fcf508d4b92e14e7d7bca",
+      "sha256": "194386aa77f9ec76d986718f894b07fd35e0e5dfb521f50eb1047b28789665ca",
       "machine": 62,
       "bits": 64,
-      "min_load_alignment": 4096,
+      "min_load_alignment": 16384,
       "files": [
         {
           "source": "aether",
           "name": "libaether.so",
-          "sha256": "43cef6e91a25ef985e7deec6c1407471d4c3e7b48b9054584d6dd3428f92def0"
+          "sha256": "d9c27f06037de464882218706f29b2fa85986e3f5f528c107f37fe3c70c44ac8"
         },
         {
           "source": "pt/psiphon-tunnel-core",
           "name": "libpsiphon-tunnel-core.so",
-          "sha256": "0ffe5cf61bb12bf14310c1dd24ba6af0b15475baf52291121af793508129484f"
+          "sha256": "eff3a4be0c90c2c898851da86c0d115bcd046a959329a0e8ac0da20ebd2435e1"
         },
         {
           "source": "pt/lyrebird",
           "name": "liblyrebird.so",
-          "sha256": "cad26f72e7e6411e514131da7b0d477cbb2e248bb0c989a6bce6e4d4ce9dbd13"
+          "sha256": "7811ac480815afeb9966169e28e436d1746b65161ff6837c7d5fc9eadea47ea8"
         }
       ]
     }
-  }
+  },
+  "asset_repository": "https://github.com/Nishef1/ktest",
+  "asset_tag": "aether-android-v2.5.4-16k",
+  "source_commit": "84b2eb3c1a7d8f6135c5b1d40bb71baa0ecfaa6c"
 }
