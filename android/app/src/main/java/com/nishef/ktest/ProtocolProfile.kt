@@ -49,7 +49,7 @@ internal val protocolFields: List<ProtocolField> = listOf(
         hint = "Also tries going through Psiphon. off or DE"),
     ProtocolField("sni_spoof_domain", "SNI spoof decoy domain", FieldKind.Text, SECTION_TLS,
         hint = "A harmless domain the filter sees. Blank is off"),
-    ProtocolField("masque_country", "Accept only this exit country", FieldKind.ExitCountry, SECTION_ROUTE),
+    ProtocolField("masque_country", "MASQUE: accept only this country", FieldKind.ExitCountry, SECTION_ROUTE),
     ProtocolField("wg_country", "WireGuard: accept only this country", FieldKind.ExitCountry, SECTION_ROUTE),
     ProtocolField("mim_country", "MASQUE-in-MASQUE: accept only this country", FieldKind.ExitCountry, SECTION_ROUTE),
     ProtocolField("wiw_country", "WARP-in-WARP: accept only this country", FieldKind.ExitCountry, SECTION_ROUTE),

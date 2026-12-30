@@ -519,6 +519,9 @@ func compareAetherNativeRoute(nativeDir, privateDir, method string, deep bool) (
 	} else {
 		profiles = transportComparisonCandidates(ready, method, scanLimit)
 	}
+	if len(ready) == 0 {
+		return "", nil, errors.New("Connect with this protocol once, then run Optimize. It needs the WARP registration that the first connection creates")
+	}
 	if len(profiles) == 0 {
 		return "", nil, errors.New("no compatible candidates; check saved settings, set the tested option to Auto, and connect the selected transport once first")
 	}
