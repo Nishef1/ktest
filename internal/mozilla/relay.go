@@ -102,12 +102,6 @@ func (r *Relay) Cancel() {
 	_ = r.ln.Close()
 }
 
-// Stop closes the listener and waits for the accept loop to exit.
-func (r *Relay) Stop() {
-	r.Cancel()
-	<-r.done
-}
-
 // Done is closed when the relay listener has exited.
 func (r *Relay) Done() <-chan struct{} {
 	return r.done

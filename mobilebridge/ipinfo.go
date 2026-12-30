@@ -31,12 +31,6 @@ func validIPFamily(family string) bool {
 	return family == "ipv4" || family == "ipv6" || family == "both"
 }
 
-// PublicIP retains the earlier one-address contract, explicitly checking IPv4.
-// Call PublicIPForFamily to inspect IPv6 or both families independently.
-func PublicIP(viaConnection bool) (string, error) {
-	return PublicIPForFamily(viaConnection, "ipv4")
-}
-
 // PublicIPForFamily measures the observed public IP via an IPv4-only,
 // IPv6-only or independent dual-family HTTPS trace. A missing family is NOT
 // substituted with another. "both" may return a partial report with the

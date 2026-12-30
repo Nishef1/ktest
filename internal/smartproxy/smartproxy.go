@@ -194,7 +194,6 @@ type Config struct {
 // Event reports a connection outcome, or unverified TCP establishment.
 type Event struct {
 	UDP         bool // association/result only; no payload, host logging or per-datagram event
-	Probe       bool // internal calibration listener; never counts as user activity
 	Host        string
 	Site        string // grouped domain for aggregate reporting; never the exact history key
 	Port        string
@@ -403,19 +402,6 @@ func (p *Proxy) Stats() []Stat {
 		out = append(out, Stat{Name: u.Name, Wins: u.wins, Failures: u.fails, AvgMS: int64(u.ewmaMS)})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Wins > out[j].Wins })
-	return out
-}
-
-// Winners returns the preferred upstream per exact host:port (for display only).
-func (p *Proxy) Winners() map[string]string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	out := make(map[string]string, len(p.mem))
-	for h, m := range p.mem {
-		if time.Since(m.updated) < p.cfg.MemoryTTL && m.winner != "" {
-			out[h] = m.winner
-		}
-	}
 	return out
 }
 
@@ -677,14 +663,6 @@ func (p *Proxy) dialManagedExit(ctx context.Context, host, port string, foreign 
 }
 
 // Serve accepts SOCKS5 clients until ctx ends.
-type probeContextKey struct{}
-
-// ServeProbes shares route learning but permanently tags this listener's
-// events, including results arriving after a calibration client times out.
-func (p *Proxy) ServeProbes(ctx context.Context, l net.Listener) error {
-	return p.Serve(context.WithValue(ctx, probeContextKey{}, true), l)
-}
-
 func (p *Proxy) Serve(ctx context.Context, l net.Listener) error {
 	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(ctx, func() { _ = l.Close() })
@@ -985,11 +963,7 @@ func (p *Proxy) race(parent context.Context, host, port string, flight []byte) (
 		p.emit(parent, Event{Host: host, Port: port, Site: siteKey(host), Took: time.Since(began), Err: err.Error(), Blocked: true})
 		return winner{}, err
 	}
-	// Recheck only on real application traffic. Diagnostic probes must not
-	// perturb the remembered winner or schedule route exploration.
-	if probe, _ := parent.Value(probeContextKey{}).(bool); !probe {
-		order = p.maybeRecheckRoute(host, port, order)
-	}
+	order = p.maybeRecheckRoute(host, port, order)
 	// Late paths go to the back, behind a gate that opens when everything else
 	// has failed or after lateAfter.
 	remembered := p.rememberedName(host, port)
@@ -1189,7 +1163,6 @@ func (p *Proxy) race(parent context.Context, host, port string, flight []byte) (
 const lateAfter = 3 * time.Second
 
 func (p *Proxy) emit(ctx context.Context, e Event) {
-	e.Probe, _ = ctx.Value(probeContextKey{}).(bool)
 	if p.cfg.OnEvent != nil {
 		p.mu.Lock()
 		for _, u := range p.ups {

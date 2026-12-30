@@ -44,7 +44,7 @@ func TestListenerFailureStopsWholeSessionAndClosesStreams(t *testing.T) {
 	if _, err := client.Read(make([]byte, 1)); err == nil {
 		t.Fatal("existing stream survived session failure")
 	}
-	if _, err := session.StartProbes(); err == nil {
+	if _, err := session.StartHTTP("127.0.0.1:0", nil); err == nil {
 		t.Fatal("stopped session reopened a listener")
 	}
 }
@@ -106,7 +106,6 @@ func TestConcurrentListenerRegistrationAndStop(t *testing.T) {
 		go func() {
 			defer close(done)
 			_, _ = s.StartHTTP("127.0.0.1:0", nil)
-			_, _ = s.StartProbes()
 		}()
 		s.Stop()
 		<-done

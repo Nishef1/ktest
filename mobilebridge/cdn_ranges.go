@@ -95,21 +95,3 @@ func activeSOCKS() string {
 	}
 	return activeProxy.socks.Addr().String()
 }
-
-// refreshRangesInBackground keeps the inventory current once a session is
-// up, falling back to the session's own SOCKS listener when filtered.
-func refreshRangesInBackground(ctx context.Context, privateFilesDir, socks string) {
-	if !realPrivateDirectory(privateFilesDir) || !cdnranges.Load(privateFilesDir).Stale() {
-		return
-	}
-	go func() {
-		rctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-		defer cancel()
-		reports, err := cdnranges.Refresh(rctx, rangesHTTPClient(""), privateFilesDir)
-		if cdnranges.ReportsHaveFailures(reports) && rctx.Err() == nil {
-			_, _ = cdnranges.Refresh(rctx, rangesHTTPClient(socks), privateFilesDir)
-		} else if err != nil {
-			return
-		}
-	}()
-}

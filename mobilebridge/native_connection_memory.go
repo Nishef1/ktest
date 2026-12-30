@@ -263,21 +263,6 @@ func measuredNativeIndexAfter(profiles []aether.Profile, dir, key, method string
 	return -1
 }
 
-func preferMeasuredNative(profiles []aether.Profile, dir, key string) []aether.Profile {
-	return preferMeasuredNativeForMethod(profiles, dir, key, "masque-h2")
-}
-
-func preferMeasuredNativeForMethod(profiles []aether.Profile, dir, key, method string) []aether.Profile {
-	i := measuredNativeIndex(profiles, dir, key, method)
-	if i <= 0 {
-		return profiles
-	}
-	out := append([]aether.Profile(nil), profiles...)
-	copy(out[1:i+1], out[:i])
-	out[0] = profiles[i]
-	return out
-}
-
 func preferRememberedChain(attempts []ladderAttempt, dir, outerKey, chainKey string) []ladderAttempt {
 	for _, entry := range []struct {
 		key   string

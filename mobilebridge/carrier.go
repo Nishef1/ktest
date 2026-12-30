@@ -90,12 +90,6 @@ func (c *fastCarrier) stop() {
 	c.cores.stop()
 }
 
-// StartNativeProxyViaFast runs packaged Aether with its traffic carried by a
-// private Fast proxy. Only TCP (H2) Aether methods can be carried this way.
-func StartNativeProxyViaFast(method, libraryDir, stateDir, privateDir string) (string, error) {
-	return StartNativeModeViaFast("aether", method, libraryDir, stateDir, privateDir)
-}
-
 // StartNativeModeViaFast runs Aether, Mozilla, Psiphon or Tor with outbound
 // connections carried by a private Fast proxy (Go ClientHello cuts, ByeDPI and
 // learned priors).

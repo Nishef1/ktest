@@ -2,7 +2,6 @@ package packetdesync
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"time"
 )
@@ -34,47 +33,6 @@ type AutoTTLResult struct {
 	Tried        []TTLProbeResult `json:"tried"`
 	NetworkKey   string           `json:"network_key,omitempty"`
 	CalibratedAt time.Time        `json:"calibrated_at"`
-}
-
-// CalibrateDecoyTTL probes decoy TTL values across [minTTL, maxTTL] (default 2..10)
-// in ascending order and returns the lowest TTL that succeeds so the decoy
-// reaches ISP DPI while expiring before the CDN edge. When no TTL succeeds,
-// it falls back to DefaultDecoyTTL with Found=false.
-func CalibrateDecoyTTL(ctx context.Context, probe TTLProbeFunc, minTTL, maxTTL int) (AutoTTLResult, error) {
-	if probe == nil {
-		return AutoTTLResult{}, errors.New("packetdesync: nil TTL probe func")
-	}
-	if minTTL <= 0 {
-		minTTL = MinAutoTTL
-	}
-	if maxTTL <= 0 {
-		maxTTL = MaxAutoTTL
-	}
-	if minTTL > maxTTL {
-		minTTL, maxTTL = maxTTL, minTTL
-	}
-	res := AutoTTLResult{
-		TTL:          DefaultDecoyTTL,
-		Found:        false,
-		CalibratedAt: time.Now(),
-	}
-	for ttl := minTTL; ttl <= maxTTL; ttl++ {
-		if err := ctx.Err(); err != nil {
-			return res, err
-		}
-		ok, err := probe(ctx, ttl)
-		entry := TTLProbeResult{TTL: ttl, OK: ok}
-		if err != nil {
-			entry.Error = err.Error()
-		}
-		res.Tried = append(res.Tried, entry)
-		if err == nil && ok {
-			res.TTL = ttl
-			res.Found = true
-			return res, nil
-		}
-	}
-	return res, nil
 }
 
 // AutoTTLCache caches calibrated decoy TTL values per network fingerprint.
@@ -148,38 +106,6 @@ func (c *AutoTTLCache) Set(networkKey string, res AutoTTLResult) {
 		}
 	}
 	c.entries[networkKey] = res
-}
-
-// Invalidate drops cached entries for networkKey. When networkKey is empty,
-// all cached entries are cleared (e.g. on a global network switch).
-func (c *AutoTTLCache) Invalidate(networkKey string) {
-	if c == nil {
-		return
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if networkKey == "" {
-		clear(c.entries)
-		return
-	}
-	delete(c.entries, networkKey)
-}
-
-// LoadOrCalibrate returns a fresh cached TTL for networkKey, or runs
-// CalibrateDecoyTTL across 2..10 and stores the result when Found=true.
-func (c *AutoTTLCache) LoadOrCalibrate(ctx context.Context, networkKey string, probe TTLProbeFunc) (AutoTTLResult, bool, error) {
-	if cached, ok := c.Get(networkKey); ok {
-		return cached, true, nil
-	}
-	res, err := CalibrateDecoyTTL(ctx, probe, MinAutoTTL, MaxAutoTTL)
-	res.NetworkKey = networkKey
-	if c != nil && c.now != nil {
-		res.CalibratedAt = c.now()
-	}
-	if err == nil && res.Found {
-		c.Set(networkKey, res)
-	}
-	return res, false, err
 }
 
 // DefaultAutoTTLCache holds process-wide calibrated decoy TTL values keyed by

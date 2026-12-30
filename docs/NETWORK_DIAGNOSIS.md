@@ -213,7 +213,7 @@ Xray stacks masks with the first one innermost, so in PattNG's TCP presets the
 `tlshello` record-splitting stage receives a 114-byte piece shorter than the
 ClientHello record and passes it unchanged; the port keeps that behaviour
 rather than "fixing" it. Fast, Balanced and Aether modes add one exit-node
-variant after each direct WARP profile (`aether.WithExitNodes`, desktop and
+variant after each direct WARP profile (`aether.WithExitNodesOptions`, desktop and
 Android Auto); the direct profile stays, Aether's own `--fragment` is dropped
 in the variant, and Windscribe-through-Aether remains directly carried. This is
 a reproduction of PattNG's method, not evidence that it works on a given ISP.

@@ -725,3 +725,10 @@ func TestFrontRelayWriteErrorReleasesReverseCopy(t *testing.T) {
 		t.Fatal("front relay left the reverse copy blocked")
 	}
 }
+
+// Pool returns a certificate pool holding only this CA (for tests and checks).
+func (c *CA) Pool() *x509.CertPool {
+	p := x509.NewCertPool()
+	p.AddCert(c.cert)
+	return p
+}

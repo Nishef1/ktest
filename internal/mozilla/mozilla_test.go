@@ -218,7 +218,10 @@ func TestRelaySOCKS5ConnectAndRefreshOn407(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartRelay: %v", err)
 	}
-	defer relay.Stop()
+	defer func() {
+		relay.Cancel()
+		<-relay.Done()
+	}()
 
 	// Connect through local SOCKS5 to echoLn.
 	sconn, err := net.DialTimeout("tcp", relay.Addr, 3*time.Second)

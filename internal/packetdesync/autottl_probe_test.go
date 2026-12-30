@@ -74,9 +74,14 @@ func TestProbeTTLWithSenderConvergesAvoidingTooLowAndTooHigh(t *testing.T) {
 		}, ttl, dialMock, sendMock)
 	}
 
-	DefaultAutoTTLCache.Invalidate("mock-net-1")
-	t.Cleanup(func() { DefaultAutoTTLCache.Invalidate("mock-net-1") })
-	t.Cleanup(func() { DefaultAutoTTLCache.Invalidate("mock-net-2") })
+	forget := func() {
+		DefaultAutoTTLCache.mu.Lock()
+		defer DefaultAutoTTLCache.mu.Unlock()
+		delete(DefaultAutoTTLCache.entries, "mock-net-1")
+		delete(DefaultAutoTTLCache.entries, "mock-net-2")
+	}
+	forget()
+	t.Cleanup(forget)
 
 	res, err := CalibrateDecoyTTLBounded(context.Background(), 3*time.Second, probe)
 	if err != nil {

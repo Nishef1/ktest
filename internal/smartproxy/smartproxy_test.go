@@ -840,3 +840,16 @@ func socksRequest(c net.Conn) (host, port string, err error) {
 	}
 	return host, port, err
 }
+
+// Winners returns the preferred upstream per exact host:port (for display only).
+func (p *Proxy) Winners() map[string]string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make(map[string]string, len(p.mem))
+	for h, m := range p.mem {
+		if time.Since(m.updated) < p.cfg.MemoryTTL && m.winner != "" {
+			out[h] = m.winner
+		}
+	}
+	return out
+}

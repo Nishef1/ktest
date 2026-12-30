@@ -16,8 +16,6 @@ import (
 	"time"
 )
 
-const VerifiedRelease = "v0.7.2"
-
 // Official v0.7.2 CLI asset hashes, as provided by the release metadata.
 // We do not download, bundle, or auto-elevate the external packet injector.
 var knownHashes = map[string]string{

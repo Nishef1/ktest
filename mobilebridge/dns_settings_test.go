@@ -4,24 +4,15 @@ import (
 	"testing"
 )
 
-func TestSetDNSOverrideValidatesAndCanReset(t *testing.T) {
-	if err := SetDNSOverride("1.1.1.1"); err != nil {
-		t.Fatal(err)
+func TestValidateDNSOverride(t *testing.T) {
+	if got, err := ValidateDNSOverride("1.1.1.1"); err != nil || got != "1.1.1.1:53" {
+		t.Fatalf("unexpected normalized override %q, %v", got, err)
 	}
-	if got := currentDNSOverride(); got != "1.1.1.1:53" {
-		t.Fatalf("unexpected normalized override %q", got)
-	}
-	if err := SetDNSOverride("dns.google"); err == nil {
+	if _, err := ValidateDNSOverride("dns.google"); err == nil {
 		t.Fatal("accepted a hostname that could recurse through system DNS")
 	}
-	if got := currentDNSOverride(); got != "1.1.1.1:53" {
-		t.Fatalf("invalid update changed active override: %q", got)
-	}
-	if err := SetDNSOverride(""); err != nil {
-		t.Fatal(err)
-	}
-	if got := currentDNSOverride(); got != "" {
-		t.Fatalf("empty override did not restore automatic DNS: %q", got)
+	if got, err := ValidateDNSOverride(""); err != nil || got != "" {
+		t.Fatalf("empty override must keep automatic DNS: %q, %v", got, err)
 	}
 }
 
@@ -34,7 +25,7 @@ func TestScanDNSRejectsInvalidListBeforeNetworkIO(t *testing.T) {
 	}
 }
 
-func TestDNSDraftAndSetterRespectOperationGate(t *testing.T) {
+func TestDNSDraftAndSettingsRespectOperationGate(t *testing.T) {
 	StopProxy()
 	before := currentDNSOverride()
 	proxyStartMu.Lock()
@@ -42,10 +33,10 @@ func TestDNSDraftAndSetterRespectOperationGate(t *testing.T) {
 	if got, err := ValidateDNSOverride("9.9.9.9"); err != nil || got != "9.9.9.9:53" {
 		t.Fatalf("draft validation depends on active operations: %q %v", got, err)
 	}
-	if err := SetDNSOverride("9.9.9.9"); err == nil {
+	if err := configureForTest("both", "9.9.9.9", "", 10808, 10809); err == nil {
 		t.Fatal("DNS changed while startup owns settings")
 	}
 	if currentDNSOverride() != before {
-		t.Fatal("rejected setter mutated DNS")
+		t.Fatal("rejected settings mutated DNS")
 	}
 }

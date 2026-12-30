@@ -128,7 +128,7 @@ func TestHTTPAbsoluteFormProxy(t *testing.T) {
 	defer finish()
 	endpoint, stop := bridge(t, socks)
 	defer stop()
-	transport := &http.Transport{Proxy: func(*http.Request) (*url.URL, error) { return ProxyURL(endpoint) }}
+	transport := &http.Transport{Proxy: func(*http.Request) (*url.URL, error) { return &url.URL{Scheme: "http", Host: endpoint}, nil }}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
 	resp, err := client.Get("http://api.windscribe.com/check")

@@ -201,16 +201,6 @@ func (s *Set) Contains(provider, ip string) bool {
 	return false
 }
 
-// ProviderOf names the provider an address belongs to, or "".
-func (s *Set) ProviderOf(ip string) string {
-	for _, p := range Providers {
-		if s.Contains(p, ip) {
-			return p
-		}
-	}
-	return ""
-}
-
 // Size is the number of usable host addresses in a provider's IPv4 inventory.
 func (s *Set) Size(provider string) int {
 	n := 0

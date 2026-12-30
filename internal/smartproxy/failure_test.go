@@ -78,12 +78,6 @@ func TestMethodFamilies(t *testing.T) {
 	if got := methodFamily(Upstream{Name: "ByeDPI x", Family: FamilyOOB}); got != FamilyOOB {
 		t.Fatalf("explicit family ignored: %s", got)
 	}
-	if got := ByeDPIFamily([]string{"-s1", "-d", "1", "--ttl", "4"}); got != FamilyFake {
-		t.Fatalf("fake must dominate split: %s", got)
-	}
-	if got := ByeDPIFamily([]string{"-r", "1+s"}); got != FamilyTLSRec {
-		t.Fatalf("tlsrec: %s", got)
-	}
 }
 
 // serve answers every accepted connection with fn after reading the ClientHello.

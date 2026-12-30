@@ -192,3 +192,13 @@ func TestRefreshKeepsGoodProvidersAndRefusesShrinking(t *testing.T) {
 		t.Fatal("loaded inventory not installed")
 	}
 }
+
+// ProviderOf names the provider an address belongs to, or "".
+func (s *Set) ProviderOf(ip string) string {
+	for _, p := range Providers {
+		if s.Contains(p, ip) {
+			return p
+		}
+	}
+	return ""
+}

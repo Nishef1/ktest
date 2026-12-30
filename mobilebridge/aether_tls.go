@@ -57,26 +57,8 @@ func AetherModernOptionsAvailable() bool {
 	return tlsshape.SupportsModernCore(AetherCoreVersion())
 }
 
-func ValidateAetherTransport(handshakeVia, nat64, opener string) error {
-	_, err := aether.ParseTransportOptions(handshakeVia, nat64, opener)
-	return err
-}
-
-func SetAetherTLS(fingerprint, masqueSNI, fragment string) error {
-	return SetAetherTLSAdvanced(fingerprint, masqueSNI, fragment, "", "", "")
-}
-
 func ValidateAetherTransportLocation(handshakeVia, nat64, opener, goolExitLoc string) error {
 	_, err := aether.ParseTransportOptionsWithExit(handshakeVia, nat64, opener, goolExitLoc)
-	return err
-}
-
-func SetAetherTLSAdvanced(fingerprint, masqueSNI, fragment, handshakeVia, nat64, opener string) error {
-	return SetAetherTLSLocation(fingerprint, masqueSNI, fragment, handshakeVia, nat64, opener, "")
-}
-
-func ValidateAetherRouteOptions(raw string) error {
-	_, err := aether.ParseRouteOptions(raw)
 	return err
 }
 
@@ -98,10 +80,6 @@ func NormalizeAetherRouteSettings(raw, sni string, socks, http int) (string, err
 func AetherUsesCustomTLS(raw string) (bool, error) {
 	r, err := aether.ParseRouteOptions(raw)
 	return r.CustomTLS(), err
-}
-
-func SetAetherTLSLocation(fingerprint, masqueSNI, fragment, handshakeVia, nat64, opener, goolExitLoc string) error {
-	return SetAetherTLSRouteOptions(fingerprint, masqueSNI, fragment, handshakeVia, nat64, opener, goolExitLoc, "")
 }
 
 func SetAetherTLSRouteOptions(fingerprint, masqueSNI, fragment, handshakeVia, nat64, opener, goolExitLoc, routes string) error {
@@ -341,14 +319,6 @@ func CalibrateAetherTLS(privateDir string) (string, error) {
 	return summarizeCalibration(r), nil
 }
 
-func AetherTLSResultsForOptions(privateDir, fingerprint, sni, fragment string) (string, error) {
-	o, err := tlsshape.ParseOptions(fingerprint, sni, fragment)
-	if err != nil {
-		return "", err
-	}
-	return aetherTLSResultsForOptions(privateDir, o), nil
-}
-
 func AetherTLSResultsForRouteOptions(privateDir, fingerprint, sni, fragment, handshakeVia, nat64, opener, goolExitLoc, raw string) (string, error) {
 	o, err := tlsshape.ParseOptions(fingerprint, sni, fragment)
 	if err != nil {
@@ -446,8 +416,4 @@ func summarizeCalibration(r tlsshape.Result) string {
 func ValidateAetherMultiSNI(spec string) error {
 	_, err := aether.ParseMultiSNI(spec)
 	return err
-}
-
-func PreferredAetherFingerprint(method string, ipv6 bool) string {
-	return tlsshape.PreferredFingerprint(method, ipv6)
 }

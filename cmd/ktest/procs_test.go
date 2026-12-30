@@ -84,8 +84,10 @@ func TestReapTrackedEndsACoreAndFreesItsPort(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("core survived reapTracked")
 	}
-	if !coreprocess.WaitGone(context.Background(), 2*time.Second) {
-		t.Fatal("core still registered after it exited")
+	for limit := time.Now().Add(2 * time.Second); coreprocess.Count() != 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(limit) {
+			t.Fatal("core still registered after it exited")
+		}
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for portFree(port) != nil {

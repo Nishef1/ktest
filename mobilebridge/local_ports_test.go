@@ -7,10 +7,11 @@ import (
 )
 
 func TestAndroidPortsAreFixedAndValidated(t *testing.T) {
-	if err := SetLocalProxyPorts(10808, 10809); err != nil {
+	StopProxy()
+	if err := configureForTest("both", "", "", 10808, 10809); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = SetLocalProxyPorts(10808, 10809) })
+	t.Cleanup(func() { _ = configureForTest("both", "", "", 10808, 10809) })
 	for i := 0; i < 3; i++ {
 		socks, http := localProxyAddresses(true)
 		if socks != "127.0.0.1:10808" || http != "127.0.0.1:10809" {
@@ -18,11 +19,11 @@ func TestAndroidPortsAreFixedAndValidated(t *testing.T) {
 		}
 	}
 	for _, ports := range [][2]int{{0, 10809}, {443, 10809}, {10808, 10808}, {10808, 65536}} {
-		if err := SetLocalProxyPorts(ports[0], ports[1]); err == nil {
+		if err := configureForTest("both", "", "", ports[0], ports[1]); err == nil {
 			t.Fatalf("invalid ports accepted: %v", ports)
 		}
 	}
-	if err := SetLocalProxyPorts(11900, 11901); err != nil {
+	if err := configureForTest("both", "", "", 11900, 11901); err != nil {
 		t.Fatal(err)
 	}
 	if a, b := localProxyAddresses(true); a != "127.0.0.1:11900" || b != "127.0.0.1:11901" {

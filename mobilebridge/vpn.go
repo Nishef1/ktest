@@ -276,7 +276,7 @@ func vpnReportWithRecoveryLocked(recoverAdapter bool) vpnReport {
 				state.PacketRoute = "Go SOCKS"
 				state.DNSPolicy = dnsPolicy
 				state.DestinationFamily = family
-				state.DomainInspection = activePacketAdapter == xrayTun && xraycfg.TunSniffingEnabled(family, false, split)
+				state.DomainInspection = activePacketAdapter == xrayTun && xraycfg.TunSniffingEnabled(family, split)
 				state.FallbackReason = xrayFallbackReason
 				state.Reason = "Packet adapter is running; per-connection route selection remains owned by Go."
 			} else {

@@ -63,7 +63,7 @@ func TestExitNodeVariantsFollowPattNG(t *testing.T) {
 		{Label: "Psiphon", Args: []string{"--psiphon-only"}},
 		{Label: "Pinned", Args: []string{"--wg", "--upstream", "socks5://127.0.0.1:9"}},
 	}
-	variants := WithExitNodes(original)
+	variants := WithExitNodesOptions(original, false)
 	if len(variants) != 8 {
 		t.Fatalf("variants = %d", len(variants))
 	}

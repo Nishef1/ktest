@@ -16,7 +16,7 @@ func TestConfigureConnectionRejectsPartialUpdate(t *testing.T) {
 		aetherTLSOpts = oldTLS
 		aetherTLSMu.Unlock()
 	}()
-	if err := ConfigureConnection("ipv4", "9.9.9.9", "auto", "auto", "auto", "", false, 10808, 10808); err == nil {
+	if err := configureForTest("ipv4", "9.9.9.9", "", 10808, 10808); err == nil {
 		t.Fatal("invalid ports accepted")
 	}
 	if currentDestinationFamily() != oldFamily || currentDNSOverride() != oldDNS || currentAetherTLS().Key() != oldTLS.Key() {
@@ -31,7 +31,7 @@ func TestConfigureConnectionRefusesOfflineWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	if err := ConfigureConnection("both", "", "auto", "auto", "auto", "", false, 10808, 10809); err == nil {
+	if err := configureForTest("both", "", "", 10808, 10809); err == nil {
 		t.Fatal("settings accepted during identity operation")
 	}
 }

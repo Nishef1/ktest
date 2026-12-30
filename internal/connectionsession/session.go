@@ -92,14 +92,6 @@ func (s *Session) StartHTTP(address string, dial func(context.Context, string, s
 	return listener.Addr().String(), nil
 }
 
-func (s *Session) StartProbes() (int, error) {
-	listener, err := s.listen("127.0.0.1:0", "probes", func(l net.Listener) error { return s.Proxy.ServeProbes(s.ctx, l) })
-	if err != nil {
-		return 0, err
-	}
-	return listener.Addr().(*net.TCPAddr).Port, nil
-}
-
 func (s *Session) Done() <-chan struct{} { return s.ctx.Done() }
 
 func (s *Session) Err() error {

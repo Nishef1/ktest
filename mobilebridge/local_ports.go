@@ -29,25 +29,6 @@ func validListenerPorts(socks, http int) error {
 	return nil
 }
 
-// SetLocalProxyPorts accepts explicit user preferences. A zero port is never
-// accepted here; tests and CLI sessions may still request an ephemeral socket.
-func SetLocalProxyPorts(socks, http int) error {
-	if err := validListenerPorts(socks, http); err != nil {
-		return err
-	}
-	proxyStartMu.Lock()
-	defer proxyStartMu.Unlock()
-	proxyMu.Lock()
-	defer proxyMu.Unlock()
-	if activeProxy != nil || pendingProxy != nil {
-		return errors.New("disconnect before changing local proxy ports")
-	}
-	listenerPortMu.Lock()
-	listenerSOCKS, listenerHTTP = socks, http
-	listenerPortMu.Unlock()
-	return nil
-}
-
 func localProxyAddresses(android bool) (string, string) {
 	if !android {
 		return "127.0.0.1:0", "127.0.0.1:0"

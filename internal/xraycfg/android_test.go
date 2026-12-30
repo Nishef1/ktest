@@ -2,6 +2,7 @@ package xraycfg
 
 import (
 	"encoding/json"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,7 +38,7 @@ func TestMinimalAndroidXrayProfileHasNoAdditionalTunnelOrRemoteExit(t *testing.T
 	if err := json.Unmarshal(raw, &profile); err != nil {
 		t.Fatal(err)
 	}
-	if len(profile.Inbounds) != 1 || !ValidateListen(profile.Inbounds[0].Listen) ||
+	if len(profile.Inbounds) != 1 || !isLoopback(profile.Inbounds[0].Listen) ||
 		profile.Inbounds[0].Port != 31234 || profile.Inbounds[0].Protocol != "socks" || profile.Inbounds[0].Settings.UDP {
 		t.Fatalf("Xray exposed an unexpected inbound: %s", raw)
 	}
@@ -95,7 +96,7 @@ func TestOfficialXrayValidatesGeneratedAndroidProfile(t *testing.T) {
 	}{
 		{name: "fragment", raw: mustClientConfig(t, 31337)},
 	}
-	tun, err := TunConfig(31338, 1280)
+	tun, err := TunConfigForFamily(31338, 1280, "both")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,14 +104,6 @@ func TestOfficialXrayValidatesGeneratedAndroidProfile(t *testing.T) {
 		name string
 		raw  []byte
 	}{name: "tun", raw: tun})
-	nativeTun, err := TunConfigForNativeProfile(31338, 1280, "both")
-	if err != nil {
-		t.Fatal(err)
-	}
-	profiles = append(profiles, struct {
-		name string
-		raw  []byte
-	}{name: "native-profile-tun", raw: nativeTun})
 	for _, family := range []string{"both", "ipv4", "ipv6"} {
 		split, err := TunConfigForSplit(31338, 1280, family)
 		if err != nil {
@@ -135,7 +128,7 @@ func TestOfficialXrayValidatesGeneratedAndroidProfile(t *testing.T) {
 }
 
 func TestAndroidTunProfileUsesOnlyLoopbackGoSOCKS(t *testing.T) {
-	raw, err := TunConfig(31234, 1280)
+	raw, err := TunConfigForFamily(31234, 1280, "both")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +196,7 @@ func TestAndroidTunProfileUsesOnlyLoopbackGoSOCKS(t *testing.T) {
 	for _, tc := range []struct{ port, mtu int }{
 		{0, 1280}, {-1, 1280}, {65536, 1280}, {31234, 1279}, {31234, 9001},
 	} {
-		if _, err := TunConfig(tc.port, tc.mtu); err == nil {
+		if _, err := TunConfigForFamily(tc.port, tc.mtu, "both"); err == nil {
 			t.Fatalf("accepted invalid TUN config port=%d mtu=%d", tc.port, tc.mtu)
 		}
 	}
@@ -216,28 +209,6 @@ func TestManualLocalXrayFragmentRange(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), `"length":"16-32"`) || !strings.Contains(string(raw), `"interval":"2-5"`) {
 		t.Fatalf("manual fragmentation missing: %s", raw)
-	}
-}
-
-func TestNativeProfileTunKeepsOriginalDestination(t *testing.T) {
-	for _, family := range []string{"both", "ipv4", "ipv6"} {
-		raw, err := TunConfigForNativeProfile(10808, 1280, family)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var profile struct {
-			Inbounds []struct {
-				Sniffing struct {
-					Enabled bool `json:"enabled"`
-				} `json:"sniffing"`
-			} `json:"inbounds"`
-		}
-		if err := json.Unmarshal(raw, &profile); err != nil {
-			t.Fatal(err)
-		}
-		if len(profile.Inbounds) != 1 || profile.Inbounds[0].Sniffing.Enabled {
-			t.Fatalf("native profile TUN must not replace original destinations: %s", raw)
-		}
 	}
 }
 
@@ -290,7 +261,7 @@ func TestSNISpoofConfigIsLoopbackOnly(t *testing.T) {
 	if err := json.Unmarshal(raw, &profile); err != nil {
 		t.Fatal(err)
 	}
-	if len(profile.Inbounds) != 1 || !ValidateListen(profile.Inbounds[0].Listen) || profile.Inbounds[0].Settings.UDP ||
+	if len(profile.Inbounds) != 1 || !isLoopback(profile.Inbounds[0].Listen) || profile.Inbounds[0].Settings.UDP ||
 		len(profile.Outbounds) != 1 || profile.Outbounds[0].Protocol != "freedom" || profile.Outbounds[0].StreamSettings.Sockopt.DialMode != "Decoy222.auto.example.org" {
 		t.Fatalf("unexpected local helper configuration: %s", raw)
 	}
@@ -310,4 +281,9 @@ func TestStandaloneSNISpoofDomainUsesUpstreamDefault(t *testing.T) {
 	if got := StandaloneSNISpoofDomain(" EXAMPLE.ORG "); got != "example.org" {
 		t.Fatalf("manual choice was not preserved: %q", got)
 	}
+}
+
+func isLoopback(listen string) bool {
+	ip := net.ParseIP(listen)
+	return ip != nil && ip.IsLoopback()
 }

@@ -95,9 +95,6 @@ func TestStrictProxyCanStartWithoutVerifiedExit(t *testing.T) {
 	if err := p.Add(smartproxy.Upstream{Name: "unverified", Addr: "127.0.0.1:19399", Exit: true, AIEligible: false}); err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Winners()) != 0 {
-		t.Fatal("unverified exit recorded")
-	}
 }
 
 func TestModesVisibleInMainMenu(t *testing.T) {

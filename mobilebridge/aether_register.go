@@ -30,15 +30,6 @@ func beginManualIdentityWork() (func(), error) {
 	return func() { manualIdentityActive.Store(false) }, nil
 }
 
-// RegisterAetherIdentity obtains missing WARP keys while KTest is
-// disconnected: use a user-supplied local proxy (if set), then native direct
-// WARP API routes including Cloudflare edge fallback, then fragmented HTTPS.
-// An existing VPN is only an optional carrier for the direct route.
-// Existing keys are never replaced; registration output is never logged.
-func RegisterAetherIdentity(nativeLibraryDir, privateDir, via string) (string, error) {
-	return RegisterAetherIdentityKind(nativeLibraryDir, privateDir, via, "both")
-}
-
 // RegisterAetherIdentityKind registers only the requested WARP credential.
 // Android 10 clients can have a valid MASQUE identity even if WG fails.
 // Never replace or delete an existing identity.

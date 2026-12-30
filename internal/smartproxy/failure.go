@@ -188,30 +188,6 @@ func familyLabel(f string) string {
 	return f
 }
 
-// ByeDPIFamily names the strongest technique in a ByeDPI argument list.
-func ByeDPIFamily(args []string) string {
-	has := map[string]bool{}
-	for _, a := range args {
-		name, _, _ := strings.Cut(a, "=")
-		switch name {
-		case "-f", "--fake", "-t", "--ttl", "--md5sig", "--fake-sni", "--fake-data", "--fake-offset", "--fake-tls-mod":
-			has[FamilyFake] = true
-		case "-o", "--oob", "-q", "--disoob", "--oob-data":
-			has[FamilyOOB] = true
-		case "-r", "--tlsrec":
-			has[FamilyTLSRec] = true
-		case "-s", "--split", "-d", "--disorder":
-			has[FamilySplit] = true
-		}
-	}
-	for _, f := range []string{FamilyFake, FamilyOOB, FamilyTLSRec, FamilySplit} {
-		if has[f] {
-			return f
-		}
-	}
-	return FamilyOther
-}
-
 func methodFamily(u Upstream) string {
 	if u.Family != "" {
 		return u.Family

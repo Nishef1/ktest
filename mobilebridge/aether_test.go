@@ -2,6 +2,7 @@ package mobilebridge
 
 import (
 	"encoding/json"
+	"github.com/Nishef1/ktest/internal/tlsshape"
 	"strings"
 	"testing"
 )
@@ -116,7 +117,7 @@ func TestValidateAetherTLSMultiSNI(t *testing.T) {
 	if err := ValidateAetherTLS("auto", "chatgpt.com,1.1.1.1", "auto"); err == nil {
 		t.Fatal("multi-SNI with IP must be rejected")
 	}
-	if got := PreferredAetherFingerprint("masque-h2", false); got != "firefox" {
+	if got := tlsshape.PreferredFingerprint("masque-h2", false); got != "firefox" {
 		t.Fatalf("IPv4 masque-h2 preferred fingerprint = %q, want firefox", got)
 	}
 }

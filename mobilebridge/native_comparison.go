@@ -50,12 +50,6 @@ func CancelAetherNativeComparison() {
 	}
 }
 
-// Select a bounded, diverse set of real H2 profiles. No ECH or other carrier
-// obscures the comparison of the directly measured TLS combinations.
-func nativeComparisonCandidates(profiles []aether.Profile) []aether.Profile {
-	return nativeComparisonCandidatesLimit(profiles, 3)
-}
-
 func nativeComparisonCandidatesLimit(profiles []aether.Profile, limit int) []aether.Profile {
 	var out, alternatives []aether.Profile
 	seen := map[string]bool{}
@@ -81,10 +75,6 @@ func nativeComparisonCandidatesLimit(profiles []aether.Profile, limit int) []aet
 		out = out[:limit]
 	}
 	return out
-}
-
-func comparisonSNICandidates(profiles []aether.Profile, sni string) ([]aether.Profile, []string) {
-	return comparisonSNICandidatesLimit(profiles, sni, 3)
 }
 
 func comparisonSNICandidatesLimit(profiles []aether.Profile, sni string, limit int) ([]aether.Profile, []string) {
@@ -251,21 +241,6 @@ func betterNativeSample(a, b nativeComparisonSample) bool {
 		return a.bytesPerSecond > b.bytesPerSecond
 	}
 	return a.latency < b.latency
-}
-
-// CompareAetherNative is an explicit offline diagnostic. It starts at most
-// three temporary checksum-verified Aether processes, sequentially, and
-// never installs a TUN or creates identities just for the benchmark.
-func CompareAetherNative(nativeDir, privateDir string) (string, error) {
-	return CompareAetherNativeDepth(nativeDir, privateDir, false)
-}
-
-func CompareAetherNativeDepth(nativeDir, privateDir string, deep bool) (string, error) {
-	return CompareAetherNativeTransport(nativeDir, privateDir, "masque-h2", deep)
-}
-
-func CompareAetherNativeTransport(nativeDir, privateDir, method string, deep bool) (string, error) {
-	return compareAetherNativeAxis(nativeDir, privateDir, method, "route", deep)
 }
 
 func CompareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bool) (string, error) {

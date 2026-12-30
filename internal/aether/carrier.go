@@ -87,15 +87,6 @@ func ExitNodePreset(method string) string {
 	return ""
 }
 
-// WithExitNodes adds, after each direct WARP profile, PattNG's way of running
-// it: the same flags with --upstream through a loopback exit-node whose
-// outgoing TCP/UDP carry PattNG's finalMask preset. The direct profile stays.
-// Aether's own --fragment is dropped: in PattNG it is off unless asked for,
-// and the exit-node shapes the complete first flight itself.
-func WithExitNodes(profiles []Profile) []Profile {
-	return WithExitNodesOptions(profiles, false)
-}
-
 // WithExitNodesOptions adds owned exit-node variants. Manual fragmentation
 // (including off) excludes TCP masks that would replace the selected range;
 // UDP noise remains a separate transport strategy.

@@ -64,7 +64,7 @@ An `Aether to Tor` / `Aether to Psiphon` label selects an Aether backend; it doe
 ## Current audit priorities (2026-10-21)
 
 1. **P1 — avoid irrelevant calibration:** filter the selected Aether method before MASQUE/F&F calibration; a forced WireGuard method currently can still enter the MASQUE calibration path.
-2. **P1 — make `fragment=off` truthful:** `tlsshape.Apply` removes the built-in `--fragment` flag, but later `WithExitNodes` can still add `tlshello-0-len` variants. Either suppress those variants too or label the setting precisely.
+2. **P1 — make `fragment=off` truthful:** `tlsshape.Apply` removes the built-in `--fragment` flag, but later `WithExitNodesOptions` can still add `tlshello-0-len` variants. Either suppress those variants too or label the setting precisely.
 3. **P2 — measure, do not guess:** benchmark cold/warm connect latency (P50/P95), memory, CPU and battery on physical Android devices; the nine ByeDPI candidates plus optional Xray have not been profiled here.
 4. **P2 — separate readiness from reachability:** report proxy/TUN readiness separately from a successful end-to-end HTTPS check; `tun_running_unverified` is not proof of Internet access.
 5. **P2 — complete real-device acceptance:** test reconnects, network handover, DNS, UDP/IPv6, ECH and leak behavior with current APKs. Keep older emulator/ISP observations labelled by date.

@@ -18,27 +18,6 @@ var (
 	viaAetherFirst   = false // Psiphon Auto is independent by default; WARP-first is explicit
 )
 
-// SetPsiphonRegion asks Psiphon to leave from one country (for example DE).
-// An empty value lets Psiphon choose.
-func SetPsiphonRegion(code string) error {
-	code, err := aether.NormalizeRegion(code)
-	if err != nil {
-		return err
-	}
-	nativeSettingsMu.Lock()
-	psiphonRegion = code
-	nativeSettingsMu.Unlock()
-	return nil
-}
-
-// SetNativeViaAether chooses whether Psiphon Auto tries WARP first.
-// Tor is standalone in KTest and never consults this setting.
-func SetNativeViaAether(on bool) {
-	nativeSettingsMu.Lock()
-	viaAetherFirst = on
-	nativeSettingsMu.Unlock()
-}
-
 func currentPsiphonRegion() string {
 	nativeSettingsMu.Lock()
 	defer nativeSettingsMu.Unlock()

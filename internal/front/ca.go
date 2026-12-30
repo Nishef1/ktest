@@ -282,13 +282,6 @@ func (c *CA) TrustedBySystem() bool {
 	return err == nil
 }
 
-// Pool returns a certificate pool holding only this CA (for tests and checks).
-func (c *CA) Pool() *x509.CertPool {
-	p := x509.NewCertPool()
-	p.AddCert(c.cert)
-	return p
-}
-
 func minTime(a, b time.Time) time.Time {
 	if a.Before(b) {
 		return a

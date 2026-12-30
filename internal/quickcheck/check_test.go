@@ -132,13 +132,6 @@ func TestSlowFirstWaveDoesNotSkipLaterEndpoints(t *testing.T) {
 	}
 }
 
-func TestServiceRefusalAndUncheckedControlAreNotBypassProof(t *testing.T) {
-	a := Compare([]Result{{Target: "restricted", Reachable: true, Status: 403}, {Target: "unmeasured-control", Success: true}}, []Result{{Target: "unmeasured-control", Skipped: true}})
-	if a[0].Kind != "service_response" || a[1].Kind != "baseline_unknown" {
-		t.Fatal(a)
-	}
-}
-
 func TestCancelledProbeProducesNoSuccess(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	stop()

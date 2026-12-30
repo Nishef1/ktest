@@ -23,16 +23,6 @@ type localCoreSet struct {
 
 func androidXrayEnabled(mode string) bool { return mode == "balanced" || mode == "fast" }
 
-func StartAndroidProxy(mode, upstream, nativeLibraryDir string) (string, error) {
-	if mode != "balanced" && mode != "fast" {
-		return "", errors.New("local bypass cores require Balanced or Fast mode")
-	}
-	if nativeLibraryDir == "" {
-		return "", errors.New("packaged ByeDPI directory is required")
-	}
-	return startProxy(mode, upstream, nil, nativeLibraryDir)
-}
-
 func StartAndroidProxyWithXray(mode, upstream, nativeLibraryDir, privateFilesDir string) (string, error) {
 	if mode != "balanced" && mode != "fast" {
 		return "", errors.New("Android Xray local strategies require Balanced or Fast")

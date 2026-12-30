@@ -168,7 +168,7 @@ func TestApplyAndOrder(t *testing.T) {
 		t.Fatalf("measured fragment range not applied: %+v", fragmented)
 	}
 	// Exit-node twins drop Aether's own fragment ranges with the flag.
-	for _, p := range aether.WithExitNodes(shaped) {
+	for _, p := range aether.WithExitNodesOptions(shaped, false) {
 		if p.ExitNode() != "" && (p.Has("--fragment") || p.Has("--fragment-size") || p.Has("--fragment-delay")) {
 			t.Fatalf("%s keeps Aether fragmentation under the exit-node mask", p.Label)
 		}
@@ -179,7 +179,7 @@ func TestApplyAndOrder(t *testing.T) {
 		{Shape: Shape{"speed.cloudflare.com", Chrome, NoFragment}, Attempts: 2},
 		{Shape: Shape{"speed.cloudflare.com", Go, NoFragment}, Attempts: 2, OK: 2, MS: 90},
 	}
-	ordered := Order(aether.WithExitNodes(applyProfiles(profiles, auto, r, false)), r)
+	ordered := Order(aether.WithExitNodesOptions(applyProfiles(profiles, auto, r, false), false), r)
 	if ordered[0].Label != "WARP, MASQUE over HTTP/2, F&F go" {
 		t.Fatalf("passing twin not first: %s", ordered[0].Label)
 	}
@@ -384,12 +384,12 @@ func TestNativeMultiSNIPreservesManualFallbacks(t *testing.T) {
 		t.Fatalf("legacy fallback list not preserved: %+v", legacy)
 	}
 	for _, version := range []string{"v2.5.0", "v2.5.1", "v3.0.0"} {
-		if !supportsMultiSNI(version) {
+		if !SupportsModernCore(version) {
 			t.Fatal(version)
 		}
 	}
 	for _, version := range []string{"", "v2.4.0", "invalid"} {
-		if supportsMultiSNI(version) {
+		if SupportsModernCore(version) {
 			t.Fatal(version)
 		}
 	}
@@ -442,7 +442,7 @@ func TestModernTransportOptionsRespectProtocolAndCoreVersion(t *testing.T) {
 			}
 		}
 	}
-	for _, p := range aether.WithExitNodes(modern) {
+	for _, p := range aether.WithExitNodesOptions(modern, false) {
 		if p.Has("--handshake-via") && p.Has("--upstream") {
 			t.Fatal("handshake helper must not be chained through exit-node")
 		}
@@ -688,4 +688,18 @@ func TestOptionalH3HelperPreservesDirectAndManualPolicy(t *testing.T) {
 	if len(got) != 1 || got[0].Has("--handshake-via") {
 		t.Fatal("manual policy added optional helper")
 	}
+}
+
+// Prediction describes what the calibration says of a profile, for these tests.
+func Prediction(r *Result, p aether.Profile) string {
+	if r == nil {
+		return ""
+	}
+	switch predict(*r, p) {
+	case predictPass:
+		return "hello passed calibration"
+	case predictFail:
+		return "hello failed calibration"
+	}
+	return ""
 }

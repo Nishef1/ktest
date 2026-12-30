@@ -22,24 +22,6 @@ func ValidateDNSOverride(raw string) (string, error) {
 	return connectiondns.NormalizeServer(raw)
 }
 
-func SetDNSOverride(raw string) error {
-	server, err := ValidateDNSOverride(raw)
-	if err != nil {
-		return err
-	}
-	if !proxyStartMu.TryLock() {
-		return errors.New("finish startup before changing DNS")
-	}
-	defer proxyStartMu.Unlock()
-	if routeWorkActive() || cdnScanRunning() {
-		return errors.New("finish active operations before changing DNS")
-	}
-	dnsOverrideMu.Lock()
-	dnsOverride = server
-	dnsOverrideMu.Unlock()
-	return nil
-}
-
 func currentDNSOverride() string {
 	dnsOverrideMu.RLock()
 	defer dnsOverrideMu.RUnlock()

@@ -1,7 +1,6 @@
 package coreprocess
 
 import (
-	"context"
 	"os/exec"
 	"sync"
 	"time"
@@ -10,7 +9,6 @@ import (
 var liveProcs = struct {
 	mu    sync.Mutex
 	procs map[int]*exec.Cmd
-	gone  chan struct{}
 }{procs: map[int]*exec.Cmd{}}
 
 func Run(cmd *exec.Cmd) error {
@@ -29,18 +27,12 @@ func Run(cmd *exec.Cmd) error {
 		return err
 	}
 	liveProcs.mu.Lock()
-	if len(liveProcs.procs) == 0 {
-		liveProcs.gone = make(chan struct{})
-	}
 	liveProcs.procs[pid] = cmd
 	liveProcs.mu.Unlock()
 	defer func() {
 		closeJob()
 		liveProcs.mu.Lock()
 		delete(liveProcs.procs, pid)
-		if len(liveProcs.procs) == 0 {
-			close(liveProcs.gone)
-		}
 		liveProcs.mu.Unlock()
 	}()
 	return cmd.Wait()
@@ -63,25 +55,4 @@ func Count() int {
 	liveProcs.mu.Lock()
 	defer liveProcs.mu.Unlock()
 	return len(liveProcs.procs)
-}
-
-func WaitGone(ctx context.Context, limit time.Duration) bool {
-	deadline := time.NewTimer(limit)
-	defer deadline.Stop()
-	for {
-		liveProcs.mu.Lock()
-		if len(liveProcs.procs) == 0 {
-			liveProcs.mu.Unlock()
-			return true
-		}
-		gone := liveProcs.gone
-		liveProcs.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			return false
-		case <-deadline.C:
-			return Count() == 0
-		case <-gone:
-		}
-	}
 }

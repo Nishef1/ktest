@@ -12,14 +12,10 @@ import (
 	"github.com/Nishef1/ktest/internal/tlsshape"
 )
 
-// ConfigureConnection validates the whole next-session snapshot before
-// publishing any field, using the existing offline admission lock. A rejected
-// value cannot leave a half-applied combination of DNS, TLS and listener ports.
 var pendingSplitDomains, pendingSplitCIDRs string
 var pendingBlockedDomains, pendingBlockedCIDRs string
 var pendingSplitLAN bool // protected by proxyStartMu
 
-// ValidateSplitRouting is a pure settings check; it does not mutate the core.
 // IranDirectDomains expands the same offline preset used on Windows.
 func IranDirectDomains(domains string, enabled bool) string {
 	return splitpreset.IranDomains(domains, enabled)
@@ -52,36 +48,14 @@ func UpdateIranRules(dir string) (string, error) {
 	return splitpreset.RefreshIran(dir)
 }
 
-func ValidateSplitRouting(domains, cidrs string, lan bool) error {
-	_, err := smartproxy.NewSplitPolicy(domains, cidrs, lan)
-	return err
-}
-
-func ConfigureConnection(family, dns, fingerprint, sni, fragment, region string, viaAether bool, socks, http int) error {
-	return ConfigureConnectionSplit(family, dns, fingerprint, sni, fragment, region, viaAether, socks, http, "", "", false)
-}
-
-func ConfigureConnectionSplit(family, dns, fingerprint, sni, fragment, region string, viaAether bool, socks, http int, domains, cidrs string, lan bool) error {
-	return ConfigureConnectionSplitAdvanced(family, dns, fingerprint, sni, fragment, region, viaAether, socks, http, domains, cidrs, lan, "", "", "")
-}
-
-func ConfigureConnectionSplitAdvanced(family, dns, fingerprint, sni, fragment, region string, viaAether bool, socks, http int, domains, cidrs string, lan bool, handshakeVia, nat64, opener string) error {
-	return ConfigureConnectionSplitLocation(family, dns, fingerprint, sni, fragment, region, viaAether, socks, http, domains, cidrs, lan, handshakeVia, nat64, opener, "")
-}
-
-func ConfigureConnectionSplitLocation(family, dns, fingerprint, sni, fragment, region string, viaAether bool, socks, http int, domains, cidrs string, lan bool, handshakeVia, nat64, opener, goolExitLoc string) error {
-	return ConfigureConnectionRouteOptions(family, dns, fingerprint, sni, fragment, region, viaAether, socks, http, domains, cidrs, lan, handshakeVia, nat64, opener, goolExitLoc, "")
-}
-
 func ValidateSplitBlock(domains, cidrs string, lan bool, blockedDomains, blockedCIDRs string) error {
 	_, err := smartproxy.NewSplitPolicyWithBlock(domains, cidrs, lan, blockedDomains, blockedCIDRs)
 	return err
 }
 
-func ConfigureConnectionRouteOptions(family, dns, fingerprint, sni, fragment, region string, viaAether bool, socks, http int, domains, cidrs string, lan bool, handshakeVia, nat64, opener, goolExitLoc, routeOptions string) error {
-	return ConfigureConnectionRouting(family, dns, fingerprint, sni, fragment, region, viaAether, socks, http, domains, cidrs, lan, handshakeVia, nat64, opener, goolExitLoc, routeOptions, "", "")
-}
-
+// ConfigureConnectionRouting validates the whole next-session snapshot before
+// publishing any field, using the offline admission lock. A rejected value
+// cannot leave a half-applied combination of DNS, TLS and listener ports.
 func ConfigureConnectionRouting(family, dns, fingerprint, sni, fragment, region string, viaAether bool, socks, http int, domains, cidrs string, lan bool, handshakeVia, nat64, opener, goolExitLoc, routeOptions, blockedDomains, blockedCIDRs string) error {
 	if _, err := smartproxy.NewSplitPolicyWithBlock(domains, cidrs, lan, blockedDomains, blockedCIDRs); err != nil {
 		return err

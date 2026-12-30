@@ -180,11 +180,6 @@ func (a *automaticExit) notifyChangedLocked() {
 	a.changed = make(chan struct{})
 }
 
-func (a *automaticExit) snapshot() (string, string, string, string) {
-	address, method, location, tlsSummary, _ := a.snapshotWithCandidates()
-	return address, method, location, tlsSummary
-}
-
 func (a *automaticExit) snapshotWithCandidates() (string, string, string, string, int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

@@ -263,19 +263,6 @@ func StartAndroidProxyWithUpstream(mode, upstream, privateDir string) (string, e
 	return startProxyConfigured(mode, upstream, nil, "", "", privateDir)
 }
 
-// StartProxy starts real in-process Go SOCKS5 and HTTP listeners.
-// This low-level entry point uses built-in plain + ClientHello splitting paths.
-// Android uses StartAndroidProxy to include its packaged native ByeDPI routes.
-func StartProxy(mode string) (string, error) {
-	return StartProxyWithUpstream(mode, "")
-}
-
-// StartProxyWithUpstream adds a separately started local SOCKS5 transport.
-// This adapts the existing CLI -exit-socks route; it does not create another core.
-func StartProxyWithUpstream(mode, upstream string) (report string, startErr error) {
-	return startProxy(mode, upstream, nil, "")
-}
-
 func startProxy(mode, upstream string, native *nativeOptions, localDir string) (report string, startErr error) {
 	return startProxyWithFronting(mode, upstream, native, localDir, "")
 }
@@ -565,9 +552,6 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 	}
 	diagnostics := &proxyDiagnostics{}
 	config.OnEvent = func(e smartproxy.Event) {
-		if e.Probe {
-			return
-		}
 		diagnostics.mu.Lock()
 		defer diagnostics.mu.Unlock()
 		if e.Port == "53" && e.Err != "" {
@@ -862,21 +846,4 @@ func StopProxy() string {
 	proxyFailure = ""
 	stopLocked()
 	return encodeReport(currentReportLocked())
-}
-
-// ProxyReady performs a bounded local handshake; it tests only listener readiness.
-func ProxyReady() bool {
-	proxyMu.Lock()
-	if activeProxy == nil {
-		proxyMu.Unlock()
-		return false
-	}
-	addr := activeProxy.socks.Addr().String()
-	proxyMu.Unlock()
-	conn, err := net.DialTimeout("tcp4", addr, 800*time.Millisecond)
-	if err != nil {
-		return false
-	}
-	_ = conn.Close()
-	return true
 }

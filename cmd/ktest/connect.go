@@ -943,9 +943,6 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 			return err
 		},
 		OnEvent: func(e smartproxy.Event) {
-			if e.Probe {
-				return
-			}
 			select {
 			case events <- e:
 			default:

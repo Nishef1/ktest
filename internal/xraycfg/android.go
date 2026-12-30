@@ -125,34 +125,24 @@ func localClientConfig(port int, tag string, settings, sockopt map[string]any) (
 	return json.Marshal(root)
 }
 
-// TunConfig turns Android's existing VpnService TUN fd into Xray's layer-3
-// inbound, then sends every TCP/UDP flow to the local Go SOCKS engine. This is
-// deliberately not a direct Internet outbound: adaptive route selection,
-// DNS policy, foreign-exit verification and leak prevention remain in Go.
-func TunConfig(socksPort, mtu int) ([]byte, error) {
-	return TunConfigForFamily(socksPort, mtu, "both")
-}
-
+// TunConfigForFamily turns Android's VpnService TUN fd into Xray's layer-3
+// inbound and sends every TCP/UDP flow to the local Go SOCKS engine. It is
+// deliberately not a direct Internet outbound: route selection, DNS policy,
+// exit verification and leak prevention stay in Go.
 func TunConfigForFamily(socksPort, mtu int, family string) ([]byte, error) {
-	return tunConfigForFamily(socksPort, mtu, family, false, false)
-}
-
-// TunConfigForNativeProfile preserves original packet destinations. The
-// pinned Serverless core behind SOCKS performs its own sniffing/FakeDNS.
-func TunConfigForNativeProfile(socksPort, mtu int, family string) ([]byte, error) {
-	return tunConfigForFamily(socksPort, mtu, family, true, false)
+	return tunConfigForFamily(socksPort, mtu, family, false)
 }
 
 // TunConfigForSplit keeps the actual destination, including synthetic IPs.
 func TunConfigForSplit(socksPort, mtu int, family string) ([]byte, error) {
-	return tunConfigForFamily(socksPort, mtu, family, false, true)
+	return tunConfigForFamily(socksPort, mtu, family, true)
 }
 
-func TunSniffingEnabled(family string, nativeProfile, split bool) bool {
-	return !nativeProfile && !split && family == "both"
+func TunSniffingEnabled(family string, split bool) bool {
+	return !split && family == "both"
 }
 
-func tunConfigForFamily(socksPort, mtu int, family string, nativeProfile, split bool) ([]byte, error) {
+func tunConfigForFamily(socksPort, mtu int, family string, split bool) ([]byte, error) {
 	if family != "both" && family != "ipv4" && family != "ipv6" {
 		return nil, errors.New("invalid Android TUN destination family")
 	}
@@ -169,7 +159,7 @@ func tunConfigForFamily(socksPort, mtu int, family string, nativeProfile, split 
 			"protocol": "tun",
 			"settings": map[string]any{"name": "ktest-tun", "mtu": mtu},
 			"sniffing": map[string]any{
-				"enabled":      TunSniffingEnabled(family, nativeProfile, split),
+				"enabled":      TunSniffingEnabled(family, split),
 				"destOverride": []string{"http", "tls", "quic"},
 				"routeOnly":    split || family != "both",
 			},
@@ -192,10 +182,4 @@ func tunConfigForFamily(socksPort, mtu int, family string, nativeProfile, split 
 		},
 	}
 	return json.Marshal(root)
-}
-
-// ValidateListen is used by tests to verify no Xray endpoint binds publicly.
-func ValidateListen(listen string) bool {
-	ip := net.ParseIP(listen)
-	return ip != nil && ip.IsLoopback()
 }

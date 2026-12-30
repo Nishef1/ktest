@@ -19,7 +19,7 @@ A user report says UDP DNS queries for HTTPS records used to obtain Cloudflare E
 ### Known implementation issues for the next code change
 
 - `cmd/ktest/tls_shape.go`: the automatic MASQUE/F&F calibration is bounded to 15 seconds but the guard does not exclude an explicitly selected `wireguard` method; an uncached network can therefore pay for irrelevant MASQUE measurements.
-- `internal/tlsshape/apply.go` and `cmd/ktest/warp_manager.go`: `fragment=off` removes the core's `--fragment` option, but later `aether.WithExitNodes(...)` can add `tlshello-0-len` masked variants. The current setting does not mean “disable every fragmentation mechanism.”
+- `internal/tlsshape/apply.go` and `cmd/ktest/warp_manager.go`: `fragment=off` removes the core's `--fragment` option, but later `aether.WithExitNodesOptions(...)` can add `tlshello-0-len` masked variants. The current setting does not mean “disable every fragmentation mechanism.”
 - The calibration probes use uTLS and treat a gateway TLS response as evidence that the ClientHello passed that gateway. Aether uses its own native TLS stack; a calibration pass is only a ranking hint, not a byte-identical fingerprint match or a working-tunnel result.
 - Android Balanced/Fast start nine ByeDPI strategy processes plus an optional Xray local core. This is an observed implementation choice; resource cost has not been benchmarked and should not be described as optimal yet.
 - Android `tun_running_unverified` and a listening proxy indicate local readiness, not end-to-end Internet access. The UI/diagnostics must preserve that distinction.

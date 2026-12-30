@@ -156,3 +156,52 @@ func TestSendHelpersRejectNilConn(t *testing.T) {
 		t.Fatal("partial-send sentinel must be distinct from unsupported")
 	}
 }
+
+// ExtractClientHelloSNI parses the server_name extension from a single-record
+// TLS ClientHello.
+func ExtractClientHelloSNI(rec []byte) (string, bool) {
+	if len(rec) < 47 || rec[0] != 0x16 || rec[5] != 0x01 {
+		return "", false
+	}
+	end := 5 + int(binary.BigEndian.Uint16(rec[3:5]))
+	if end > len(rec) {
+		return "", false
+	}
+	p := 43 // record(5) + hs(4) + ver(2) + random(32)
+	skip := func(n int) bool {
+		if p+n > end {
+			return false
+		}
+		l := 0
+		for i := 0; i < n; i++ {
+			l = l<<8 | int(rec[p+i])
+		}
+		p += n + l
+		return p <= end
+	}
+	if !skip(1) || !skip(2) || !skip(1) || p+2 > end {
+		return "", false
+	}
+	extEnd := p + 2 + int(binary.BigEndian.Uint16(rec[p:p+2]))
+	p += 2
+	if extEnd > end {
+		return "", false
+	}
+	for p+4 <= extEnd {
+		typ := binary.BigEndian.Uint16(rec[p : p+2])
+		n := int(binary.BigEndian.Uint16(rec[p+2 : p+4]))
+		body := p + 4
+		if body+n > extEnd {
+			return "", false
+		}
+		if typ == 0x0000 && n >= 5 {
+			nameLen := int(binary.BigEndian.Uint16(rec[body+3 : body+5]))
+			if body+5+nameLen <= body+n && nameLen > 0 {
+				return string(rec[body+5 : body+5+nameLen]), true
+			}
+			return "", false
+		}
+		p = body + n
+	}
+	return "", false
+}

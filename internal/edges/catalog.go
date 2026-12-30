@@ -234,11 +234,6 @@ var presetURLs = map[string]string{
 	"gcore":      "https://gcore.com/robots.txt",
 }
 
-// PresetCandidates preserves the original IPv4 source policy.
-func PresetCandidates(ctx context.Context, provider string) (Preset, error) {
-	return PresetCandidatesFamily(ctx, provider, "ipv4")
-}
-
 // PresetCandidatesFamily selects source-backed seeds for one IP family. A
 // resolver failure costs only the DNS seeds; the provider inventory remains.
 func PresetCandidatesFamily(ctx context.Context, provider, family string) (Preset, error) {

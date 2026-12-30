@@ -8,7 +8,7 @@ import (
 )
 
 func TestAkamaiPresetIsSmallAndSourceAttributed(t *testing.T) {
-	p, err := PresetCandidates(context.Background(), "akamai")
+	p, err := PresetCandidatesFamily(context.Background(), "akamai", "ipv4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestIPv6SourceRejectsInvalidFamily(t *testing.T) {
 }
 
 func TestUnknownPresetRejectedWithoutNetwork(t *testing.T) {
-	if _, err := PresetCandidates(context.Background(), "unknown"); err == nil {
+	if _, err := PresetCandidatesFamily(context.Background(), "unknown", "ipv4"); err == nil {
 		t.Fatal("unknown provider accepted")
 	}
 }

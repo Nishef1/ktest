@@ -8,17 +8,19 @@ import (
 	"github.com/Nishef1/ktest/internal/tlsshape"
 )
 
-func TestSetPsiphonRegionValidates(t *testing.T) {
-	t.Cleanup(func() { _ = SetPsiphonRegion("") })
-	if err := SetPsiphonRegion(" de "); err != nil || currentPsiphonRegion() != "DE" {
+func TestPsiphonRegionSettingValidates(t *testing.T) {
+	StopProxy()
+	apply := func(region string) error { return configureForTest("both", "", region, 10808, 10809) }
+	t.Cleanup(func() { _ = apply("") })
+	if err := apply(" de "); err != nil || currentPsiphonRegion() != "DE" {
 		t.Fatalf("region = %q, %v", currentPsiphonRegion(), err)
 	}
 	for _, bad := range []string{"D", "DEU", "1A", "--"} {
-		if SetPsiphonRegion(bad) == nil {
+		if apply(bad) == nil {
 			t.Fatalf("%q accepted", bad)
 		}
 	}
-	if err := SetPsiphonRegion(""); err != nil || currentPsiphonRegion() != "" {
+	if err := apply(""); err != nil || currentPsiphonRegion() != "" {
 		t.Fatal("empty region must clear the choice")
 	}
 }
@@ -50,20 +52,18 @@ func TestLadderProfilesAutoIsCDNOnly(t *testing.T) {
 }
 
 func TestPsiphonWARPPreferenceDefaultIndependent(t *testing.T) {
-	SetNativeViaAether(false)
-	t.Cleanup(func() { SetNativeViaAether(false) })
+	setViaAetherFirst(false)
+	t.Cleanup(func() { setViaAetherFirst(false) })
 	if currentViaAetherFirst() {
 		t.Fatal("standalone Psiphon should be first unless WARP-first is explicitly enabled")
 	}
-	SetNativeViaAether(true)
+	setViaAetherFirst(true)
 	if !currentViaAetherFirst() {
 		t.Fatal("the user's WARP-first preference was ignored")
 	}
 }
 
 func TestPsiphonRegionOnlyAppliesToPsiphon(t *testing.T) {
-	t.Cleanup(func() { _ = SetPsiphonRegion("") })
-	_ = SetPsiphonRegion("NL")
 	profiles, _ := aether.StandaloneProfiles("psiphon", "auto")
 	if got := aether.WithPsiphonRegion(profiles[0], "NL").Value("--psiphon-region"); got != "NL" {
 		t.Fatalf("region flag = %q", got)
@@ -75,8 +75,8 @@ func TestPsiphonRegionOnlyAppliesToPsiphon(t *testing.T) {
 }
 
 func TestPsiphonAutoSkipsWARPWhenNoKeysExist(t *testing.T) {
-	SetNativeViaAether(true)
-	t.Cleanup(func() { SetNativeViaAether(false) })
+	setViaAetherFirst(true)
+	t.Cleanup(func() { setViaAetherFirst(false) })
 	profiles, err := ladderProfilesForLaunch("psiphon", "auto", t.TempDir())
 	if err != nil || len(profiles) == 0 {
 		t.Fatalf("no independent Psiphon candidates: %v %v", profiles, err)

@@ -108,7 +108,7 @@ func TestAndroidProxyRejectsMissingBypassBundleBeforePublishingListeners(t *test
 	StopProxy()
 	defer StopProxy()
 	for _, mode := range []string{"balanced", "fast"} {
-		if _, err := StartAndroidProxy(mode, "", t.TempDir()); err == nil {
+		if _, err := StartAndroidProxyWithXray(mode, "", t.TempDir(), t.TempDir()); err == nil {
 			t.Fatalf("%s silently started without its bypass core", mode)
 		}
 		var report proxyReport

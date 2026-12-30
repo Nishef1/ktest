@@ -103,10 +103,6 @@ func nativePrivateDir(stateDir string) string {
 	return filepath.Dir(clean)
 }
 
-func nativeProfile(mode, method string, viaFast bool) (aether.Profile, error) {
-	return nativeProfileWithPrivateDir(mode, method, viaFast, "")
-}
-
 func nativeProfileWithPrivateDir(mode, method string, viaFast bool, privateDir string) (aether.Profile, error) {
 	if !aether.ValidMethod(method) {
 		return aether.Profile{}, errors.New("unknown Aether method")
@@ -144,17 +140,6 @@ func nativeProfileWithPrivateDir(mode, method string, viaFast bool, privateDir s
 	// callers. Aether session startup scans every compatible profile of the
 	// selected method, including IPv4/IPv6 and ECH/non-ECH variants.
 	return profiles[0], nil
-}
-
-// nativeAutoCandidates keeps independent WARP transports eligible, not just
-// Psiphon/Tor substitutes. When a local carrier is available it adds separate
-// H2 variants while retaining direct H3/WireGuard profiles.
-func nativeAutoCandidates(viaCarrier bool) ([]aether.Profile, error) {
-	return nativeAutoCandidatesWithECH(viaCarrier, "", "")
-}
-
-func nativeAutoCandidatesWithECH(viaCarrier bool, ech, ip string) ([]aether.Profile, error) {
-	return nativeAutoCandidatesWithECHAndPrivateDir(viaCarrier, ech, ip, "")
 }
 
 func nativeAutoCandidatesWithECHAndPrivateDir(viaCarrier bool, ech, ip, privateDir string) ([]aether.Profile, error) {

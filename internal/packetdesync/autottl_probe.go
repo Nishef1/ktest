@@ -191,7 +191,7 @@ func CalibrateDecoyTTLBounded(ctx context.Context, budget time.Duration, probe T
 
 	// Probe in two small parallel waves (low hops 2..6 first, then 7..10) so
 	// common ISP DPI distances converge quickly within <= 3-4s total.
-	waves := [][]int{{2, 3, 4, 5, 6}, {7, 8, 9, 10}}
+	waves := [][]int{{MinAutoTTL, 3, 4, 5, 6}, {7, 8, 9, MaxAutoTTL}}
 	res := AutoTTLResult{
 		TTL:          DefaultDecoyTTL,
 		Found:        false,

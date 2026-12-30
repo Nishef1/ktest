@@ -46,7 +46,7 @@ func chosenSNI(o Options, r *Result) string {
 // and fingerprint. With the fingerprint left to auto, every direct MASQUE
 // HTTP/2 profile keeps the core's Chrome hello and gains an F&F twin with the
 // measured best other fingerprint (Patterniha's semi-python when nothing was
-// measured); WithExitNodes then gives the twin the tlshello-0-len mask, which
+// measured); WithExitNodesOptions then gives the twin the tlshello-0-len mask, which
 // is F&F exactly as Patterniha publishes it for MASQUE H2. ECH profiles keep
 // their name: with ECH the visible name is the ECH key's, not --masque-sni.
 func Apply(profiles []aether.Profile, o Options, r *Result) []aether.Profile {
@@ -145,8 +145,6 @@ func withH3HelperCandidates(profiles []aether.Profile, region string) []aether.P
 	}
 	return out
 }
-
-func supportsMultiSNI(version string) bool { return SupportsModernCore(version) }
 
 func SupportsModernCore(version string) bool {
 	parts := strings.Split(strings.TrimPrefix(version, "v"), ".")
@@ -531,18 +529,4 @@ func Order(profiles []aether.Profile, r *Result) []aether.Profile {
 		return false
 	})
 	return out
-}
-
-// Prediction describes what the calibration says of a profile, for display.
-func Prediction(r *Result, p aether.Profile) string {
-	if r == nil {
-		return ""
-	}
-	switch predict(*r, p) {
-	case predictPass:
-		return "hello passed calibration"
-	case predictFail:
-		return "hello failed calibration"
-	}
-	return ""
 }
