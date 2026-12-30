@@ -526,6 +526,7 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 	keepAutomatic := false
 	if mode == "balanced" || mode == "fast" {
 		config.HistoryFile, config.HistoryKey = mobileHistory(mode, localStateDir)
+		config.DirectQUIC = upstream == ""
 		if localDir != "" && localStateDir != "" && upstream == "" && (mode != "fast" || !fastExitOff.Load()) {
 			automatic = newAutomaticExit(mode, localDir, localStateDir, config.HistoryKey)
 			defer func() {
@@ -533,6 +534,7 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 					automatic.stop()
 				}
 			}()
+			config.DirectQUIC = false
 			config.EnsureExit = automatic.ensure
 			config.VerifyExit = func(ctx context.Context, u smartproxy.Upstream) error {
 				if family != "both" {

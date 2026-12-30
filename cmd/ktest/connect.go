@@ -947,6 +947,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		}
 		if o.noWarp || !fileOK(aetherBinary(o.base)) {
 			cfg.EnsureExit = nil
+			cfg.DirectQUIC = true
 		}
 	}
 	o.mode.configure(&cfg)

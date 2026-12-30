@@ -38,11 +38,7 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 	ctx, cancel := context.WithCancel(parent)
 	stop := context.AfterFunc(ctx, func() { _ = socket.Close(); _ = control.Close() })
 	var exit *udpExit
-	type directSocket struct {
-		conn net.Conn
-		done chan struct{}
-	}
-	directSockets := map[string]directSocket{}
+	directFlows := map[string]*directFlow{}
 	var jobs sync.WaitGroup
 	defer func() {
 		cancel()
@@ -52,8 +48,8 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 		if exit != nil {
 			exit.close()
 		}
-		for _, entry := range directSockets {
-			_ = entry.conn.Close()
+		for _, flow := range directFlows {
+			flow.close()
 		}
 		jobs.Wait()
 	}()
@@ -118,62 +114,88 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 			if reject {
 				continue
 			}
-			if direct {
-				key := net.JoinHostPort(destination, dstPort)
-				entry := directSockets[key]
-				select {
-				case <-entry.done:
-					delete(directSockets, key)
-					entry = directSocket{}
-				default:
+			key := net.JoinHostPort(destination, dstPort)
+			flow := directFlows[key]
+			if flow != nil && flow.finished() {
+				delete(directFlows, key)
+				flow = nil
+			}
+			raced := false
+			var openers [][]byte
+			switch {
+			case flow != nil:
+			case direct:
+				openers = [][]byte{quicOpener(dstPort, payload)}
+			case p.directQUICAllowed(destination):
+				openers = quicOpeners(dstPort, payload)
+				name, raced = destination, true
+			}
+			open := func(flow *directFlow, host, port, dial, family string, target *net.UDPAddr) bool {
+				conn, err := p.splitDial(ctx, "udp", dial, port, family)
+				if err != nil {
+					return false
 				}
-				if entry.conn == nil {
-					if len(directSockets) >= 32 {
-						for k, old := range directSockets {
-							select {
-							case <-old.done:
-								delete(directSockets, k)
-							default:
-							}
+				_ = conn.SetReadDeadline(time.Now().Add(idle))
+				if opener := flow.opener(); opener != nil {
+					_, _ = conn.Write(opener)
+				}
+				flow.replace(conn, time.Now())
+				jobs.Add(1)
+				go func() {
+					defer jobs.Done()
+					defer flow.lost(conn)
+					buf := make([]byte, 65535)
+					for {
+						n, err := conn.Read(buf)
+						if err != nil {
+							return
 						}
-						if len(directSockets) >= 32 {
+						forward, first, at := flow.accept(conn, buf[:n])
+						if !forward {
 							continue
 						}
+						if first {
+							p.rememberQUIC(host, at)
+							p.emit(ctx, Event{UDP: true, Host: host, Port: port, Site: siteKey(host), OK: true, Path: "direct QUIC"})
+						}
+						_ = conn.SetReadDeadline(time.Now().Add(idle))
+						packet, err := udpPacket(host, port, buf[:n])
+						if err == nil {
+							_ = socket.SetReadDeadline(time.Now().Add(idle))
+							_, _ = socket.WriteToUDP(packet, target)
+						}
 					}
-					conn, err := p.splitDial(ctx, "udp", name, dstPort, family)
-					if err != nil {
+				}()
+				return true
+			}
+			if flow == nil && len(openers) > 0 {
+				if len(directFlows) >= 32 {
+					for k, old := range directFlows {
+						if old.finished() {
+							delete(directFlows, k)
+						}
+					}
+					if len(directFlows) >= 32 {
 						continue
 					}
-					_ = conn.SetReadDeadline(time.Now().Add(idle))
-					if opener := quicOpener(dstPort, payload); opener != nil {
-						_, _ = conn.Write(opener)
-					}
-					entry = directSocket{conn: conn, done: make(chan struct{})}
-					directSockets[key] = entry
-					jobs.Add(1)
-					go func(conn net.Conn, done chan struct{}, host, port string, target *net.UDPAddr) {
-						defer jobs.Done()
-						defer close(done)
-						defer conn.Close()
-						buf := make([]byte, 65535)
-						for {
-							n, err := conn.Read(buf)
-							if err != nil {
-								return
-							}
-							_ = conn.SetReadDeadline(time.Now().Add(idle))
-							packet, err := udpPacket(host, port, buf[:n])
-							if err == nil {
-								_ = socket.SetReadDeadline(time.Now().Add(idle))
-								_, _ = socket.WriteToUDP(packet, target)
-							}
-						}
-					}(conn, entry.done, destination, dstPort, source)
 				}
-				_ = entry.conn.SetReadDeadline(time.Now().Add(idle))
-				if _, err := entry.conn.Write(payload); err != nil {
-					_ = entry.conn.Close()
-					delete(directSockets, key)
+				start := 0
+				if raced {
+					start = p.quicOpenerAt(destination)
+				}
+				flow = newDirectFlow(openers, start)
+				if !open(flow, destination, dstPort, name, family, source) {
+					continue
+				}
+				directFlows[key] = flow
+			} else if flow != nil && flow.stale(time.Now()) && quicOpener(dstPort, payload) != nil {
+				flow.advance()
+				open(flow, destination, dstPort, destination, family, source)
+			}
+			if flow != nil {
+				if !flow.write(payload, time.Now().Add(idle)) {
+					flow.close()
+					delete(directFlows, key)
 				}
 				continue
 			}

@@ -4,6 +4,51 @@ Dated measurements. The filter changes often, so read each entry as true for
 its date and line, not as a property of the network. Add new entries at the top;
 do not edit old ones.
 
+## 2026-12-30 close to midnight, the same line: full HTTP/3 downloads and media
+
+Full downloads this time, not handshake replies, with sockets bound to the
+physical interface.
+
+### HTTP/3 behind one datagram
+
+Without an opener no download started. With one, whole pages and ranges came
+through: youtube.com 916 KB, instagram.com 489 KB, ytimg thumbnails, and 3 MB
+ranges of a YouTube video (16 of 16, about 3.6 MB/s).
+
+The opener that works depends on the address and changes over hours:
+
+| Opener | Worked for | Failed for, in the same run |
+| --- | --- | --- |
+| STUN Binding Request | instagram.com, cdn.prod.website-files.com | youtube.com, google.com, yt3 |
+| 32 bytes shaped as TURN ChannelData (`0x40 0x00`) | youtube.com, google.com, yt3 | instagram.com, cdn.prod.website-files.com |
+
+Sending both openers on two sockets at once broke connections: servers route by
+connection ID and answered "Peer address changed", and some answer the STUN
+request itself. The engine therefore tries one path at a time, turns to the
+other when nothing answers in 1.2 s and the client repeats its Initial, counts
+only a long-header packet as an answer, and remembers the winner per address.
+Through the engine: google.com 8 of 8, youtube.com 8 of 8, a thumbnail 5 to 8
+of 8 across runs.
+
+static.cdninstagram.com and abs.twimg.com never answered on QUIC; they load over
+TCP.
+
+### Media over TCP through the engine
+
+Images and pages came through from YouTube (avatars and thumbnails), Instagram,
+Facebook, X, WhatsApp, Discord, Iran International and BBC; YouTube video in
+4 MB ranges (3 of 3). Not working: Telegram (address blocked), TikTok pages (cut
+partway on some edges, HTTP 451 from TikTok on others), and BBC images failed
+in one run and loaded in the next.
+
+### A trap on the test PC
+
+Windscribe was running with per-destination routes (67 `/32` entries: Google,
+Cloudflare and X addresses among them), so an unbound socket, and everything the
+Android emulator sends, left through the VPN for those addresses. UDP 443 did
+not work through it. Only instagram.com, i.ytimg.com, iranintl.com and
+googlevideo results from the emulator are results about this line.
+
 ## 2026-12-30 late night, the same line: DNS parser gaps, alerts, and DoH by address
 
 Probes bound to the physical interface with a VPN running beside them. DNS cells

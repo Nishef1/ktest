@@ -1,0 +1,124 @@
+package smartproxy
+
+import (
+	"net"
+	"sync"
+	"time"
+)
+
+const (
+	quicRetryAfter = 1200 * time.Millisecond
+	quicMemory     = 2048
+)
+
+type directFlow struct {
+	mu       sync.Mutex
+	conn     net.Conn
+	openers  [][]byte
+	at       int
+	since    time.Time
+	answered bool
+	dead     bool
+}
+
+func newDirectFlow(openers [][]byte, at int) *directFlow {
+	return &directFlow{openers: openers, at: at % len(openers)}
+}
+
+func (f *directFlow) opener() []byte {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.openers[f.at]
+}
+
+func (f *directFlow) replace(conn net.Conn, now time.Time) {
+	f.mu.Lock()
+	old := f.conn
+	f.conn, f.since, f.dead = conn, now, false
+	f.mu.Unlock()
+	if old != nil {
+		_ = old.Close()
+	}
+}
+
+func (f *directFlow) stale(now time.Time) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.openers) > 1 && !f.answered && now.Sub(f.since) >= quicRetryAfter
+}
+
+func (f *directFlow) advance() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.at = (f.at + 1) % len(f.openers)
+}
+
+func (f *directFlow) accept(conn net.Conn, datagram []byte) (forward, first bool, at int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if conn != f.conn {
+		return false, false, 0
+	}
+	if len(f.openers) > 1 && !f.answered {
+		if len(datagram) == 0 || datagram[0]&0x80 == 0 {
+			return false, false, 0
+		}
+		first = true
+	}
+	f.answered = true
+	return true, first, f.at
+}
+
+func (f *directFlow) write(payload []byte, deadline time.Time) bool {
+	f.mu.Lock()
+	conn := f.conn
+	f.mu.Unlock()
+	_ = conn.SetReadDeadline(deadline)
+	_, err := conn.Write(payload)
+	return err == nil
+}
+
+func (f *directFlow) lost(conn net.Conn) {
+	_ = conn.Close()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if conn == f.conn {
+		f.dead = true
+	}
+}
+
+func (f *directFlow) finished() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.dead
+}
+
+func (f *directFlow) close() {
+	f.mu.Lock()
+	conn := f.conn
+	f.dead = true
+	f.mu.Unlock()
+	if conn != nil {
+		_ = conn.Close()
+	}
+}
+
+func (p *Proxy) directQUICAllowed(destination string) bool {
+	return p.cfg.DirectQUIC && !p.cfg.NativeLocalProfile && net.ParseIP(destination) != nil &&
+		p.udpCarrierAllowed(destination) && len(p.udpCandidates(destination)) == 0
+}
+
+func (p *Proxy) quicOpenerAt(destination string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.quicWinners[destination]
+}
+
+func (p *Proxy) rememberQUIC(destination string, at int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.quicWinners == nil || len(p.quicWinners) >= quicMemory {
+		p.quicWinners = map[string]int{}
+	}
+	p.quicWinners[destination] = at
+}
