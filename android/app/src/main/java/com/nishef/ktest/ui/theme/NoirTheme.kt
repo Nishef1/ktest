@@ -74,15 +74,15 @@ fun NoirTheme(
                 ),
                 bodyLarge = TextStyle(
                     fontSize = DesignTokens.textButton,
-                    lineHeight = DesignTokens.lineBody
+                    lineHeight = DesignTokens.lineNatural
                 ),
                 bodyMedium = TextStyle(
                     fontSize = DesignTokens.textBody,
-                    lineHeight = DesignTokens.lineBody
+                    lineHeight = DesignTokens.lineNatural
                 ),
                 bodySmall = TextStyle(
                     fontSize = DesignTokens.textSmall,
-                    lineHeight = DesignTokens.lineSmall,
+                    lineHeight = DesignTokens.lineNatural,
                     color = colors.textSecondary
                 ),
                 labelLarge = TextStyle(

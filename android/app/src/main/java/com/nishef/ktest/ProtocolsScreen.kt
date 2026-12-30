@@ -43,7 +43,7 @@ internal fun ProtocolList(
     onSelect: (ProtocolItem) -> Unit, onOpen: (ProtocolItem) -> Unit
 ) {
     val context = LocalContext.current
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ScreenTitle("Protocols", "Tap one to use it. The sliders open its settings.")
         if (state.testingAll) {
             Panel {
@@ -70,7 +70,7 @@ internal fun ProtocolList(
         }
         if (!editable) Note("Disconnect to switch, test or tune protocols.")
         for ((group, entries) in items.groupBy { it.group }) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(group.uppercase(), color = K.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.4.sp, modifier = Modifier.padding(start = 16.dp).semantics { heading() })
                 Panel(padding = 0.dp) {
@@ -97,10 +97,10 @@ private fun ProtocolRow(
     val colors = LocalNoirColors.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.weight(1f).heightIn(min = 64.dp)
+            Modifier.weight(1f).heightIn(min = 56.dp)
                 .selectable(selected = selected, role = if (editable) Role.RadioButton else Role.Button,
                     onClick = if (editable) onSelect else onOpen)
-                .padding(top = 10.dp, bottom = 10.dp),
+                .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(Modifier.width(52.dp), contentAlignment = Alignment.Center) {
@@ -143,12 +143,7 @@ internal fun ProtocolPage(
 ) {
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TextButton(onClick = onBack, contentPadding = PaddingValues(end = 12.dp)) {
-            Icon(KIcons.ChevronRight, null, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = 180f })
-            Spacer(Modifier.width(4.dp))
-            Text("Protocols")
-        }
-        ScreenTitle(item.title, item.detail)
+        PageTitle(item.title, item.detail, "Protocols", onBack)
         if (!editable) Note("Disconnect to change these settings.")
         if (selected) Note("Selected. Connect uses this protocol.", Tone.Good)
         else PrimaryButton("Use this protocol", onUse, enabled = editable && !state.busy)
@@ -187,7 +182,7 @@ internal fun ProtocolPage(
         }
 
         if (item.mode == "psiphon") {
-            PsiphonSettings(preferences, editable, methodSetting, onMethodSetting)
+            PsiphonSettings(preferences, editable, methodSetting, onMethodSetting) { state.forgetResults("psiphon") }
         }
         if (item.mode == "tor") {
             Panel {
@@ -289,8 +284,20 @@ private fun ProtocolEditor(method: String, state: ProtocolsState, preferences: S
             val editors: @Composable () -> Unit = {
                 own.forEach { field ->
                     FieldEditor(field, draft.get(field.key), enabled && (modern || field.key !in modernOnly)) { value ->
-                        draft = draft.with(field.key, value)
-                        error = ""
+                        val next = draft.with(field.key, value)
+                        if (field.kind == FieldKind.ExitCountry) {
+                            try {
+                                saved = saveProtocolValues(preferences, method, saved.with(field.key, value))
+                                draft = next
+                                state.forgetResults(method)
+                                error = ""
+                            } catch (e: Exception) {
+                                error = e.message ?: "Invalid country"
+                            }
+                        } else {
+                            draft = next
+                            error = ""
+                        }
                     }
                 }
             }
@@ -299,6 +306,7 @@ private fun ProtocolEditor(method: String, state: ProtocolsState, preferences: S
             } else {
                 SectionLabel(section)
                 editors()
+                if (section == SECTION_ROUTE) Note(exitCountryNote(method))
             }
         }
     }
@@ -341,7 +349,8 @@ private fun FieldEditor(field: ProtocolField, value: String, enabled: Boolean, o
                 }
             }
         }
-        FieldKind.ExitCountry -> CountryPicker(value, onChange, field.label, enabled, allowPolicy = true)
+        FieldKind.ExitCountry -> CountryPicker(value, onChange, field.label, enabled, allowPolicy = true,
+            allowed = goolCountries.takeIf { field.key == "gool_exit_loc" }, automaticDetail = "Any country is accepted")
         FieldKind.Country -> CountryPicker(value, onChange, field.label, enabled)
         FieldKind.Text, FieldKind.ServerName -> KField(value, onChange, field.label, enabled = enabled,
             mono = true, supporting = field.hint)
@@ -367,8 +376,14 @@ internal fun PreferenceSwitch(
 
 @Composable
 private fun PsiphonSettings(
-    preferences: SharedPreferences, editable: Boolean, method: String, onMethod: (String) -> Unit
+    preferences: SharedPreferences, editable: Boolean, method: String, onMethod: (String) -> Unit,
+    onRegionChanged: () -> Unit
 ) {
+    val context = LocalContext.current
+    val countries = remember(editable) {
+        runCatching { Mobilebridge.psiphonCountries(context.filesDir.canonicalPath) }.getOrDefault("")
+            .split(",").filter { it.length == 2 }
+    }
     val choices = remember {
         runCatching {
             val methods = JSONObject(Mobilebridge.aetherProfileCatalog("psiphon", "auto")).getJSONArray("methods")
@@ -405,7 +420,11 @@ private fun PsiphonSettings(
         CountryPicker(region, {
             region = it
             preferences.edit().putString("psiphon_region", it).apply()
-        }, "Exit country", editable, defaultValue = "")
+            onRegionChanged()
+        }, "Exit country", editable, defaultValue = "", allowed = countries.takeIf { it.isNotEmpty() })
+        if (region.isNotBlank() && countries.isNotEmpty() && region.uppercase() !in countries) {
+            Note("Psiphon has no server in ${countryName(region)} now. Choose another country.", Tone.Warn)
+        }
         PreferenceSwitch(preferences, "native_via_fast", true, "Try local anti-DPI first",
             "Connects directly if that does not work.", editable)
     }

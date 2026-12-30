@@ -49,10 +49,10 @@ internal val protocolFields: List<ProtocolField> = listOf(
         hint = "Also tries going through Psiphon. off or DE"),
     ProtocolField("sni_spoof_domain", "SNI spoof decoy domain", FieldKind.Text, SECTION_TLS,
         hint = "A harmless domain the filter sees. Blank is off"),
-    ProtocolField("masque_country", "Exit country", FieldKind.ExitCountry, SECTION_ROUTE),
-    ProtocolField("wg_country", "WireGuard exit country", FieldKind.ExitCountry, SECTION_ROUTE),
-    ProtocolField("mim_country", "MASQUE-in-MASQUE exit country", FieldKind.ExitCountry, SECTION_ROUTE),
-    ProtocolField("wiw_country", "WARP-in-WARP exit country", FieldKind.ExitCountry, SECTION_ROUTE),
+    ProtocolField("masque_country", "Accept only this exit country", FieldKind.ExitCountry, SECTION_ROUTE),
+    ProtocolField("wg_country", "WireGuard: accept only this country", FieldKind.ExitCountry, SECTION_ROUTE),
+    ProtocolField("mim_country", "MASQUE-in-MASQUE: accept only this country", FieldKind.ExitCountry, SECTION_ROUTE),
+    ProtocolField("wiw_country", "WARP-in-WARP: accept only this country", FieldKind.ExitCountry, SECTION_ROUTE),
     ProtocolField("gool_exit_loc", "Gool exit country", FieldKind.ExitCountry, SECTION_ROUTE),
     ProtocolField("nat64", "Gool NAT64", FieldKind.Choice, SECTION_TLS,
         autoOnly + listOf("off" to "Off", "NL" to "NL", "GB" to "GB", "FI" to "FI", "US" to "US")),
@@ -100,6 +100,15 @@ internal fun protocolFieldKeys(method: String): Set<String> {
         else -> protocolFields.map { it.key }
     }
     return keys.toSet()
+}
+
+internal val goolCountries = listOf("NL", "GB", "FI", "US")
+
+internal fun exitCountryNote(method: String): String = when {
+    method.startsWith("gool") -> "Gool can leave from these four countries."
+    method == "masque-h3" || sharedMethod(method) -> "WARP usually exits in your own country and cannot be told to move. " +
+        "For one country, HTTP/3 also tries a Psiphon helper there. Exits elsewhere are refused, so connecting can fail."
+    else -> "WARP usually exits in your own country and cannot be told to move. This only refuses other exits, so connecting can fail."
 }
 
 internal fun sharedMethod(method: String): Boolean = method.isEmpty() || method == "auto"

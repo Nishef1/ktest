@@ -174,8 +174,8 @@ internal fun ConnectHero(
                 Text(
                     title,
                     color = if (heroFailed) colors.error else colors.textPrimary,
-                    fontSize = 34.sp,
-                    lineHeight = 40.sp,
+                    fontSize = 30.sp,
+                    lineHeight = 36.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.6).sp,
                     maxLines = 2,

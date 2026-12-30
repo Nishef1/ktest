@@ -101,14 +101,13 @@ internal fun SettingsScreen(
 
     key(page) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = bottomSpace),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp, bottom = bottomSpace),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (page == null) {
                 SettingsHome(saved, targetsEditable, theme, onThemeChange, destinationFamily, onDestinationFamily, onPage)
             } else {
-                SettingsBack("Settings") { onPage(null) }
-                ScreenTitle(page.title, page.detail)
+                PageTitle(page.title, page.detail, "Settings") { onPage(null) }
                 if (!targetsEditable && page != SettingsPage.About) Note("Disconnect before changing these settings.")
                 when (page) {
                     SettingsPage.Dns -> ManualDnsPanel(saved.dns, targetsEditable, canStart) { value ->

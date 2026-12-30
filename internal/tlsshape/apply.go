@@ -53,8 +53,12 @@ func ApplyForCore(profiles []aether.Profile, o Options, r *Result, version strin
 func applyWithPolicy(profiles []aether.Profile, o Options, r *Result, modern bool) []aether.Profile {
 	if o.AutomaticShaping() {
 		shaped := applyTransportOptions(applyProfiles(profiles, o, r, modern), o.Transport, modern)
-		if modern && o.Transport.HandshakeVia == "" && o.Transport.Routes.H3HelperRegion != "" {
-			shaped = withH3HelperCandidates(shaped, o.Transport.Routes.H3HelperRegion)
+		helper := o.Transport.Routes.H3HelperRegion
+		if helper == "" && len(o.Transport.Routes.MasqueCountry) == 2 {
+			helper = o.Transport.Routes.MasqueCountry
+		}
+		if modern && o.Transport.HandshakeVia == "" && helper != "" {
+			shaped = withH3HelperCandidates(shaped, helper)
 		}
 		return shaped
 	}

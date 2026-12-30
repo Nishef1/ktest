@@ -102,7 +102,7 @@ internal fun Modifier.glassCard(shape: Shape = RoundedCornerShape(DesignTokens.r
 @Composable
 internal fun Panel(
     modifier: Modifier = Modifier,
-    padding: Dp = DesignTokens.space16,
+    padding: Dp = DesignTokens.space14,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -111,7 +111,7 @@ internal fun Panel(
         modifier.then(if (onClick != null) Modifier.pressSpring(interaction) else Modifier).fillMaxWidth().glassCard()
             .then(if (onClick != null) Modifier.clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick) else Modifier)
             .padding(padding),
-        verticalArrangement = Arrangement.spacedBy(DesignTokens.space12),
+        verticalArrangement = Arrangement.spacedBy(DesignTokens.space10),
         content = content
     )
 }
@@ -125,9 +125,25 @@ internal fun SectionLabel(text: String, color: Color = Color.Unspecified) {
 }
 
 @Composable
+internal fun PageTitle(title: String, subtitle: String, parent: String, onBack: () -> Unit) {
+    val colors = LocalNoirColors.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack, modifier = Modifier.offset(x = (-12).dp).size(DesignTokens.touchTarget)) {
+            Icon(KIcons.ChevronRight, "Back to $parent", tint = colors.accent,
+                modifier = Modifier.size(28.dp).graphicsLayer { rotationZ = 180f })
+        }
+        Column(Modifier.weight(1f).offset(x = (-10).dp)) {
+            Text(title, color = colors.textPrimary, fontSize = DesignTokens.textSheetTitle,
+                fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+            if (subtitle.isNotBlank()) Text(subtitle, color = colors.textSecondary, fontSize = DesignTokens.textBodySmall)
+        }
+    }
+}
+
+@Composable
 internal fun ScreenTitle(title: String, subtitle: String) {
     val colors = LocalNoirColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.space4)) {
+    Column {
         Text(title, color = colors.textPrimary, fontSize = DesignTokens.textTitle, lineHeight = DesignTokens.lineTitle,
             fontWeight = FontWeight.Bold, letterSpacing = DesignTokens.trackingTitle,
             modifier = Modifier.semantics { heading() })

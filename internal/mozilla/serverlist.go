@@ -291,29 +291,19 @@ func LoadCachedServerList(cachePath string) []Country {
 	return countries
 }
 
-// PickBestCandidate concurrently TLS-probes up to 8 candidates (filtered by
+// PickBestCandidate concurrently TLS-probes candidates from every country (filtered by
 // countryCode if non-empty/non-auto) and returns the fastest reachable edge.
 func PickBestCandidate(ctx context.Context, countries []Country, countryCode string) (Candidate, time.Duration, error) {
 	want := strings.ToLower(strings.TrimSpace(countryCode))
 	if want == "auto" || want == "any" {
 		want = ""
 	}
-	var pool []Candidate
-	for _, c := range countries {
-		if want != "" && !strings.EqualFold(c.Code, want) {
-			continue
-		}
-		for _, city := range c.Cities {
-			if len(city.Hosts) > 0 {
-				pool = append(pool, city.Hosts[0])
-			}
-		}
-	}
+	pool := candidatePool(countries, want)
 	if len(pool) == 0 {
+		if want != "" {
+			return Candidate{}, 0, fmt.Errorf("mozilla: no server in %s right now; choose another country or Automatic", strings.ToUpper(want))
+		}
 		return Candidate{}, 0, errors.New("mozilla: no matching proxy servers found")
-	}
-	if len(pool) > 8 {
-		pool = pool[:8]
 	}
 
 	type result struct {
@@ -322,11 +312,14 @@ func PickBestCandidate(ctx context.Context, countries []Country, countryCode str
 		ok   bool
 	}
 	resCh := make(chan result, len(pool))
+	slots := make(chan struct{}, maxParallelProbes)
 	var wg sync.WaitGroup
 	for _, cand := range pool {
 		wg.Add(1)
 		go func(c Candidate) {
 			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
 			pctx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
 			defer cancel()
 			start := time.Now()
@@ -360,6 +353,34 @@ func PickBestCandidate(ctx context.Context, countries []Country, countryCode str
 		return pool[0], 0, nil
 	}
 	return best.cand, best.rtt, nil
+}
+
+const (
+	maxProbedServers  = 48
+	maxParallelProbes = 16
+)
+
+func candidatePool(countries []Country, want string) []Candidate {
+	var pool []Candidate
+	for round := 0; len(pool) < maxProbedServers; round++ {
+		added := false
+		for _, c := range countries {
+			if want != "" && !strings.EqualFold(c.Code, want) {
+				continue
+			}
+			if round >= len(c.Cities) || len(pool) >= maxProbedServers {
+				continue
+			}
+			added = true
+			if hosts := c.Cities[round].Hosts; len(hosts) > 0 {
+				pool = append(pool, hosts[0])
+			}
+		}
+		if !added {
+			break
+		}
+	}
+	return pool
 }
 
 func strOf(v any) string {

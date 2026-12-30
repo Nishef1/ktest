@@ -85,7 +85,7 @@ internal fun SettingsDestinationRow(title: String, detail: String, icon: ImageVe
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(tint), contentAlignment = Alignment.Center) {
@@ -98,22 +98,5 @@ internal fun SettingsDestinationRow(title: String, detail: String, icon: ImageVe
                 overflow = TextOverflow.Ellipsis)
         }
         Icon(KIcons.ChevronRight, null, tint = K.faint, modifier = Modifier.size(18.dp))
-    }
-}
-
-@Composable
-internal fun SettingsBack(parent: String, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    Row(
-        Modifier.heightIn(min = 44.dp)
-            .pressSpring(interaction, 0.94f)
-            .clip(RoundedCornerShape(999.dp))
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .padding(end = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(KIcons.ExpandMore, null, tint = K.cyan, modifier = Modifier.rotate(90f))
-        Spacer(Modifier.width(4.dp))
-        Text(parent, color = K.cyan, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     }
 }

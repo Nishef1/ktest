@@ -292,9 +292,16 @@ internal class ProtocolsState {
     }
 
     private fun settingsChanged(method: String) {
-        results = results - (if (sharedMethod(method)) listOf("balanced/auto", "fast/auto", "aether/auto")
-            else listOf("aether/$method")).toSet()
+        forgetResults(method)
         revision++
+    }
+
+    fun forgetResults(method: String) {
+        results = when {
+            method == "psiphon" -> results.filterKeys { !it.startsWith("psiphon") }
+            sharedMethod(method) -> results - setOf("balanced/auto", "fast/auto", "aether/auto")
+            else -> results - "aether/$method"
+        }
     }
 }
 

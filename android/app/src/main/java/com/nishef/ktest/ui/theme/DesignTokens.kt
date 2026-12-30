@@ -3,6 +3,7 @@ package com.nishef.ktest.ui.theme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 enum class AppTheme {
@@ -145,13 +146,14 @@ object DesignTokens {
     val textButton = 17.sp
     val textButtonSmall = 15.sp
     val textSheetTitle = 22.sp
-    val textTitle = 34.sp
+    val textTitle = 30.sp
 
+    val lineNatural = 1.3.em
     val lineSmall = 17.sp
     val lineMedium = 18.sp
     val lineBodySmall = 19.sp
     val lineBody = 20.sp
-    val lineTitle = 40.sp
+    val lineTitle = 36.sp
 
     val trackingTitle = (-0.8).sp
 

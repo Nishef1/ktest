@@ -17,6 +17,8 @@ type stageLog struct {
 	readyNotified bool
 	readySignal   chan struct{}
 	failedSignal  chan struct{}
+
+	onPsiphonCountries func([]string)
 }
 
 var (
@@ -76,6 +78,10 @@ func (l *stageLog) add(raw string) {
 	// output, which can include device identifiers and raw configuration.
 	if m[1] == "INFO" {
 		message := raw[len(m[0]):]
+		if codes := parsePsiphonCountries(message); len(codes) > 0 && l.onPsiphonCountries != nil {
+			l.onPsiphonCountries(codes)
+			return
+		}
 		if strings.Contains(message, "psiphon is ready;") && !l.readyNotified {
 			l.readyNotified = true
 			select {

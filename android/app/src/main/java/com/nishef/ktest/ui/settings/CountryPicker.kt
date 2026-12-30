@@ -66,7 +66,7 @@ internal fun matchingCountries(codes: List<String>, query: String): List<String>
 @Composable
 internal fun CountryPicker(value: String, onChange: (String) -> Unit, label: String,
                            enabled: Boolean, defaultValue: String = "auto", allowPolicy: Boolean = false,
-                           allowed: List<String>? = null) {
+                           allowed: List<String>? = null, automaticDetail: String = "The service picks the country") {
     var open by remember { mutableStateOf(false) }
     val summary = countrySummary(value, defaultValue)
     val code = value.trim().uppercase(Locale.ROOT).takeIf(::isCountryCode)
@@ -96,14 +96,14 @@ internal fun CountryPicker(value: String, onChange: (String) -> Unit, label: Str
             containerColor = K.surface,
             contentColor = K.text
         ) {
-            CountrySheet(value, label, defaultValue, allowPolicy, allowed, choose)
+            CountrySheet(value, label, defaultValue, allowPolicy, allowed, automaticDetail, choose)
         }
     }
 }
 
 @Composable
 private fun ColumnScope.CountrySheet(value: String, label: String, defaultValue: String, allowPolicy: Boolean,
-                                     allowed: List<String>?, choose: (String) -> Unit) {
+                                     allowed: List<String>?, automaticDetail: String, choose: (String) -> Unit) {
     val codes = remember(allowed) {
         (allowed ?: Locale.getISOCountries().toList()).distinct().sortedBy { countryName(it) }
     }
@@ -136,7 +136,7 @@ private fun ColumnScope.CountrySheet(value: String, label: String, defaultValue:
     LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), state = list,
         contentPadding = PaddingValues(bottom = 16.dp)) {
         if (query.isBlank()) item(key = "automatic") {
-            CountryRow(null, "Automatic", "The service picks the country", automatic) { choose(defaultValue) }
+            CountryRow(null, "Automatic", automaticDetail, automatic) { choose(defaultValue) }
         }
         items(shown, key = { it }) { code ->
             CountryRow(code, countryName(code), null, code == selected) { choose(code) }

@@ -139,12 +139,7 @@ internal fun ToolsScreen(s: ToolsState, page: String, scope: CoroutineScope, onC
     val active = items.firstOrNull { it.id == page }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (active != null) {
-            TextButton(onClick = { s.expanded = null }, contentPadding = PaddingValues(end = 12.dp)) {
-                Icon(KIcons.ChevronRight, null, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = 180f })
-                Spacer(Modifier.width(4.dp))
-                Text("Tools")
-            }
-            ScreenTitle(active.title, active.subtitle)
+            PageTitle(active.title, active.subtitle, "Tools") { s.expanded = null }
         } else {
             ScreenTitle("Tools", "Check what this network blocks.")
         }

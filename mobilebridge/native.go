@@ -654,6 +654,7 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 		requestedCountry = p.Value("--psiphon-region")
 	}
 	n := &nativeCore{address: address, method: p.Method(), requestedCountry: requestedCountry, tlsSummary: tlsshape.ActiveSummary(p), cancel: cancel, done: make(chan struct{}), log: newStageLog()}
+	n.log.onPsiphonCountries = func(codes []string) { rememberPsiphonCountries(o.privateDir, codes) }
 	launched = true
 	n.usesExternalCarrier = usesExternalCarrier
 	n.gatewayMemory = gatewayMemory

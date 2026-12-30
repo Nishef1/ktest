@@ -495,7 +495,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                         if (page == TAB_SETTINGS) Modifier.padding(horizontal = gutter)
                         else Modifier.verticalScroll(
                             if (shown.page.isEmpty()) scrolls[page] else remember { androidx.compose.foundation.ScrollState(0) }
-                        ).padding(horizontal = gutter).padding(top = 8.dp, bottom = bottomSpace)
+                        ).padding(horizontal = gutter).padding(top = 6.dp, bottom = bottomSpace)
                     )
                 ) {
                     when (page) {
@@ -639,10 +639,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
 private fun Header(state: LinkState, proxy: ProxyServiceSnapshot, vpn: VpnServiceSnapshot, showStatus: Boolean) {
     val colors = LocalNoirColors.current
     val quiet = state == LinkState.Idle && proxy.lastError == null && vpn.lastError == null
-    if (!showStatus || quiet) {
-        Spacer(Modifier.height(8.dp))
-        return
-    }
+    if (!showStatus || quiet) return
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.End,
