@@ -86,33 +86,43 @@ object DesignTokens {
         error = Color(0xFFF87171)
     )
 
-    /** iOS-inspired liquid-glass theme: deep sapphire-obsidian base, translucent frosted panels, crisp specular rims. */
+    /** macOS / iOS Liquid-Glass palette: neutral obsidian base, truly translucent smoked panes, bright specular rims. */
     val glass = NoirColors(
-        canvas = Color(0xFF05070B),
-        card = Color(0x9E141926),
-        surface = Color(0xBD1E273A),
-        border = Color(0x33FFFFFF),
-        textPrimary = Color(0xFFF5F7FC),
-        textSecondary = Color(0xFFA6B0C3),
-        accent = Color(0xFF5AC8FA),
+        canvas = Color(0xFF000000),
+        card = Color(0x662C2C30),
+        surface = Color(0x7A242428),
+        border = Color(0x28FFFFFF),
+        textPrimary = Color(0xFFFFFFFF),
+        textSecondary = Color(0xA6EBEBF5),
+        accent = Color(0xFF0091FF),
         connected = Color(0xFF30D158),
-        probing = Color(0xFFFFD60A),
-        error = Color(0xFFFF453A)
+        probing = Color(0xFFFFD600),
+        error = Color(0xFFFF4245)
     )
 
-    /** Specular top-to-bottom rim highlight for translucent glass cards and floating chrome. */
-    val glassRimBrush = Brush.verticalGradient(
-        listOf(Color(0x66FFFFFF), Color(0x16FFFFFF), Color(0x28FFFFFF))
+    /** True diagonal specular rim light: bright top-left, transparent waist, crisp bottom-right reflection. */
+    val glassRimBrush = Brush.linearGradient(
+        0.0f to Color(0x94FFFFFF),
+        0.28f to Color(0x16FFFFFF),
+        0.50f to Color.Transparent,
+        0.66f to Color.Transparent,
+        1.0f to Color(0x46FFFFFF)
     )
 
-    /** Subtle interior sheen across frosted glass cards. */
-    val glassCardSheen = Brush.verticalGradient(
-        listOf(Color(0x1FFFFFFF), Color(0x06FFFFFF), Color.Transparent)
+    /** Subtle interior crystal refraction sheen across translucent glass panes. */
+    val glassCardSheen = Brush.linearGradient(
+        0.0f to Color(0x1EFFFFFF),
+        0.42f to Color(0x06FFFFFF),
+        1.0f to Color.Transparent
     )
 
-    /** Ambient liquid-glass tint layer behind the canvas. */
-    val glassAmbientTop = Color(0xFF173E6E)
-    val glassAmbientBottom = Color(0xFF0C2E3A)
+    /** Inner top-edge crystal lip highlight color. */
+    val glassInnerHighlight = Color(0x3BFFFFFF)
+
+    /** Ambient liquid-glass lagoon orbs rendered behind frosted panes. */
+    val glassAmbientTop = Color(0xFF0A4DA6)
+    val glassAmbientMid = Color(0xFF0E7490)
+    val glassAmbientBottom = Color(0xFF06253A)
 
     /** Light variant; accent/status colors are darkened for contrast on light surfaces. */
     val light = NoirColors(

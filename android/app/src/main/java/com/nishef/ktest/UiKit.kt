@@ -30,8 +30,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -87,21 +94,64 @@ internal object K {
     val mono = DesignTokens.monoFontFamily
 }
 
-/** Critically-damped iOS-style touch-down scale spring (Apple WWDC Fluid Interfaces). */
+/**
+ * Elastic macOS/iOS Liquid-Glass touch wobble: width and height oscillate on
+ * distinct underdamped springs so surfaces swell and rebound like a real
+ * liquid droplet on press and release. Non-Glass themes use a crisp subtle scale.
+ */
 @Composable
 internal fun Modifier.pressSpring(
     interactionSource: MutableInteractionSource,
     pressedScale: Float = 0.96f
 ): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
+    val isGlass = LocalAppTheme.current == AppTheme.Glass
+    if (isGlass) {
+        // Elastic expand-and-wobble (distinct X/Y underdamped springs).
+        val target = if (pressed) (if (pressedScale < 1f) 1.035f else pressedScale) else 1f
+        val scaleX by animateFloatAsState(
+            targetValue = target,
+            animationSpec = spring(dampingRatio = 0.42f, stiffness = 578f),
+            label = "glassElasticX"
+        )
+        val scaleY by animateFloatAsState(
+            targetValue = target,
+            animationSpec = spring(dampingRatio = 0.34f, stiffness = 288f),
+            label = "glassElasticY"
+        )
+        return graphicsLayer {
+            this.scaleX = scaleX
+            this.scaleY = scaleY
+        }
+    }
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 1.0f, stiffness = 700f),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
         label = "pressSpring"
     )
     return graphicsLayer {
         scaleX = scale
         scaleY = scale
+    }
+}
+
+/** Crisp 1dp inner top-edge refraction lip that gives Liquid-Glass panes physical thickness. */
+internal fun Modifier.glassInnerLip(
+    shape: Shape,
+    color: Color = DesignTokens.glassInnerHighlight,
+    thickness: Dp = 1.dp
+): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val outer = Path().apply { addOutline(outline) }
+    val shifted = Path().apply {
+        addOutline(outline)
+        translate(Offset(0f, thickness.toPx()))
+    }
+    onDrawWithContent {
+        clipPath(outer) {
+            clipPath(shifted, ClipOp.Difference) { drawRect(color) }
+        }
+        drawContent()
     }
 }
 
@@ -120,13 +170,14 @@ internal fun Panel(
 ) {
     val colors = LocalNoirColors.current
     val isGlass = LocalAppTheme.current == AppTheme.Glass
-    val shape = RoundedCornerShape(if (isGlass) 28.dp else DesignTokens.radius24)
+    val shape = RoundedCornerShape(if (isGlass) 26.dp else DesignTokens.radius24)
     val interaction = remember { MutableInteractionSource() }
     val scaleMod = if (onClick != null) modifier.pressSpring(interaction, 0.975f) else modifier
     val baseMod = scaleMod.fillMaxWidth().clip(shape).background(colors.card)
     val styledMod = if (isGlass) {
         baseMod
             .background(DesignTokens.glassCardSheen)
+            .glassInnerLip(shape)
             .border(DesignTokens.hairline, DesignTokens.glassRimBrush, shape)
     } else {
         baseMod.border(DesignTokens.hairline, colors.border, shape)
@@ -254,7 +305,7 @@ internal fun PrimaryButton(
                 if (active) Brush.linearGradient(listOf(colors.accent, colors.connected))
                 else Brush.linearGradient(listOf(colors.surface, colors.surface))
             )
-            .then(if (isGlass && active) Modifier.border(DesignTokens.hairline, DesignTokens.glassRimBrush, shape) else Modifier)
+            .then(if (isGlass && active) Modifier.glassInnerLip(shape, Color(0x70FFFFFF)).border(DesignTokens.hairline, DesignTokens.glassRimBrush, shape) else Modifier)
             .clickable(interactionSource = interaction, indication = null, enabled = active, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -349,7 +400,8 @@ internal fun Segmented(
     val itemShape = if (isGlass) CircleShape else RoundedCornerShape(DesignTokens.radius10)
     BoxWithConstraints(
         Modifier.fillMaxWidth().selectableGroup().clip(shape)
-            .background(if (isGlass) Color(0x520D121D) else colors.canvas)
+            .background(if (isGlass) colors.surface else colors.canvas)
+            .then(if (isGlass) Modifier.glassInnerLip(shape) else Modifier)
             .border(DesignTokens.hairline, if (isGlass) DesignTokens.glassRimBrush else Brush.verticalGradient(listOf(colors.border, colors.border)), shape)
             .padding(DesignTokens.space4)
     ) {

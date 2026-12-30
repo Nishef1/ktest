@@ -534,15 +534,37 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
             }), Color.Transparent))
         ))
         if (isGlass) {
-            Box(Modifier.fillMaxSize().background(
-                Brush.radialGradient(
-                    listOf(themeColors.accent.copy(alpha = if (linkState == LinkState.Active) 0.16f else 0.12f), Color.Transparent),
-                    radius = 780f
+            // Rich layered chromatic lagoon orbs behind smoked translucent glass panes.
+            val orbColor = if (linkState == LinkState.Active) themeColors.connected else DesignTokens.glassAmbientTop
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(orbColor.copy(alpha = 0.44f), Color.Transparent),
+                        center = androidx.compose.ui.geometry.Offset(size.width * 0.18f, size.height * 0.14f),
+                        radius = size.maxDimension * 0.56f
+                    ),
+                    radius = size.maxDimension * 0.56f,
+                    center = androidx.compose.ui.geometry.Offset(size.width * 0.18f, size.height * 0.14f)
                 )
-            ))
-            Box(Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color.Transparent, DesignTokens.glassAmbientBottom.copy(alpha = .45f)))
-            ))
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(DesignTokens.glassAmbientMid.copy(alpha = 0.34f), Color.Transparent),
+                        center = androidx.compose.ui.geometry.Offset(size.width * 0.88f, size.height * 0.46f),
+                        radius = size.maxDimension * 0.50f
+                    ),
+                    radius = size.maxDimension * 0.50f,
+                    center = androidx.compose.ui.geometry.Offset(size.width * 0.88f, size.height * 0.46f)
+                )
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(themeColors.accent.copy(alpha = 0.24f), Color.Transparent),
+                        center = androidx.compose.ui.geometry.Offset(size.width * 0.32f, size.height * 0.90f),
+                        radius = size.maxDimension * 0.48f
+                    ),
+                    radius = size.maxDimension * 0.48f,
+                    center = androidx.compose.ui.geometry.Offset(size.width * 0.32f, size.height * 0.90f)
+                )
+            }
         }
         Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
             if (wideNavigation) {
@@ -827,47 +849,69 @@ private fun BottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier
     val shape = if (isGlass) CircleShape else RoundedCornerShape(26.dp)
     val itemShape = if (isGlass) CircleShape else RoundedCornerShape(20.dp)
     val containerMod = modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-        .padding(horizontal = if (isGlass) 20.dp else 20.dp, vertical = 12.dp).fillMaxWidth()
+        .padding(horizontal = 18.dp, vertical = 10.dp).fillMaxWidth()
         .selectableGroup().clip(shape).background(if (isGlass) colors.surface else K.surface)
     val rimMod = if (isGlass) {
         containerMod
             .background(DesignTokens.glassCardSheen)
+            .glassInnerLip(shape)
             .border(DesignTokens.hairline, DesignTokens.glassRimBrush, shape)
-            .padding(6.dp)
+            .padding(5.dp)
     } else {
-        containerMod.border(1.dp, colors.border, shape).padding(6.dp)
+        containerMod.border(1.dp, colors.border, shape).padding(5.dp)
     }
-    Row(
-        rimMod,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        for ((index, item) in navigationItems.withIndex()) {
-            val active = index == selected
-            val interaction = remember { MutableInteractionSource() }
-            val isLight = LocalAppTheme.current == AppTheme.Light
-            val activePillBg = when {
-                isLight -> Color(0xFF14181E)
-                LocalAppTheme.current == AppTheme.Noir -> Color(0xFFF5F6FA)
-                else -> Color(0xFFF2F5FA)
-            }
-            val activeFg = if (isLight) Color.White else Color(0xFF0A0D12)
-            val bg by animateColorAsState(
-                if (active) activePillBg else Color.Transparent,
-                label = "nav"
-            )
-            val fg by animateColorAsState(if (active) activeFg else colors.textSecondary, label = "navFg")
-            Column(
-                Modifier.weight(1f).pressSpring(interaction, 0.94f).heightIn(min = 52.dp).clip(itemShape).background(bg)
-                    .selectable(selected = active, interactionSource = interaction, indication = null, role = Role.Tab) { onSelect(index) }
-                    .padding(horizontal = 2.dp, vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(item.second, null, tint = fg, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.height(3.dp))
-                Text(item.first, color = fg, fontSize = 11.sp,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
+    BoxWithConstraints(rimMod) {
+        val count = navigationItems.size.coerceAtLeast(1)
+        val slotWidth = maxWidth / count
+        val targetX = slotWidth * selected
+        // Dual-edge elastic droplet indicator: front edge leads, back edge trails and snaps!
+        val edgeA by androidx.compose.animation.core.animateDpAsState(
+            targetValue = targetX,
+            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 430f),
+            label = "navDropA"
+        )
+        val edgeB by androidx.compose.animation.core.animateDpAsState(
+            targetValue = targetX,
+            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 195f),
+            label = "navDropB"
+        )
+        val dropLeft = minOf(edgeA, edgeB)
+        val dropWidth = (maxOf(edgeA, edgeB) - dropLeft) + slotWidth
+        val isLight = LocalAppTheme.current == AppTheme.Light
+        val activePillBg = when {
+            isLight -> Color(0xFF14181E)
+            isGlass -> Color(0xF0FFFFFF)
+            else -> Color(0xFFF5F6FA)
+        }
+        // Elastic sliding capsule droplet behind the tab icons.
+        Box(
+            Modifier
+                .offset(x = dropLeft)
+                .width(dropWidth)
+                .height(54.dp)
+                .clip(itemShape)
+                .background(activePillBg)
+                .then(if (isGlass) Modifier.glassInnerLip(itemShape, Color(0x88FFFFFF)) else Modifier)
+        )
+        Row(Modifier.fillMaxWidth()) {
+            for ((index, item) in navigationItems.withIndex()) {
+                val active = index == selected
+                val interaction = remember { MutableInteractionSource() }
+                val activeFg = if (isLight) Color.White else Color(0xFF0A0D12)
+                val fg by animateColorAsState(if (active) activeFg else colors.textSecondary, label = "navFg")
+                Column(
+                    Modifier.weight(1f).pressSpring(interaction, 0.94f).heightIn(min = 54.dp).clip(itemShape)
+                        .selectable(selected = active, interactionSource = interaction, indication = null, role = Role.Tab) { onSelect(index) }
+                        .padding(horizontal = 2.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(item.second, null, tint = fg, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.height(3.dp))
+                    Text(item.first, color = fg, fontSize = 11.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
+                }
             }
         }
     }
