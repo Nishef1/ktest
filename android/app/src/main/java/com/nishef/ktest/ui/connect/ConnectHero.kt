@@ -1,5 +1,6 @@
 package com.nishef.ktest
 
+import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -44,7 +45,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nishef.ktest.ui.theme.AppTheme
@@ -79,6 +80,7 @@ import kotlin.math.sin
 
 private const val FLAG_COLS = 24
 private const val FLAG_ROWS = 13
+private const val FLAG_FRAME_MS = 33L
 
 private enum class PathNode(val label: String) { Core("Core"), Vpn("VPN"), Exit("Exit") }
 
@@ -543,19 +545,22 @@ private fun DotMatrixFlagStage(
     var lastScramble by remember { mutableDoubleStateOf(-1.0) }
     var rngSeed by remember { mutableIntStateOf(17) }
 
-    // Advance phase ONLY while app is visible (zero battery drain when backgrounded).
-    WhileVisible {
-        var lastNanos = 0L
-        while (isActive) {
-            withFrameNanos { nanos ->
-                if (lastNanos != 0L) {
-                    val dt = ((nanos - lastNanos) / 1_000_000_000.0).coerceIn(0.0, 0.08)
-                    time += dt
-                }
-                lastNanos = nanos
+    // The wave advances only while the app is visible, at 30 fps rather than
+    // the display rate, and stays still when the system removes animations.
+    val context = LocalContext.current
+    val still = remember(context) {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
+    if (!still) {
+        WhileVisible {
+            while (isActive) {
+                delay(FLAG_FRAME_MS)
+                time += FLAG_FRAME_MS / 1000.0
             }
         }
     }
+    // Share of the remaining colour change applied per drawn frame.
+    val blend = if (still) 1f else 0.26f
 
     val normalizedCode = countryCode.trim().uppercase(Locale.US)
     val flagGrid = remember(normalizedCode) { buildFlagMatrix(normalizedCode, FLAG_COLS, FLAG_ROWS) }
@@ -633,9 +638,9 @@ private fun DotMatrixFlagStage(
                 }
 
                 // Smooth exponential interpolation toward target color.
-                cur[idx * 3] += (tr - cur[idx * 3]) * 0.14f
-                cur[idx * 3 + 1] += (tg - cur[idx * 3 + 1]) * 0.14f
-                cur[idx * 3 + 2] += (tb - cur[idx * 3 + 2]) * 0.14f
+                cur[idx * 3] += (tr - cur[idx * 3]) * blend
+                cur[idx * 3 + 1] += (tg - cur[idx * 3 + 1]) * blend
+                cur[idx * 3 + 2] += (tb - cur[idx * 3 + 2]) * blend
 
                 val ph = i * 0.42f + j * 0.10f - t * 2.25f
                 val wave = sin(ph)
