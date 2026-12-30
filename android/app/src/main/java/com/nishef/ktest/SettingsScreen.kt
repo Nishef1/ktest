@@ -193,7 +193,7 @@ internal fun SettingsScreen(
             SettingsDestination(6, "VPN status", "Packet adapter and active session", KIcons.Shield),
             SettingsDestination(1, "Aether", "Core ${Mobilebridge.aetherCoreVersion()} · transport settings", KIcons.Chip),
             SettingsDestination(7, "Route targets", "Routing tests and destination preferences · in Routes tab", KIcons.Route),
-            SettingsDestination(8, "Local certificate", "Optional domain fronting", KIcons.Key),
+            SettingsDestination(8, "Domain fronting (MITM)", "Local certificate and on/off · browsers only", KIcons.Key),
             SettingsDestination(2, "WARP identities", "Registration, backup and recovery", KIcons.Key),
             SettingsDestination(9, "Core integrity", "Verify native executables", KIcons.Shield),
             SettingsDestination(3, "About & updates", "Version, privacy and licenses", KIcons.Info)
@@ -399,6 +399,8 @@ internal fun SettingsScreen(
                     Text("Optional limited-domain CA · manual install", color = K.muted, fontSize = 12.sp)
                 }
             }
+            Note("Fronting reaches Google, YouTube, X, Instagram and some CDN sites with no server, keeping your own IP address. " +
+                "Browsers that accept user certificates can use it; most apps do not, and they keep using the other routes.")
             Text(
                 "Generate the same name-constrained CA as Windows. The private key stays in " +
                     "KTest's app-private storage. Only the public .crt can be saved.",
@@ -590,7 +592,7 @@ internal fun SettingsScreen(
             Hairline()
             PrivacyRow(KIcons.Key, "No automatic CA installation", "A local certificate can be generated only on request. You export and install its public part manually; private key stays on the phone.")
             Hairline()
-            PrivacyRow(KIcons.Globe, "No analytics", "While connected, KTest also refreshes routing checks, probes exits and may retrieve network inventories. Update checks remain manual.")
+            PrivacyRow(KIcons.Globe, "No analytics", "While connected, KTest refreshes routing checks, probes exits and may retrieve network inventories. Fast and Balanced also open a few listed sites (YouTube, X, Telegram and others) right after connecting. Update checks remain manual.")
         }
 
         Panel {

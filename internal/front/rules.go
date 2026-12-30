@@ -165,6 +165,14 @@ func DefaultFamilies() []Family {
 			H1Only: []string{"pbs.twimg.com"},
 		},
 		{
+			// Discord's address also answers without a server name (same date).
+			// It refuses a different one.
+			Name:    "discord",
+			Domains: []string{"discord.com", "discord.gg", "discordapp.com"},
+			Fronts:  []Front{{}},
+			Verify:  []string{"discord.com"},
+		},
+		{
 			// Cloudflare refuses a request whose Host differs from the SNI, so plain
 			// fronting is impossible here. Encrypted Client Hello hides the real name
 			// instead. Any Cloudflare address serves any Cloudflare site, so the hints
@@ -177,6 +185,17 @@ func DefaultFamilies() []Family {
 			},
 			Fronts: []Front{{ECH: CloudflareECH}},
 			Hints:  []string{"162.159.140.229", "172.66.0.227", "188.114.99.0", "172.66.157.237", "104.18.37.127"},
+		},
+		{
+			// Listed after the ECH family above, so this is the fallback: Discord's
+			// own address answers a ClientHello with no server name
+			// (measured on an Iranian fixed line, 2026-12-30), which keeps a way in
+			// when the ECH name is filtered, as it was from 2026-10-21. Full pages
+			// came through over HTTP/2; over HTTP/1.1 the download stopped part way.
+			Name:    "discord",
+			Domains: []string{"discord.com", "discord.gg", "discordapp.com"},
+			Fronts:  []Front{{}},
+			Verify:  []string{"discord.com"},
 		},
 		{
 			Name:     "fastly",

@@ -21,7 +21,9 @@ type routeCheck struct {
 }
 
 // CheckRoute tests TLS-verified HTTPS through the actual local SOCKS listener.
-// It is a bounded, opt-in active test, not proof of anonymous or VPN-wide routing.
+// The Android app runs it after a Fast or Balanced connection, so the sites are
+// tried before the user opens them and the proxy learns which route works; it
+// is bounded and not proof of anonymous or VPN-wide routing.
 func CheckRoute() (string, error) {
 	proxyMu.Lock()
 	if activeProxy == nil {
@@ -50,7 +52,7 @@ func CheckRoute() (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(parent, 31*time.Second)
 	defer cancel()
-	results := quickcheck.RunWithTLS(ctx, port, 30*time.Second, probeTLS)
+	results := quickcheck.RunSites(ctx, port, 30*time.Second, probeTLS)
 	proxyMu.Lock()
 	sameSession := activeProxy == session
 	proxyMu.Unlock()

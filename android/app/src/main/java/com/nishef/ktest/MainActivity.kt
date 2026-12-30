@@ -442,8 +442,41 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
             }
         }
     }
+    val checkSites: () -> Unit = check@{
+        if (!running || checkingRoute) return@check
+        checkingRoute = true
+        routeReport = null
+        val sessionStartedAt = proxySnapshot.connectedAt
+        fun sameSession(): Boolean {
+            val latest = ProxyService.snapshot.value
+            return sessionStartedAt > 0L && latest.connectedAt == sessionStartedAt &&
+                latest.connectionState in setOf("connected", "limited")
+        }
+        scope.launch {
+            try {
+                val report = withContext(Dispatchers.IO) { JSONObject(Mobilebridge.checkRoute()) }
+                if (sameSession()) {
+                    appState.routeReportSession = sessionStartedAt
+                    routeReport = report
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (sameSession()) error = e.message ?: "Site check failed"
+            } finally {
+                checkingRoute = false
+            }
+        }
+    }
     LaunchedEffect(proxySnapshot.connectedAt) {
         if (appState.routeReportSession != proxySnapshot.connectedAt) routeReport = null
+    }
+    // Fast and Balanced try the filtered sites themselves as soon as they are
+    // connected, so the proxy has found a route before the user opens them.
+    LaunchedEffect(proxySnapshot.connectedAt, running) {
+        if (running && proxySnapshot.activeSettings?.mode in setOf("fast", "balanced") &&
+            appState.routeReportSession != proxySnapshot.connectedAt
+        ) checkSites()
     }
     LaunchedEffect(serviceConnectionState, tab) {
         if (serviceConnectionState == "failed" && tab == TAB_CONNECT) scrolls[TAB_CONNECT].animateScrollTo(0)
@@ -559,33 +592,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                             error = error, onDismissError = { error = null; ProxyService.lastError = null },
                             connectBlocked = connectBlocked, scanBusy = scanBusy,
                             routeReport = routeReport.takeIf { appState.routeReportSession == proxySnapshot.connectedAt && running }, checkingRoute = checkingRoute,
-                            onCheckRoute = {
-                                if (running && !checkingRoute) {
-                                    checkingRoute = true
-                                    routeReport = null
-                                    val sessionStartedAt = proxySnapshot.connectedAt
-                                    fun sameSession(): Boolean {
-                                        val latest = ProxyService.snapshot.value
-                                        return sessionStartedAt > 0L && latest.connectedAt == sessionStartedAt &&
-                                            latest.connectionState in setOf("connected", "limited")
-                                    }
-                                    scope.launch {
-                                        try {
-                                            val report = withContext(Dispatchers.IO) { JSONObject(Mobilebridge.checkRoute()) }
-                                            if (sameSession()) {
-                                                appState.routeReportSession = sessionStartedAt
-                                                routeReport = report
-                                            }
-                                        } catch (e: CancellationException) {
-                                            throw e
-                                        } catch (e: Exception) {
-                                            if (sameSession()) error = e.message ?: "Route check failed"
-                                        } finally {
-                                            checkingRoute = false
-                                        }
-                                    }
-                                }
-                            },
+                            onCheckRoute = checkSites,
                             onMode = {
                                 if (offline && !routeTargets.busy) {
                                     modeId = it

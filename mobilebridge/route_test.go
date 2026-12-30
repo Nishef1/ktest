@@ -23,7 +23,7 @@ import (
 func TestEndpointCheckTrustsOnlyItsActiveFrontingCA(t *testing.T) {
 	dir := t.TempDir()
 	var hosts []string
-	for _, target := range quickcheck.Targets() {
+	for _, target := range quickcheck.SiteTargets() {
 		u, _ := url.Parse(target.URL)
 		hosts = append(hosts, u.Hostname())
 	}
@@ -74,9 +74,9 @@ func TestEndpointCheckTrustsOnlyItsActiveFrontingCA(t *testing.T) {
 			}
 			want := 0
 			if enabled {
-				want = len(quickcheck.Targets())
+				want = len(quickcheck.SiteTargets())
 			}
-			if report.Verified != want || report.Attempted != len(quickcheck.Targets()) {
+			if report.Verified != want || report.Attempted != len(quickcheck.SiteTargets()) {
 				t.Fatalf("unexpected certificate trust: %+v", report)
 			}
 			if enabled && !strings.Contains(report.Note, "other Android apps may reject") {

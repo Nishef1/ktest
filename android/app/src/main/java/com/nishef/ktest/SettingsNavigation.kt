@@ -40,12 +40,12 @@ internal fun routesSectionForCategory(category: Int): String? = when (category) 
  * details under the Aether hub). The Appearance & App group additionally
  * hosts the theme switcher, which is not a category. */
 internal val settingsHubGroups: List<Pair<String, List<Int>>> = listOf(
-    "Core & Protocol" to listOf(1, 9),
-    // Split tunneling (4) and route targets (7) live directly in the Routes tab;
-    // omit duplicate redirect rows from the Settings hub (kept in search fallback).
-    "Network & DNS" to listOf(0, 5, 6, 8),
-    "Identity & Backup" to listOf(2),
-    "Appearance & App" to listOf(3)
+    "Anti-censorship" to listOf(1, 8),
+    // Split tunneling (4) and route targets (7) live directly in the Routes tab,
+    // and WARP identities (2) under Aether; the hub does not repeat their rows.
+    // Search still finds all three.
+    "Network & DNS" to listOf(0, 5, 6),
+    "Appearance & App" to listOf(9, 3)
 )
 
 internal fun settingsParent(category: Int, fromSearch: Boolean, fromConnect: Boolean): Int =

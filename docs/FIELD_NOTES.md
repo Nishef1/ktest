@@ -1,0 +1,71 @@
+# Field notes: what the filter did, and when
+
+Dated measurements. The filter changes often, so read each entry as true for
+its date and line, not as a property of the network. Add new entries at the top;
+do not edit old ones.
+
+## 2026-12-30, one Iranian fixed line (ParsOnline / Parsan Lin, AS16322)
+
+How it was measured: a temporary harness on Windows with every socket bound to
+the physical interface, because a VPN with split tunnelling was also running.
+Real TLS handshakes with a Chrome ClientHello, then a full HTTP download of
+pages and files from 30 KB to 900 KB. A handshake alone was not counted as
+success. IPv6 was not available on this line and was not measured.
+
+### TCP and TLS
+
+| What was tried | Result |
+| --- | --- |
+| Nothing | Reset right after the ClientHello for x.com, youtube.com, ytimg.com, twimg.com, googlevideo.com |
+| Split into TCP segments, pauses of 5 ms to 8 s | Reset every time: the filter reassembles and waits |
+| Split the 5-byte record header | Reset |
+| TTL-1 disorder at the SNI (in-process) | Reset |
+| Cut into TLS records, pauses of 0 to 3 s | Handshake completes, then the download stops after 25 to 140 KB. Happens to google.com too, which is not blocked. x.com's 28 KB page fits under it |
+| Many small delayed pieces | Timeout |
+| ByeDPI `--oob 3+s`, `--disoob 3 --disorder 7`, TLS record plus OOB | Full downloads |
+| ByeDPI `--fake -1 --ttl 8` | Almost every attempt |
+| ByeDPI `--split`, `--disorder`, double split, `--auto` with tlsrec | Reset |
+| Xray `fragment` with `packets: tlshello` (any interval) | Same stall as other record cuts; with a 5-10 ms interval x.com timed out |
+
+The stall did not happen when the same record-cut connection went through a
+VPN, so it is the path's doing, not the server's or the client's.
+
+### Domain fronting (local CA, "MITM")
+
+| Name shown on the wire | Reached | Result |
+| --- | --- | --- |
+| www.google.com | youtube.com, ytimg.com, youtubei.googleapis.com, googlevideo.com | Full downloads |
+| pypi.org, www.python.org | abs.twimg.com | Full download |
+| www.microsoft.com | instagram.com at its own address | Full page |
+| ECH, outer name cloudflare-ech.com | x.com, api.x.com, twitter.com, t.co | Full downloads over HTTP/2 and HTTP/1.1. This name had been filtered since 2026-10-21 |
+| none | discord.com | Full page over HTTP/2; over HTTP/1.1 the download stopped at 70-105 KB |
+| www.cloudflare.com | x.com, discord.com, medium.com | 403: Cloudflare refuses the mismatch there |
+| none | x.com | Once, early in the day, an address for x.com answered with a `*.x.com` certificate and served pages. An hour later both of its usual addresses refused the handshake, also through a VPN. Not used |
+
+### By address and protocol
+
+* Telegram: TCP did not connect to 11 of 13 data-centre addresses tried
+  (149.154.0.0/16 and 91.108.0.0/16). `95.161.76.100` and `91.105.192.100`
+  accepted TCP. No ClientHello method can help an address block.
+* DNS: later the same day the system resolver path answered x.com with
+  `10.10.34.36`, the filter's own address.
+* UDP: DNS (8.8.8.8, 1.1.1.1), NTP, STUN and a QUIC version probe to port 443
+  answered. No real QUIC v1 handshake completed to google, youtube,
+  cloudflare, x.com or chatgpt.com (the client was not checked against an
+  unfiltered path, because the VPN used as a control carried no QUIC either).
+* WARP: MASQUE over HTTP/2 to `162.159.198.8:443` with SNI `chatgpt.com`
+  connected and then broke repeatedly. The default SNI
+  `consumer-masque.cloudflareclient.com` got no TLS answer. MASQUE over QUIC
+  and WireGuard did not come up. `api.cloudflareclient.com` (registration) did
+  not complete TLS.
+* Psiphon: no established connection in several minutes.
+
+### Other networks
+
+Third-party reports from the same weeks disagree with this line, which is why
+ktest measures instead of assuming. FilterNet's MCI audit (AS197207,
+https://github.com/v7lthronyx1/filternet, `docs/MCI_FORENSIC_FINDINGS.md`)
+reports TLS record splits getting a ServerHello where TCP splits were reset,
+and downloads stalling after about 41 KB on some Fastly addresses. Its probes
+judge the handshake, so they do not show whether a record-split download there
+would finish.

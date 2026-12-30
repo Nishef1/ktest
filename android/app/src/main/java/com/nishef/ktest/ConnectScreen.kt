@@ -152,6 +152,10 @@ internal fun ConnectScreen(
         val active = state == LinkState.Active
         // The connection card sits right under the hero, ahead of the settings.
         PublicIpPanel(active, destinationFamily, !locked || active, verifiedExit, exitBusy, exitError)
+        if (active) {
+            SiteCheckPanel(routeReport, checkingRoute,
+                activeMode.id in setOf("fast", "balanced") && upstream.isBlank(), onCheckRoute)
+        }
         var connectionOptionsOpen by rememberSaveable { mutableStateOf(false) }
         var nativeDetailsOpen by rememberSaveable(activeMode.id) { mutableStateOf(false) }
         if (!active) {
@@ -266,7 +270,7 @@ internal fun ConnectScreen(
                         { transportDetails = !transportDetails }, Modifier.fillMaxWidth())
                 }
             }
-            EndpointsPanel(status, routeReport, checkingRoute, onCheckRoute, onCopy)
+            EndpointsPanel(status, onCopy)
             ConnectionOptionsMenu(coverage, destinationFamily, true, connectionOptionsOpen,
                 { connectionOptionsOpen = !connectionOptionsOpen }, onCoverage, onDestinationFamily)
             if (activeMode.id in nativeModes) {

@@ -22,7 +22,7 @@ func TestProbeIdentifiesItselfToServicesThatRejectGenericGoClients(t *testing.T)
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer srv.Close()
-	r := checkTarget(context.Background(), srv.Client(), Target{"identified probe", srv.URL, http.MethodHead, 204})
+	r := checkTarget(context.Background(), srv.Client(), Target{"identified probe", srv.URL, http.MethodHead, 204, 0})
 	if !r.Success || r.Status != 204 {
 		t.Fatalf("probe was refused because it did not identify itself: %+v", r)
 	}
@@ -68,7 +68,7 @@ func TestStartupTargetsNeverContactAIOrFollowAccountRedirects(t *testing.T) {
 	client.Jar, _ = cookiejar.New(nil)
 	u, _ := url.Parse(srv.URL)
 	client.Jar.SetCookies(u, []*http.Cookie{{Name: "session", Value: "must-not-be-sent"}})
-	results := runTargets(context.Background(), client, []Target{{"redirect", srv.URL, http.MethodHead, 0}}, time.Second)
+	results := runTargets(context.Background(), client, []Target{{"redirect", srv.URL, http.MethodHead, 0, 0}}, time.Second)
 	if len(results) != 1 || results[0].Status != 302 || followed.Load() != 0 {
 		t.Fatalf("followed account redirect: %+v", results)
 	}
@@ -94,7 +94,7 @@ func TestRepresentativeChecksShareBudgetAndLimitConcurrency(t *testing.T) {
 	defer srv.Close()
 	var targets []Target
 	for _, path := range []string{"/slow", "/a", "/b", "/c", "/d"} {
-		targets = append(targets, Target{path, srv.URL + path, http.MethodHead, 204})
+		targets = append(targets, Target{path, srv.URL + path, http.MethodHead, 204, 0})
 	}
 	began := time.Now()
 	results := runTargets(context.Background(), srv.Client(), targets, 300*time.Millisecond)
@@ -122,7 +122,7 @@ func TestSlowFirstWaveDoesNotSkipLaterEndpoints(t *testing.T) {
 	defer srv.Close()
 	var targets []Target
 	for _, path := range []string{"/slow1", "/slow2", "/slow3", "/four", "/five", "/six", "/seven", "/eight"} {
-		targets = append(targets, Target{path, srv.URL + path, http.MethodHead, 204})
+		targets = append(targets, Target{path, srv.URL + path, http.MethodHead, 204, 0})
 	}
 	results := runTargets(context.Background(), srv.Client(), targets, 900*time.Millisecond)
 	for i, result := range results {

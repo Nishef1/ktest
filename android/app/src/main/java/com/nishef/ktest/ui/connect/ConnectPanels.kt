@@ -236,10 +236,7 @@ private var lastDirectIp: DirectIpSnapshot? = null
 private val initialDirectIpCheck = java.util.concurrent.atomic.AtomicBoolean(false)
 
 @Composable
-internal fun EndpointsPanel(
-    status: JSONObject, routeReport: JSONObject?, checking: Boolean,
-    onCheckRoute: () -> Unit, onCopy: (String) -> Unit
-) {
+internal fun EndpointsPanel(status: JSONObject, onCopy: (String) -> Unit) {
     Panel {
         SectionLabel("Local proxy")
         for ((label, key) in listOf("SOCKS5" to "socks", "HTTP" to "http")) {
@@ -291,38 +288,84 @@ internal fun EndpointsPanel(
         // method family beats it. Evidence from past connections, not a guarantee.
         val filtering = status.optString("filtering")
         if (filtering.isNotBlank()) Note("Filtering on this network: $filtering")
-        SecondaryButton(if (checking) "Checking HTTPS routes…" else "Check HTTPS endpoints", onCheckRoute,
-            Modifier.fillMaxWidth(), busy = checking, icon = KIcons.Check)
- 
-        if (routeReport != null) {
-            val ok = routeReport.optInt("verified")
-            val attempted = routeReport.optInt("attempted")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("$ok of $attempted target checks passed", color = if (ok > 0) K.mint else K.amber,
-                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            }
-            KeyValue("HTTPS responses", routeReport.optInt("reachable").toString())
-            val targets = routeReport.optJSONArray("targets")
-            if (targets != null) for (i in 0 until targets.length()) {
-                val t = targets.optJSONObject(i) ?: continue
-                val skipped = t.optBoolean("Skipped")
-                val success = t.optBoolean("Success")
-                Row(verticalAlignment = Alignment.Top) {
-                    Box(Modifier.padding(top = 6.dp).size(8.dp).background(when { skipped -> K.faint; success -> K.mint; else -> K.amber }, CircleShape))
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(t.optString("Target"), color = K.text, fontSize = 13.sp)
-                        val detail = t.optString("Detail")
-                        if (!success && detail.isNotBlank()) Text(detail, color = K.faint, fontSize = 11.sp,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The sites a connected session tried on itself, with whole downloads. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SiteCheckPanel(
+    report: JSONObject?, checking: Boolean, automaticExit: Boolean, onCheck: () -> Unit
+) {
+    val targets = report?.optJSONArray("targets")
+    val rows = (0 until (targets?.length() ?: 0)).mapNotNull { targets?.optJSONObject(it) }
+    val open = rows.count { it.optBoolean("Success") }
+    var details by rememberSaveable { mutableStateOf(false) }
+    Panel {
+        Row(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+            Text("Sites", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f))
+            Text(when {
+                checking -> "Trying routes…"
+                report == null -> "Not checked"
+                else -> "$open of ${rows.size} open"
+            }, color = when {
+                report == null -> K.muted
+                open == rows.size -> K.mint
+                else -> K.amber
+            }, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+        if (checking) LinearProgressIndicator(Modifier.fillMaxWidth(), color = K.cyan, trackColor = K.faint.copy(alpha = .25f))
+        if (rows.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                rows.forEach { row ->
+                    val tone = when {
+                        row.optBoolean("Skipped") -> K.faint
+                        row.optBoolean("Success") -> K.mint
+                        else -> K.amber
                     }
-                    Text(when {
-                        skipped -> "skipped"
-                        else -> "${t.optLong("Took") / 1_000_000} ms"
-                    }, color = K.muted, fontSize = 12.sp, fontFamily = K.mono)
+                    Row(
+                        Modifier.border(1.dp, tone.copy(alpha = .45f), RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = row.optString("Target") + when {
+                                    row.optBoolean("Skipped") -> ", not checked"
+                                    row.optBoolean("Success") -> ", open"
+                                    else -> ", not open"
+                                }
+                            },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(if (row.optBoolean("Success")) KIcons.Check else KIcons.Close, null,
+                            tint = tone, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(row.optString("Target"), color = K.text, fontSize = 12.sp)
+                    }
                 }
             }
-            Note(routeReport.optString("note"))
+            if (open < rows.size && automaticExit) {
+                Note("A site no direct route opens is retried through a WARP, Psiphon or Tor exit, which can take a minute. Check again after that.")
+            }
+        }
+        if (details) rows.forEach { row ->
+            val success = row.optBoolean("Success")
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text(row.optString("Target"), color = K.text, fontSize = 13.sp)
+                    val detail = row.optString("Detail")
+                    if (!success && detail.isNotBlank()) Text(detail, color = K.faint, fontSize = 11.sp,
+                        maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+                Text(if (row.optBoolean("Skipped")) "skipped" else "${row.optLong("Took") / 1_000_000} ms",
+                    color = K.muted, fontSize = 12.sp, fontFamily = K.mono)
+            }
+        }
+        if (details && report != null) Note(report.optString("note"))
+        SecondaryButton(if (checking) "Checking…" else "Check sites again", onCheck,
+            Modifier.fillMaxWidth(), busy = checking, icon = KIcons.Check)
+        if (rows.isNotEmpty()) {
+            SecondaryButton(if (details) "Hide details" else "Show details", { details = !details },
+                Modifier.fillMaxWidth())
         }
     }
 }

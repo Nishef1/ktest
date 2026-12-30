@@ -27,32 +27,54 @@ type Result struct {
 type Target struct {
 	Name, URL, Method string
 	Want              int // zero accepts 2xx/3xx as a connectivity check, never a login check
+	// Read is how much of the body must arrive; zero means 4 KiB. Some filters
+	// let a handshake and the first packets through and then stop the
+	// download, which only a larger read notices.
+	Read int64
 }
 
 // No account/AI domains: direct controls must never contact those services.
 func Targets() []Target {
 	return []Target{
-		{"YouTube", "https://www.youtube.com/generate_204", http.MethodGet, 204},
-		{"Google", "https://www.google.com/generate_204", http.MethodGet, 204},
-		{"Instagram", "https://www.instagram.com/", http.MethodHead, 0},
-		{"Telegram", "https://telegram.org/", http.MethodHead, 0},
-		{"Telegram Web", "https://web.telegram.org/a/", http.MethodHead, 0},
-		{"TikTok", "https://www.tiktok.com/", http.MethodHead, 0},
-		{"Discord", "https://discord.com/", http.MethodHead, 0},
-		{"X", "https://x.com/", http.MethodHead, 0},
+		{"YouTube", "https://www.youtube.com/generate_204", http.MethodGet, 204, 0},
+		{"Google", "https://www.google.com/generate_204", http.MethodGet, 204, 0},
+		{"Instagram", "https://www.instagram.com/", http.MethodHead, 0, 0},
+		{"Telegram", "https://telegram.org/", http.MethodHead, 0, 0},
+		{"Telegram Web", "https://web.telegram.org/a/", http.MethodHead, 0, 0},
+		{"TikTok", "https://www.tiktok.com/", http.MethodHead, 0, 0},
+		{"Discord", "https://discord.com/", http.MethodHead, 0, 0},
+		{"X", "https://x.com/", http.MethodHead, 0, 0},
 	}
 }
 
-func Run(ctx context.Context, socksPort int, timeout time.Duration) []Result {
-	return RunWithTLS(ctx, socksPort, timeout, nil)
+// SiteTargets is the check a connected session runs on itself. Unlike Targets
+// it downloads whole small files for the sites a filter cuts mid-transfer, so a
+// route that only gets a handshake through fails here, and the proxy moves on
+// to the next one.
+func SiteTargets() []Target {
+	out := Targets()
+	for i := range out {
+		if out[i].Name == "X" {
+			out[i].Method, out[i].Read = http.MethodGet, 64<<10
+		}
+	}
+	// About 63 KiB from a stable address, more than a stalled TLS record cut
+	// lets through.
+	return append(out, Target{Name: "YouTube images", URL: "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+		Method: http.MethodGet, Read: 128 << 10})
 }
 
-// RunWithTLS lets an explicit internal diagnostic trust its own constrained
-// fronting CA. A nil config retains the ordinary system certificate checks.
-// This does not change certificate trust for any other application.
-func RunWithTLS(ctx context.Context, socksPort int, timeout time.Duration, config *tls.Config) []Result {
+func Run(ctx context.Context, socksPort int, timeout time.Duration) []Result {
 	proxy, _ := url.Parse(fmt.Sprintf("socks5://127.0.0.1:%d", socksPort))
-	return runWithTLS(ctx, http.ProxyURL(proxy), timeout, config)
+	return runWithTLS(ctx, http.ProxyURL(proxy), timeout, nil, Targets())
+}
+
+// RunSites runs SiteTargets through the local SOCKS listener. A non-nil config
+// lets the check trust the session's own constrained fronting CA; nil keeps the
+// system certificate checks. No other application's trust changes.
+func RunSites(ctx context.Context, socksPort int, timeout time.Duration, config *tls.Config) []Result {
+	proxy, _ := url.Parse(fmt.Sprintf("socks5://127.0.0.1:%d", socksPort))
+	return runWithTLS(ctx, http.ProxyURL(proxy), timeout, config, SiteTargets())
 }
 
 // RunDirect verifies ordinary-site controls without an HTTP/SOCKS proxy.
@@ -62,10 +84,10 @@ func RunDirect(ctx context.Context, timeout time.Duration) []Result {
 }
 
 func run(ctx context.Context, proxyFn func(*http.Request) (*url.URL, error), timeout time.Duration) []Result {
-	return runWithTLS(ctx, proxyFn, timeout, nil)
+	return runWithTLS(ctx, proxyFn, timeout, nil, Targets())
 }
 
-func runWithTLS(ctx context.Context, proxyFn func(*http.Request) (*url.URL, error), timeout time.Duration, config *tls.Config) []Result {
+func runWithTLS(ctx context.Context, proxyFn func(*http.Request) (*url.URL, error), timeout time.Duration, config *tls.Config, targets []Target) []Result {
 	if timeout <= 0 {
 		timeout = 8 * time.Second
 	}
@@ -86,12 +108,12 @@ func runWithTLS(ctx context.Context, proxyFn func(*http.Request) (*url.URL, erro
 		Transport: transport,
 		Timeout:   timeout,
 	}
-	return runTargets(ctx, client, Targets(), timeout)
+	return runTargets(ctx, client, targets, timeout)
 }
 
 // Three workers share one overall budget. A slow target cannot serialize the
-// checks or add a full timeout for every extra site. GET bodies are capped;
-// the other representatives use HEAD, no cookies and no redirect following.
+// checks or add a full timeout for every extra site. GET bodies are capped at
+// the target's Read; the others use HEAD, no cookies and no redirect following.
 func runTargets(parent context.Context, client *http.Client, targets []Target, budget time.Duration) []Result {
 	probeClient := *client
 	probeClient.Jar = nil
@@ -150,7 +172,11 @@ func checkTarget(ctx context.Context, client *http.Client, target Target) Result
 	} else {
 		res.Reachable = true
 		res.Status = response.StatusCode
-		readBytes, readErr := io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		limit := target.Read
+		if limit <= 0 {
+			limit = 4096
+		}
+		readBytes, readErr := io.Copy(io.Discard, io.LimitReader(response.Body, limit))
 		res.BodyBytes = readBytes
 		_ = response.Body.Close()
 		res.Success = readErr == nil && (response.StatusCode == target.Want && target.Want != 0 || (target.Want == 0 && response.StatusCode >= 200 && response.StatusCode < 300))

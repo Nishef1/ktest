@@ -39,10 +39,10 @@ class SettingsNavigationTest {
     @Test
     fun hubGroupsOmitDuplicateRoutesRedirectsAndNeverRepeat() {
         assertEquals(
-            listOf("Core & Protocol", "Network & DNS", "Identity & Backup", "Appearance & App"),
+            listOf("Anti-censorship", "Network & DNS", "Appearance & App"),
             settingsHubGroups.map { it.first })
         val grouped = settingsHubGroups.flatMap { it.second }
-        assertEquals(listOf(0, 1, 2, 3, 5, 6, 8, 9), grouped.sorted())
+        assertEquals(listOf(0, 1, 3, 5, 6, 8, 9), grouped.sorted())
         assertEquals(grouped.size, grouped.toSet().size)
     }
 
