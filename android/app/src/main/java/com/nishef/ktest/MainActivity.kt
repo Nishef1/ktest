@@ -586,7 +586,8 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                 if (wideNavigation) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                 else Modifier
             )) {
-            Header(linkState, proxySnapshot, vpnSnapshot)
+            // Connect has its own large status title; a second pill there only repeats it.
+            Header(linkState, proxySnapshot, vpnSnapshot, showStatus = tab != TAB_CONNECT)
             AnimatedContent(tab, Modifier.weight(1f).fillMaxWidth().imePadding(), label = "tab",
                 contentAlignment = Alignment.TopCenter,
                 transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) }) { page ->
@@ -816,7 +817,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
 }
 
 @Composable
-private fun Header(state: LinkState, proxy: ProxyServiceSnapshot, vpn: VpnServiceSnapshot) {
+private fun Header(state: LinkState, proxy: ProxyServiceSnapshot, vpn: VpnServiceSnapshot, showStatus: Boolean) {
     val colors = LocalNoirColors.current
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
@@ -826,7 +827,7 @@ private fun Header(state: LinkState, proxy: ProxyServiceSnapshot, vpn: VpnServic
         Spacer(Modifier.width(11.dp))
         Text("KTest", color = colors.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp,
             modifier = Modifier.weight(1f))
-        when (state) {
+        if (showStatus) when (state) {
             LinkState.Active -> {
                 val label = activeConnectionLabel(proxy, vpn)
                 StatusPill(label, when (label) { "Connected", "VPN active" -> colors.connected; "Exit check failed", "VPN inactive" -> colors.error; else -> colors.probing })
