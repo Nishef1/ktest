@@ -179,29 +179,31 @@ internal fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRef
                 CircularProgressIndicator(Modifier.size(16.dp), color = K.mint, strokeWidth = 2.dp)
             }
             else IconButton(onClick = { refresh++ }, enabled = canRefresh, modifier = Modifier.size(48.dp)) {
-                Icon(KIcons.Search, "Check IP again", tint = K.muted, modifier = Modifier.size(16.dp))
+                Icon(KIcons.Refresh, "Check IP again", tint = K.muted, modifier = Modifier.size(20.dp))
             }
         }
         for ((key, shortName) in families) {
             val direct = before?.optJSONObject(key)
             val exit = checkedExit?.optJSONObject(key)
-            IpRow("Before $shortName", direct, K.muted,
+            IpRow(if (connected) "Before $shortName" else "IP$shortName", direct, K.muted,
                 placeholder = if (busyDirect) "Checking…" else if (before != null || !directError.isNullOrBlank())
-                    "Unavailable" else "Not checked")
+                    "Not available" else "Not checked")
             if (connected) IpRow("Exit $shortName", exit, if (exit != null) K.mint else K.amber,
                 placeholder = if (exitBusy) "Checking…" else "Not verified")
             val failure = if (connected) checkedExit?.optString("${key}_error")
                 else before?.optString("${key}_error")
-            if (!failure.isNullOrBlank()) {
-                Text("${shortName.uppercase()} check: ${failure.take(155)}",
-                    color = K.amber, fontSize = 11.sp, lineHeight = 15.sp)
+            if (!failure.isNullOrBlank() && (key == "ipv4" || families.size == 1)) {
+                Text(if (key == "ipv6") "No answer over IPv6. This network may not offer it."
+                    else "The IPv4 check failed. Tap refresh to try again.",
+                    color = K.amber, fontSize = 12.sp, lineHeight = 16.sp)
             }
         }
-        Text(if (connected) "Exit is checked separately for IPv4 and IPv6."
-            else "Public IP before connection. Tap the check icon to refresh.",
-            color = K.muted, fontSize = 11.sp, lineHeight = 15.sp)
+        Text(if (connected) "IPv4 and IPv6 exits are checked separately."
+            else "Your public address before connecting.",
+            color = K.muted, fontSize = 12.sp, lineHeight = 16.sp)
         if (!error.isNullOrBlank()) {
-            Text(error.take(150), color = K.amber, fontSize = 11.sp, lineHeight = 15.sp)
+            Text("The IP check did not finish. Tap refresh to try again.",
+                color = K.amber, fontSize = 12.sp, lineHeight = 16.sp)
         }
     }
 }

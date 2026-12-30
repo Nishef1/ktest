@@ -39,15 +39,15 @@ internal const val GROUP_WARP = "WARP transports"
 internal const val GROUP_OTHER = "Other networks"
 
 private val warpDetails = mapOf(
-    "auto" to ("Automatic" to "Picks the transport that works on this network"),
-    "masque-h2" to ("MASQUE HTTP/2" to "TLS over TCP"),
-    "masque-h3" to ("MASQUE HTTP/3" to "QUIC over UDP"),
-    "wireguard" to ("WireGuard" to "Fast UDP tunnel"),
-    "gool-h2" to ("Gool over H2" to "WireGuard inside MASQUE; choose exit country"),
-    "gool-h3" to ("Gool over H3" to "WireGuard inside MASQUE; choose exit country"),
-    "wiw" to ("WARP in WARP" to "WireGuard inside WireGuard"),
-    "mim-h2" to ("MASQUE in MASQUE H2" to "Two MASQUE hops over TCP"),
-    "mim-h3" to ("MASQUE in MASQUE H3" to "Two MASQUE hops over QUIC")
+    "auto" to ("Automatic" to "Tries each WARP method and keeps one that works"),
+    "masque-h2" to ("MASQUE HTTP/2" to "Uses TCP. Try it when UDP is blocked"),
+    "masque-h3" to ("MASQUE HTTP/3" to "Uses UDP. Usually quicker than HTTP/2"),
+    "wireguard" to ("WireGuard" to "A light tunnel over UDP"),
+    "gool-h2" to ("Gool over H2" to "Two layers, and you can choose the country"),
+    "gool-h3" to ("Gool over H3" to "Two layers, and you can choose the country"),
+    "wiw" to ("WARP in WARP" to "Two WireGuard layers"),
+    "mim-h2" to ("MASQUE in MASQUE H2" to "Two MASQUE layers over TCP"),
+    "mim-h3" to ("MASQUE in MASQUE H3" to "Two MASQUE layers over UDP")
 )
 
 internal fun protocolItems(available: List<ConnectionMode>, warpMethods: List<String>): List<ProtocolItem> {
@@ -59,11 +59,11 @@ internal fun protocolItems(available: List<ConnectionMode>, warpMethods: List<St
         warpDetails[method]?.let { ProtocolItem("aether", method, it.first, it.second, GROUP_WARP) }
     } else emptyList()
     val other = listOf(
-        "psiphon" to "Psiphon CDN fronting, optionally through WARP",
-        "tor" to "Tor with pluggable transports",
-        "lantern" to "Lantern proxy pools",
-        "mozilla" to "Mozilla VPN account",
-        "sni-spoof" to "Local TCP helper, keeps your IP"
+        "psiphon" to "The Psiphon network, hidden inside CDN traffic",
+        "tor" to "The Tor network through bridges. Slower",
+        "lantern" to "Shared proxy servers run by Lantern",
+        "mozilla" to "Needs a free Firefox account",
+        "sni-spoof" to "Unblocks some sites. Your IP stays the same"
     ).mapNotNull { (id, detail) ->
         byId[id]?.let { ProtocolItem(id, if (id == "sni-spoof") "" else "auto", it.title, detail, GROUP_OTHER) }
     }

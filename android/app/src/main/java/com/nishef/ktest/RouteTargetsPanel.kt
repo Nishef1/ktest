@@ -90,7 +90,7 @@ internal fun RouteTargetsPanel(
     Panel {
         SectionLabel("Balanced / Fast targets")
         Text("Fronting exceptions", color = K.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Note("With fronting enabled every Google, YouTube, X, Meta and Fastly host can be fronted. Add a host here with the switch off to keep it on ordinary routes.")
+        Note("With fronting on, Google, YouTube, X, Meta and Fastly sites can use it. To keep a site on the normal route, add it here with the switch off.")
         if (!editable) Note("Disconnect and finish any startup before adding, editing or removing targets.", Tone.Warn)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SecondaryButton("Add target", { s.edit() }, Modifier.weight(1f), enabled = canEdit)
@@ -112,7 +112,7 @@ internal fun RouteTargetsPanel(
                         color = K.text, fontSize = 13.sp)
                     IosSwitch(s.fronting, { s.fronting = it }, enabled = canEdit)
                 }
-                Note("This preference does not enable arbitrary fronting. It requires an existing supported family on port 443, coverage by the current CA, the exact manually installed CA, and the separate fronting opt-in. Saving never expands or regenerates the CA.")
+                Note("Saving a site does not turn fronting on. Fronting also needs port 443, a supported site, your installed certificate and the fronting switch.")
                 PrimaryButton("Save target", {
                     val id = s.editId
                     val name = s.name.trim()

@@ -264,7 +264,7 @@ internal fun KField(
     supporting: String? = null, minLines: Int = 1
 ) {
     val colors = LocalNoirColors.current
-    OutlinedTextField(
+    TextField(
         value = value, onValueChange = onValueChange, enabled = enabled,
         singleLine = singleLine, minLines = minLines,
         label = { Text(label) }, modifier = modifier.fillMaxWidth(),
@@ -275,9 +275,9 @@ internal fun KField(
         supportingText = supporting?.let {
             { Text(it, fontSize = DesignTokens.textSmall, lineHeight = DesignTokens.lineSmall) }
         },
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = colors.accent, unfocusedBorderColor = Color.Transparent,
-            disabledBorderColor = Color.Transparent, focusedLabelColor = colors.accent,
+        colors = TextFieldDefaults.colors(
+            focusedIndicatorColor = colors.accent, unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent, focusedLabelColor = colors.accent,
             unfocusedLabelColor = colors.textSecondary, focusedTextColor = colors.textPrimary,
             unfocusedTextColor = colors.textPrimary, disabledTextColor = colors.textSecondary,
             cursorColor = colors.accent,

@@ -164,13 +164,13 @@ internal fun AetherIdentityBackupPanel(state: AetherIdentityState, scope: Corout
 
     Panel {
         SectionLabel("WARP keys · Cloudflare device registration")
-        Text("Aether uses WARP keys for MASQUE and WireGuard. Psiphon CDN and standalone Tor do not need WARP keys.",
+        Text("MASQUE and WireGuard need a WARP key. Psiphon and Tor do not.",
             color = K.muted, fontSize = 12.sp, lineHeight = 17.sp)
         KeyValue("MASQUE H2 / H3", if (masqueReady) "Key saved" else "Missing")
         KeyValue("WireGuard", if (wireguardReady) "Key saved" else "Missing")
         if (invalidKeys.isNotBlank()) Note("Existing invalid key file(s): $invalidKeys. They are preserved, not overwritten; restore a backup or explicitly repair them.", Tone.Warn)
         if (!masqueReady || !wireguardReady) {
-            Note("Try with the proxy field empty first. The core uses its direct API/edge fallback, fragmented TLS and optional ECH or Psiphon CDN registration. Getting a key is not the same as connecting.", Tone.Warn)
+            Note("Leave the proxy field empty first; KTest tries several ways to reach Cloudflare. Getting a key does not mean you can connect.", Tone.Warn)
         }
         OutlinedTextField(
             value = via,
@@ -185,7 +185,7 @@ internal fun AetherIdentityBackupPanel(state: AetherIdentityState, scope: Corout
             { register("masque") }, Modifier.fillMaxWidth(), enabled = canRestore && !busy, busy = busy)
         SecondaryButton(if (wireguardReady) "Check / keep WireGuard key" else "Get WireGuard key",
             { register("wg") }, Modifier.fillMaxWidth(), enabled = canRestore && !busy, busy = busy)
-        Note("Keys are handled independently. Existing valid keys are reused and never overwritten. Updates keep private keys, but uninstalling or clearing data removes them; export a backup first.")
+        Note("A working key is never overwritten. Updates keep your keys, but uninstalling or clearing data deletes them, so save a backup first.")
         OutlinedTextField(
             value = password,
             onValueChange = { password = it },

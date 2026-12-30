@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -137,7 +138,7 @@ private fun SettingsHome(
     Panel {
         SectionLabel("Appearance")
         Segmented(AppTheme.entries.map { it.name to it.name }, theme.name, { onThemeChange(AppTheme.valueOf(it)) })
-        SectionLabel("Destination IP version")
+        SectionLabel("IP version for websites")
         Segmented(listOf("both" to "IPv4 + IPv6", "ipv4" to "IPv4", "ipv6" to "IPv6"), destinationFamily,
             onDestinationFamily, enabled = editable)
     }
@@ -265,13 +266,7 @@ private fun FrontingPanel(
                 Text("Optional limited-domain CA · manual install", color = K.muted, fontSize = 12.sp)
             }
         }
-        Note("Fronting reaches Google, YouTube, X, Instagram and some CDN sites with no server, keeping your own IP address. " +
-            "Browsers that accept user certificates can use it; most apps do not, and they keep using the other routes.")
-        Text(
-            "Generate the same name-constrained CA as Windows. The private key stays in " +
-                "KTest's app-private storage. Only the public .crt can be saved.",
-            color = K.muted, fontSize = 12.sp, lineHeight = 17.sp
-        )
+        Note("Opens Google, YouTube, X, Instagram and some other sites with no server. Your IP address stays the same. It works in browsers that accept your own certificate; most apps do not.")
         val caState = s.caReport?.optString("state") ?: "loading"
         KeyValue("Certificate", when (caState) {
             "ready" -> "Generated locally"
@@ -353,8 +348,8 @@ private fun FrontingPanel(
                 Note(trust.detail, if (trust.state == "installed_user") Tone.Good else Tone.Warn)
             }
             Note(if (s.caTrust?.state == "installed_user")
-                "App trust is checked separately by each app. Installation does not prove another app accepts user CAs; certificate pinning can still reject this CA."
-                else "App trust is not verified. Generate and manually install this exact CA, then check its installation; each app still decides whether to trust it.")
+                "Installed. Each app still decides whether to accept it."
+                else "Not confirmed. Install this certificate, then tap Check. Each app still decides whether to accept it.")
             if (s.caTrust?.state == "installed_user" || s.frontingEnabled) {
                 SecondaryButton(
                     if (s.frontingEnabled) "Disable optional domain fronting" else "Enable optional domain fronting",
@@ -370,21 +365,20 @@ private fun FrontingPanel(
             }
         }
         if (s.frontingEnabled && s.caTrust?.state != "installed_user") {
-            Note("Fronting is selected, but Android user CA trust is not confirmed. New fronting sessions will be refused until you check the certificate.", Tone.Warn)
+            Note("Fronting is on, but the certificate is not confirmed. It stays unused until you check the certificate.", Tone.Warn)
         }
         s.caError?.let { Note(it, Tone.Danger) }
         s.caMessage?.let { Note(it, Tone.Good) }
-        Text(
-            "After saving: Android Settings → Security & privacy → More security settings → " +
-                "Encryption & credentials → Install a certificate → CA certificate. " +
-                "Menu names depend on device. Android asks for confirmation. " +
-                "Only apps that trust user-installed CAs may accept it; certificate pinning still applies. " +
-                "Installing this CA alone does not activate domain fronting in KTest.",
-            color = K.muted, fontSize = 12.sp, lineHeight = 17.sp
-        )
-        Note("Normal app updates preserve this CA and its private key in app storage. " +
-            "A full uninstall or clearing app data removes the private key. " +
-            "Remove the user CA manually from Android's trusted credentials too.")
+        var helpOpen by rememberSaveable { mutableStateOf(false) }
+        MenuDisclosureHeader("How to install it", helpOpen) { helpOpen = !helpOpen }
+        if (helpOpen) {
+            Note("After saving: Android Settings → Security & privacy → More security settings → " +
+                "Encryption & credentials → Install a certificate → CA certificate. Menu names depend on the device.")
+            Note("Only apps that trust user-installed certificates accept it, and certificate pinning still applies. " +
+                "Installing it alone does not turn domain fronting on.")
+            Note("The private key stays inside KTest and survives app updates. Uninstalling or clearing data removes it; " +
+                "remove the certificate from Android's trusted credentials too.")
+        }
     }
 }
 
@@ -423,7 +417,7 @@ private fun AboutPanels(s: SettingsState, scope: CoroutineScope, nativeLibraryDi
         Hairline()
         PrivacyRow(KIcons.Key, "No automatic CA installation", "A local certificate can be generated only on request. You export and install its public part manually; private key stays on the phone.")
         Hairline()
-        PrivacyRow(KIcons.Globe, "No analytics", "While connected, KTest refreshes routing checks, probes exits and may retrieve network inventories. Fast and Balanced also open a few listed sites (YouTube, X, Telegram and others) right after connecting. Update checks remain manual.")
+        PrivacyRow(KIcons.Globe, "No analytics", "While connected, KTest checks routes and the exit and may download server lists. Fast and Balanced also open a few sites (YouTube, X, Telegram and others) right after connecting. Updates are checked only when you ask.")
     }
 
     Panel {

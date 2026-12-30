@@ -67,7 +67,7 @@ import kotlin.math.min
 private const val FLAG_COLS = 24
 private const val FLAG_ROWS = 13
 
-private enum class PathNode(val label: String) { Core("Core"), Vpn("VPN"), Exit("Exit") }
+private enum class PathNode(val label: String) { Core("Start"), Vpn("VPN"), Exit("Check") }
 
 @Composable
 internal fun ConnectHero(
@@ -103,15 +103,15 @@ internal fun ConnectHero(
     val title = when {
         connected -> if (usesVpn) "VPN active" else "Connected"
         state == LinkState.Disconnecting -> "Stopping…"
-        verifying -> "Verifying exit…"
+        verifying -> "Checking…"
         state == LinkState.Connecting -> when (servicePhase) {
             "recovering" -> "Recovering…"
-            "verifying" -> "Verifying exit…"
+            "verifying" -> "Checking…"
             "activating_vpn" -> "Activating VPN…"
             else -> "Connecting…"
         }
         heroFailed -> "Connection failed"
-        state == LinkState.Active -> "Exit not verified"
+        state == LinkState.Active -> "Not confirmed"
         state == LinkState.Unavailable -> "Not available"
         connectBlocked -> "Paused"
         else -> "Not connected"
@@ -137,15 +137,15 @@ internal fun ConnectHero(
         else -> PathNode.valueOf(reached)
     }
     val pathNote = when {
-        connected -> "Exit verified over HTTPS"
-        liveNode == PathNode.Core -> "Starting the ${mode.title} core"
-        liveNode == PathNode.Vpn -> "Handing traffic to Android VPN"
-        liveNode == PathNode.Exit -> "Checking the exit over HTTPS"
-        brokenNode == PathNode.Core -> "Stopped while starting the core"
-        brokenNode == PathNode.Vpn -> "The VPN step did not complete"
-        brokenNode == PathNode.Exit -> "The exit could not be verified"
+        connected -> "Confirmed: a test page loaded through it"
+        liveNode == PathNode.Core -> "Starting ${mode.title}"
+        liveNode == PathNode.Vpn -> "Turning on the Android VPN"
+        liveNode == PathNode.Exit -> "Loading a test page through it"
+        brokenNode == PathNode.Core -> "It could not start"
+        brokenNode == PathNode.Vpn -> "The Android VPN did not turn on"
+        brokenNode == PathNode.Exit -> "No test page loaded through it"
         state == LinkState.Disconnecting -> "Closing the connection"
-        else -> "These steps light up as you connect"
+        else -> "Each step turns green as it works"
     }
 
     var elapsedSeconds by remember(connectedAt) { mutableLongStateOf(0L) }
@@ -186,9 +186,11 @@ internal fun ConnectHero(
             }
             Row(
                 Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .padding(top = 8.dp)
+                    .heightIn(min = 48.dp)
+                    .glassCard(CircleShape)
                     .clickable(role = Role.Button, onClickLabel = "Choose protocol", onClick = onOpenProtocols)
-                    .heightIn(min = 48.dp),
+                    .padding(start = 16.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -205,7 +207,7 @@ internal fun ConnectHero(
             }
         }
 
-        Box(Modifier.fillMaxWidth().height(184.dp).glassCard()) {
+        Box(Modifier.fillMaxWidth().height(156.dp).glassCard()) {
             FlagStage(countryCode, connected, heroFailed, Modifier.matchParentSize().padding(10.dp))
             if (connected && code.isNotBlank()) {
                 HeroChip(

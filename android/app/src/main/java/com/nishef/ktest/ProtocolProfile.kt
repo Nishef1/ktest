@@ -26,13 +26,13 @@ internal val coreFieldPrefs: Map<String, Pair<String, String>> = linkedMapOf(
 )
 
 internal const val SECTION_SHAPING = "Handshake"
-internal const val SECTION_ROUTE = "Route and exit"
-internal const val SECTION_TLS = "Advanced TLS"
+internal const val SECTION_ROUTE = "Exit"
+internal const val SECTION_TLS = "Advanced"
 
 private val autoOnly = listOf("auto" to "Auto")
 
 internal val protocolFields: List<ProtocolField> = listOf(
-    ProtocolField("anti_dpi", "Anti-DPI shaping", FieldKind.Choice, SECTION_SHAPING,
+    ProtocolField("anti_dpi", "Hide from filtering (anti-DPI)", FieldKind.Choice, SECTION_SHAPING,
         listOf("auto" to "Auto", "manual" to "Manual", "off" to "Off")),
     ProtocolField("sni", "Server name (SNI)", FieldKind.ServerName, SECTION_SHAPING,
         hint = "auto, a hostname, or a comma-separated list"),
@@ -43,29 +43,29 @@ internal val protocolFields: List<ProtocolField> = listOf(
         hint = "auto, off, or size/delay such as 8-16/2-10"),
     ProtocolField("opener", "First packet (HTTP/3)", FieldKind.Choice, SECTION_SHAPING,
         autoOnly + listOf("stun" to "STUN", "quic-v2" to "QUIC v2", "off" to "Off")),
-    ProtocolField("handshake_via", "HTTP/3 handshake through Psiphon", FieldKind.Text, SECTION_SHAPING,
+    ProtocolField("handshake_via", "HTTP/3 handshake through Psiphon", FieldKind.Text, SECTION_TLS,
         hint = "off, or a Psiphon country such as DE"),
-    ProtocolField("h3_helper_region", "Also try an HTTP/3 helper country", FieldKind.Text, SECTION_SHAPING,
-        hint = "Adds a Psiphon-assisted candidate; off or DE"),
-    ProtocolField("sni_spoof_domain", "SNI spoof decoy domain", FieldKind.Text, SECTION_SHAPING,
-        hint = "Local helper; blank is off"),
+    ProtocolField("h3_helper_region", "Also try an HTTP/3 helper country", FieldKind.Text, SECTION_TLS,
+        hint = "Also tries going through Psiphon. off or DE"),
+    ProtocolField("sni_spoof_domain", "SNI spoof decoy domain", FieldKind.Text, SECTION_TLS,
+        hint = "A harmless domain the filter sees. Blank is off"),
     ProtocolField("masque_country", "Exit country", FieldKind.ExitCountry, SECTION_ROUTE),
     ProtocolField("wg_country", "WireGuard exit country", FieldKind.ExitCountry, SECTION_ROUTE),
     ProtocolField("mim_country", "MASQUE-in-MASQUE exit country", FieldKind.ExitCountry, SECTION_ROUTE),
     ProtocolField("wiw_country", "WARP-in-WARP exit country", FieldKind.ExitCountry, SECTION_ROUTE),
     ProtocolField("gool_exit_loc", "Gool exit country", FieldKind.ExitCountry, SECTION_ROUTE),
-    ProtocolField("nat64", "Gool NAT64", FieldKind.Choice, SECTION_ROUTE,
+    ProtocolField("nat64", "Gool NAT64", FieldKind.Choice, SECTION_TLS,
         autoOnly + listOf("off" to "Off", "NL" to "NL", "GB" to "GB", "FI" to "FI", "US" to "US")),
-    ProtocolField("exit_seconds", "Exit recheck (seconds)", FieldKind.Number, SECTION_ROUTE, hint = "60 to 86400"),
-    ProtocolField("masque_peer", "Endpoint", FieldKind.Text, SECTION_ROUTE, hint = "IP:port, IPv6 in brackets"),
-    ProtocolField("wg_peer", "WireGuard endpoint", FieldKind.Text, SECTION_ROUTE, hint = "IP:port, IPv6 in brackets"),
-    ProtocolField("gool_peer", "Gool endpoint", FieldKind.Text, SECTION_ROUTE, hint = "IP:port, IPv6 in brackets"),
-    ProtocolField("mim_peers", "MASQUE-in-MASQUE endpoints", FieldKind.Text, SECTION_ROUTE, hint = "Up to two IP:port"),
-    ProtocolField("wiw_peers", "WARP-in-WARP endpoints", FieldKind.Text, SECTION_ROUTE, hint = "Up to two IP:port"),
-    ProtocolField("masque_mtu", "Tunnel MTU", FieldKind.Number, SECTION_ROUTE, hint = "1280 to 1500"),
-    ProtocolField("gool_mtu", "Gool tunnel MTU", FieldKind.Number, SECTION_ROUTE, hint = "1280 to 1500"),
-    ProtocolField("mim_mtu", "MASQUE-in-MASQUE MTU", FieldKind.Number, SECTION_ROUTE, hint = "1280 to 1500"),
-    ProtocolField("h2_upstream", "HTTP/2 upstream proxy", FieldKind.Text, SECTION_ROUTE, hint = "socks5://host:port"),
+    ProtocolField("exit_seconds", "Recheck the exit every (seconds)", FieldKind.Number, SECTION_TLS, hint = "60 to 86400"),
+    ProtocolField("masque_peer", "Endpoint", FieldKind.Text, SECTION_TLS, hint = "IP:port, IPv6 in brackets"),
+    ProtocolField("wg_peer", "WireGuard endpoint", FieldKind.Text, SECTION_TLS, hint = "IP:port, IPv6 in brackets"),
+    ProtocolField("gool_peer", "Gool endpoint", FieldKind.Text, SECTION_TLS, hint = "IP:port, IPv6 in brackets"),
+    ProtocolField("mim_peers", "MASQUE-in-MASQUE endpoints", FieldKind.Text, SECTION_TLS, hint = "Up to two IP:port"),
+    ProtocolField("wiw_peers", "WARP-in-WARP endpoints", FieldKind.Text, SECTION_TLS, hint = "Up to two IP:port"),
+    ProtocolField("masque_mtu", "Tunnel MTU", FieldKind.Number, SECTION_TLS, hint = "1280 to 1500"),
+    ProtocolField("gool_mtu", "Gool tunnel MTU", FieldKind.Number, SECTION_TLS, hint = "1280 to 1500"),
+    ProtocolField("mim_mtu", "MASQUE-in-MASQUE MTU", FieldKind.Number, SECTION_TLS, hint = "1280 to 1500"),
+    ProtocolField("h2_upstream", "HTTP/2 upstream proxy", FieldKind.Text, SECTION_TLS, hint = "socks5://host:port"),
     ProtocolField("ech_mode", "Encrypted ClientHello", FieldKind.Choice, SECTION_TLS,
         autoOnly + listOf("on" to "Required", "off" to "Off")),
     ProtocolField("ech_domain", "ECH domain", FieldKind.Text, SECTION_TLS, hint = "Only with ECH required"),

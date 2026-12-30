@@ -20,10 +20,10 @@ type Mode struct {
 
 func allModes() []Mode {
 	return []Mode{
-		{"balanced", "Balanced", "Local routes first; automatic Aether / Psiphon / Tor fallback", true,
+		{"balanced", "Balanced", "Local methods first, then WARP, Psiphon or Tor", true,
 			"Zapret2 is Windows-only.",
 			"Local routes first; on-demand Aether, Psiphon and Tor fallback. Every site, AI included, takes whichever route works."},
-		{"fast", "Fast", "Every local method, fronting and learned priors; native exits on demand", true,
+		{"fast", "Fast", "Local methods and WARP, whichever opens the site faster", true,
 			"No Psiphon, Tor or unidentified external SOCKS.",
 			"Local Go, ByeDPI, Xray, Zapret and fronting routes with learned priors; Aether exits on demand, no Psiphon or Tor."},
 		{"aether", "Aether", "Packaged MASQUE / WireGuard core", true,

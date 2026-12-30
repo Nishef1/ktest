@@ -11,8 +11,8 @@ internal const val TAB_SETTINGS = 3
 internal val appTabLabels = listOf("Connect", "Protocols", "Tools", "Settings")
 
 internal enum class SettingsPage(val title: String, val detail: String) {
-    SplitApps("Split tunneling", "Choose apps, domains and addresses that skip the VPN"),
-    RouteTargets("Route targets", "Sites checked and preferred by routing"),
+    SplitApps("Split tunneling", "Apps and sites that skip the VPN"),
+    RouteTargets("Route targets", "Sites KTest checks and favors"),
     Dns("DNS", "Resolver and ad blocking"),
     ProxyPorts("Local proxy ports", "SOCKS5 and HTTP"),
     Fronting("Domain fronting", "Local certificate, browsers only"),
@@ -21,9 +21,12 @@ internal enum class SettingsPage(val title: String, val detail: String) {
 
     val icon: ImageVector
         get() = when (this) {
-            SplitApps, RouteTargets, ProxyPorts -> KIcons.Route
+            SplitApps -> KIcons.Route
+            RouteTargets -> KIcons.Target
+            ProxyPorts -> KIcons.Ethernet
             Dns -> KIcons.Globe
-            Fronting, Identities -> KIcons.Key
+            Fronting -> KIcons.Key
+            Identities -> KIcons.Person
             About -> KIcons.Info
         }
 

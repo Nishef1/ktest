@@ -26,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
@@ -54,7 +55,6 @@ internal fun vpnAppPolicy(mode: String, selected: Set<String>, self: String): Vp
 internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStart: () -> Boolean,
                             preferences: SharedPreferences) {
     val context = LocalContext.current.applicationContext
-    val open = true
     var mode by rememberSaveable(saved.splitMode) { mutableStateOf(saved.splitMode) }
     var selectedText by rememberSaveable(saved.splitPackages) { mutableStateOf(saved.splitPackages.sorted().joinToString("\n")) }
     val selected = remember(selectedText) { selectedText.lineSequence().filter { it.isNotBlank() }.toSet() }
@@ -73,8 +73,8 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
     var iranSummary by remember { mutableStateOf("") }
     var iranUpdating by remember { mutableStateOf(false) }
     var iranMessage by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(open) {
-        if (open) iranSummary = withContext(Dispatchers.IO) {
+    LaunchedEffect(Unit) {
+        iranSummary = withContext(Dispatchers.IO) {
             runCatching { Mobilebridge.loadIranRules(context.filesDir.canonicalPath) }
             Mobilebridge.iranRulesCheckSummary(context.filesDir.canonicalPath)
         }
@@ -84,8 +84,8 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
     var saveError by remember { mutableStateOf<String?>(null) }
     var savedNotice by remember { mutableStateOf(false) }
     LaunchedEffect(mode, selected, domains, cidrs, lan, blockedDomains, blockedCIDRs) { savedNotice = false; saveError = null }
-    LaunchedEffect(open, mode) {
-        if (open && mode != "all" && !appsLoaded) try {
+    LaunchedEffect(mode) {
+        if (mode != "all" && !appsLoaded) try {
             listError = null
             apps = withContext(Dispatchers.IO) {
             val pm = context.packageManager
@@ -100,59 +100,48 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
             listError = "Could not load installed apps."
         }
     }
+    var advancedOpen by rememberSaveable { mutableStateOf(false) }
+    var profilesOpen by rememberSaveable { mutableStateOf(false) }
     Panel {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
-            value = saved.iranDirect, enabled = editable, role = Role.Checkbox,
-            onValueChange = { checked ->
-                if (canStart()) preferences.edit().putBoolean("iran_direct", checked).apply()
-            }), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(saved.iranDirect, onCheckedChange = null, enabled = editable)
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Iran direct", color = K.text, fontSize = 14.sp)
-                Text("Full Iran Hosted Domains + .ir · next VPN connection", color = K.muted, fontSize = 11.sp)
+                Text("Iran direct", color = K.text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text("Iranian sites and .ir skip the VPN and use your own IP.", color = K.muted,
+                    fontSize = 13.sp, lineHeight = 18.sp)
             }
+            Spacer(Modifier.width(12.dp))
+            IosSwitch(saved.iranDirect, { checked ->
+                if (canStart()) preferences.edit().putBoolean("iran_direct", checked).apply()
+            }, enabled = editable)
         }
-        Note("Direct traffic uses your ordinary IP. Rules check automatically after connecting (daily; retry after 6 hours). Updates apply on the next connection.")
-        if (open) {
-            if (iranSummary.isNotBlank()) Note(iranSummary)
-            SecondaryButton(if (iranUpdating) "Updating rules..." else "Update Iran domains", {
-                if (canStart() && !iranUpdating) {
-                    iranUpdating = true
-                    scope.launch {
-                        try {
-                            iranSummary = withContext(Dispatchers.IO) {
-                                Mobilebridge.updateIranRules(context.filesDir.canonicalPath)
-                                Mobilebridge.iranRulesCheckSummary(context.filesDir.canonicalPath)
-                            }
-                            iranMessage = "Updated for the next VPN connection"
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            iranMessage = e.message ?: "Update failed; previous rules retained"
-                        } finally {
-                            iranUpdating = false
+        if (iranSummary.isNotBlank()) Text(iranSummary, color = K.muted, fontSize = 12.sp, lineHeight = 16.sp)
+        SecondaryButton(if (iranUpdating) "Updating rules..." else "Update Iran domains", {
+            if (canStart() && !iranUpdating) {
+                iranUpdating = true
+                scope.launch {
+                    try {
+                        iranSummary = withContext(Dispatchers.IO) {
+                            Mobilebridge.updateIranRules(context.filesDir.canonicalPath)
+                            Mobilebridge.iranRulesCheckSummary(context.filesDir.canonicalPath)
                         }
+                        iranMessage = "Updated for the next VPN connection"
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        iranMessage = e.message ?: "Update failed; previous rules retained"
+                    } finally {
+                        iranUpdating = false
                     }
                 }
-            }, Modifier.fillMaxWidth(), enabled = editable && !iranUpdating)
-            iranMessage?.let { Note(it) }
-        }
-        val appSummary = when (saved.splitMode) {
-            "include" -> "Only ${saved.splitPackages.size} selected apps"
-            "exclude" -> "${saved.splitPackages.size} apps bypass VPN"
-            else -> "All apps"
-        }
-        KeyValue("Saved app coverage", appSummary)
-        KeyValue("Direct destinations", (saved.splitDomains.split(Regex("[,\\s]+")) + saved.splitCIDRs.split(Regex("[,\\s]+"))).count { it.isNotBlank() }.toString())
-        KeyValue("Blocked destinations", (saved.splitBlockedDomains.split(Regex("[,\\s]+")) + saved.splitBlockedCIDRs.split(Regex("[,\\s]+"))).count { it.isNotBlank() }.toString())
-        if (dirty) Note("Unsaved routing changes", Tone.Warn)
-        if (open) {
-            SectionLabel("App coverage")
-            listError?.let { Note(it, Tone.Warn) }
-            listOf("all" to "All apps", "exclude" to "Bypass selected apps", "include" to "Only selected apps use VPN").forEach { (id, title) ->
-                SecondaryButton(title, { mode = id }, Modifier.fillMaxWidth(), enabled = editable,
-                    tint = if (mode == id) K.mint else K.text)
             }
+        }, Modifier.fillMaxWidth(), enabled = editable && !iranUpdating)
+        iranMessage?.let { Note(it) }
+    }
+    Panel {
+        SectionLabel("Apps using the VPN")
+        Segmented(listOf("all" to "All apps", "exclude" to "All except", "include" to "Only chosen"), mode,
+            { mode = it }, enabled = editable)
+            listError?.let { Note(it, Tone.Warn) }
             if (mode != "all") {
                 KField(search, { search = it }, "Search apps", enabled = editable)
                 val rows = remember(apps, selected, search) {
@@ -197,26 +186,34 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                 }
                 }
             }
+    }
+    Panel {
+        MenuDisclosureHeader("Direct and blocked addresses", advancedOpen,
+            "Domains and IP ranges") { advancedOpen = !advancedOpen }
+        if (advancedOpen) {
             SectionLabel("Direct destinations")
             KField(domains, { domains = it }, "Direct domains (one per line; *.example.org)", enabled = editable, singleLine = false)
             KField(cidrs, { cidrs = it }, "Direct IP prefixes (CIDR)", enabled = editable, singleLine = false)
             SectionLabel("Block destinations")
             KField(blockedDomains, { blockedDomains = it }, "Blocked domains", enabled = editable, singleLine = false)
             KField(blockedCIDRs, { blockedCIDRs = it }, "Blocked IP prefixes (CIDR)", enabled = editable, singleLine = false)
-            Note("Block takes priority over Direct for captured destinations. Bypassed apps are outside VPN control; use IP prefixes to block literal IPs. Unmatched traffic follows the selected connection mode.")
+            Note("Blocked wins over direct. Apps that bypass the VPN are not affected. To stop direct IP connections, block their IP ranges. Everything else follows your connection mode.")
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
                 value = lan, enabled = editable, role = Role.Checkbox, onValueChange = { lan = it }),
                 verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(lan, onCheckedChange = null, enabled = editable)
                 Text("Bypass private LAN addresses", color = K.text, fontSize = 14.sp)
             }
-            Note("Domain rules require ordinary VPN DNS or a named SOCKS destination. App-level Block is not supported on Android.")
+            Note("Domain rules work with the VPN DNS, or when an app gives the proxy a site name. Android cannot block by app.")
+        }
+    }
+    if (dirty || saveError != null || savedNotice) Panel {
             if (dirty) SecondaryButton("Discard routing changes", {
                 mode = saved.splitMode; selectedText = saved.splitPackages.sorted().joinToString("\n")
                 domains = saved.splitDomains; cidrs = saved.splitCIDRs; lan = saved.splitLAN
                 blockedDomains = saved.splitBlockedDomains; blockedCIDRs = saved.splitBlockedCIDRs
             }, Modifier.fillMaxWidth(), enabled = editable)
-            SecondaryButton("Save split routing", {
+            if (dirty) PrimaryButton("Save split routing", {
                 if (canStart()) {
                     saveError = runCatching {
                         vpnAppPolicy(mode, selected, context.packageName)
@@ -229,11 +226,15 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
                     }.exceptionOrNull()?.message
                     savedNotice = saveError == null
                 }
-            }, Modifier.fillMaxWidth(), enabled = editable && (mode != "include" || selected.isNotEmpty()) &&
-                dirty)
+            }, enabled = editable && (mode != "include" || selected.isNotEmpty()))
             saveError?.let { Note(it, Tone.Warn) }
             if (savedNotice) Note("Saved for the next connection.", Tone.Good)
-            Note("VPN mode only. Changes apply on the next manual connection. Bypassed apps use your ordinary Internet and DNS; apps sharing an Android UID cannot be isolated from one another.")
+    }
+    Note("Changes apply on the next VPN connection. Bypassed apps use your ordinary Internet and DNS; apps sharing an Android UID cannot be separated.")
+    Panel {
+        MenuDisclosureHeader("Routing profiles", profilesOpen,
+            "Save and load these rules") { profilesOpen = !profilesOpen }
+        if (profilesOpen) {
             if (dirty) Note("Save or discard changes before switching profiles.", Tone.Warn)
             SplitRoutingProfiles(saved, editable && !dirty, { !dirty && canStart() }, preferences, context.packageName)
         }
@@ -257,7 +258,6 @@ private fun SplitRoutingProfiles(saved: ConnectionOptions, editable: Boolean, ca
         require(preferences.edit().putString(key, encoded).commit()) { "Could not save profiles" }
         raw = encoded
     }
-    SectionLabel("Routing profiles")
     Note("Save a snapshot of the saved rules, then load it for the next VPN connection.")
     KField(name, { name = it }, "New profile name", enabled = editable)
     SecondaryButton("Save current rules as profile", {

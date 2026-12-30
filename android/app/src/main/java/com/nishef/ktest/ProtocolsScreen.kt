@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,7 +44,7 @@ internal fun ProtocolList(
 ) {
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        ScreenTitle("Protocols", "A test opens the real tunnel and loads a page through it.")
+        ScreenTitle("Protocols", "Tap one to use it. The sliders open its settings.")
         if (state.testingAll) {
             Panel {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -89,19 +90,17 @@ private fun ProtocolRow(
 ) {
     val colors = LocalNoirColors.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(52.dp).selectable(selected = selected, enabled = editable, role = Role.RadioButton,
-                onClick = onSelect).semantics { contentDescription = "Use ${item.title}" },
-            contentAlignment = Alignment.Center
-        ) {
-            if (selected) Icon(KIcons.Check, null, tint = colors.accent, modifier = Modifier.size(22.dp))
-            else Box(Modifier.size(18.dp).border(1.5.dp, colors.textSecondary.copy(alpha = 0.45f), CircleShape))
-        }
         Row(
-            Modifier.weight(1f).heightIn(min = 62.dp).clickable(role = Role.Button, onClick = onOpen)
-                .padding(end = 12.dp, top = 8.dp, bottom = 8.dp),
+            Modifier.weight(1f).heightIn(min = 64.dp)
+                .selectable(selected = selected, role = if (editable) Role.RadioButton else Role.Button,
+                    onClick = if (editable) onSelect else onOpen)
+                .padding(top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(Modifier.width(52.dp), contentAlignment = Alignment.Center) {
+                if (selected) Icon(KIcons.Check, null, tint = colors.accent, modifier = Modifier.size(22.dp))
+                else Box(Modifier.size(18.dp).border(1.5.dp, colors.textSecondary.copy(alpha = 0.45f), CircleShape))
+            }
             Column(Modifier.weight(1f)) {
                 Text(item.title, color = colors.textPrimary, fontSize = 17.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
@@ -115,8 +114,9 @@ private fun ProtocolRow(
                 Text(result.badge, color = if (result.ok) colors.connected else colors.error, fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold)
             }
-            Spacer(Modifier.width(4.dp))
-            Icon(KIcons.ChevronRight, null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+        }
+        IconButton(onClick = onOpen, modifier = Modifier.padding(end = 4.dp).size(48.dp)) {
+            Icon(KIcons.Tune, "${item.title} settings", tint = colors.accent, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -139,26 +139,26 @@ internal fun ProtocolPage(
         }
         ScreenTitle(item.title, item.detail)
         if (!editable) Note("Disconnect to change these settings.")
-        PrimaryButton(if (selected) "Selected for connecting" else "Use this protocol", onUse,
-            enabled = editable && !selected && !state.busy)
+        if (selected) Note("Selected. Connect uses this protocol.", Tone.Good)
+        else PrimaryButton("Use this protocol", onUse, enabled = editable && !state.busy)
         TestCard(item, state, editable) { state.test(scope, context, preferences, listOf(item)) }
 
         if (item.group == GROUP_SMART || item.group == GROUP_WARP) {
             val method = if (item.mode == "aether") item.method else "auto"
             OptimizeCard(state, editable) { state.optimize(scope, context, preferences, method) }
             if (item.group == GROUP_SMART || method == "auto") {
-                Note("Balanced, Fast and WARP Automatic share these values.")
+                Note("Balanced, Fast and WARP Automatic use these same settings.")
             }
             ProtocolEditor(method, state, preferences, editable)
             if (item.mode == "aether" && method in setOf("auto", "masque-h2", "gool-h2", "mim-h2")) {
                 Panel {
                     PreferenceSwitch(preferences, "aether_via_fast", false, "Try local anti-DPI first",
-                        "Carries the HTTP/2 handshake through the Fast helper.", editable)
+                        "Reaches the server using the unblocking methods of Fast.", editable)
                 }
             }
             if (item.mode == "aether" || item.mode == "balanced") {
                 Panel {
-                    SectionLabel("Use your own exit instead")
+                    SectionLabel("Use another app's proxy instead")
                     KField(upstream, onUpstream, "SOCKS5 address, e.g. 127.0.0.1:9050", enabled = editable,
                         mono = true)
                 }
@@ -171,7 +171,7 @@ internal fun ProtocolPage(
         if (item.mode == "tor") {
             Panel {
                 PreferenceSwitch(preferences, "native_via_fast", true, "Try local anti-DPI first",
-                    "Falls back to direct dialing when the helper cannot carry it.", editable)
+                    "Connects directly if that does not work.", editable)
             }
         }
         if (item.mode == "lantern") LanternSettings(editable, methodSetting, onMethodSetting)
@@ -193,8 +193,8 @@ internal fun ProtocolPage(
 @Composable
 private fun OptimizeCard(state: ProtocolsState, editable: Boolean, onOptimize: () -> Unit) {
     Panel {
-        Text("Optimize for this network", color = K.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Text("Tries real tunnels with different handshake settings, measures them and fills in the best values below. Takes a few minutes; Cancel keeps the best found so far.",
+        Text("Optimize for this network", color = K.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text("Finds the settings that work best here and fills them in. Takes a few minutes; Cancel keeps the best so far.",
             color = K.muted, fontSize = 13.sp, lineHeight = 18.sp)
         if (state.optimizing.isNotBlank()) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = K.cyan, trackColor = K.surfaceHigh)
@@ -202,7 +202,7 @@ private fun OptimizeCard(state: ProtocolsState, editable: Boolean, onOptimize: (
                 overflow = TextOverflow.Ellipsis)
             SecondaryButton("Cancel", { state.stop() }, Modifier.fillMaxWidth())
         } else {
-            PrimaryButton("Optimize for this network", onOptimize, enabled = editable && !state.busy)
+            PrimaryButton("Start optimizing", onOptimize, enabled = editable && !state.busy)
         }
         if (state.message.isNotBlank()) Note(state.message, Tone.Good)
         if (state.error.isNotBlank()) Note(state.error, Tone.Danger)
@@ -354,7 +354,7 @@ private fun PsiphonSettings(
             preferences.edit().putString("psiphon_region", it).apply()
         }, "Exit country", editable, defaultValue = "")
         PreferenceSwitch(preferences, "native_via_fast", true, "Try local anti-DPI first",
-            "Falls back to direct dialing when the helper cannot carry it.", editable)
+            "Connects directly if that does not work.", editable)
     }
 }
 
@@ -379,6 +379,11 @@ private fun LanternSettings(editable: Boolean, method: String, onMethod: (String
 @Composable
 private fun TestCard(item: ProtocolItem, state: ProtocolsState, editable: Boolean, onTest: () -> Unit) {
     val result = state.results[item.id]
+    if (result == null && state.testingId != item.id) {
+        SecondaryButton("Test this connection", onTest, Modifier.fillMaxWidth(),
+            enabled = editable && !state.busy, icon = KIcons.Bolt)
+        return
+    }
     Panel {
         if (state.testingId == item.id) {
             TestActivity("Testing the real connection", "Opening the tunnel and loading a page through it. This can take a few minutes.")
@@ -389,7 +394,7 @@ private fun TestCard(item: ProtocolItem, state: ProtocolsState, editable: Boolea
                 if (result.detail.isNotBlank()) Text(result.detail, color = K.muted, fontSize = 12.sp,
                     lineHeight = 16.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
             }
-            SecondaryButton(if (result == null) "Test this connection" else "Test again", onTest,
+            SecondaryButton("Test again", onTest,
                 Modifier.fillMaxWidth(), enabled = editable && !state.busy, icon = KIcons.Bolt)
         }
     }

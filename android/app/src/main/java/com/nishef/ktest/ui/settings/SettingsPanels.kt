@@ -76,7 +76,7 @@ internal fun ManualDnsPanel(saved: String, editable: Boolean, canStart: () -> Bo
         KField(draft, { draft = it; error = null }, "Custom: IP or IP:port", enabled = editable, mono = true)
         if (draft != saved) PrimaryButton("Save DNS", { save(draft) }, enabled = editable)
         error?.let { Note(it, Tone.Warn) }
-        Note("Plain UDP/TCP DNS, sent through the exit in protected modes. AdGuard has no unfiltered fallback.")
+        Note("In WARP, Psiphon and Tor modes, DNS goes through the tunnel. AdGuard blocks ads and has no unfiltered backup.")
     }
 }
 

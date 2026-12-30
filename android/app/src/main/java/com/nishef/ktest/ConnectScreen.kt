@@ -102,8 +102,8 @@ internal fun ConnectScreen(
                     normalizeCoverage(coverage), onCoverage, enabled = !locked)
                 Text(
                     if (normalizeCoverage(coverage) == "proxy")
-                        "Only apps pointed at the local SOCKS5 or HTTP address use KTest."
-                    else "Apps follow your split-tunnel rules in Settings.",
+                        "Only apps you point at the KTest proxy address use it."
+                    else "Choose which apps use it in Settings, Split tunneling.",
                     color = K.muted, fontSize = 12.sp, lineHeight = 16.sp
                 )
             }

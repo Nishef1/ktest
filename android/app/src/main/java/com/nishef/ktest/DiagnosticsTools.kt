@@ -2,21 +2,11 @@ package com.nishef.ktest
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -24,7 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -127,100 +117,83 @@ internal fun ToolsScreen(s: ToolsState, scope: CoroutineScope, onCopy: (String) 
     val items = listOf(
         ToolTileSpec("diagnose", KIcons.Globe, "Diagnosis",
             busy = s.diagBusy, hasResult = s.diagReport != null, failed = s.diagError != null,
-            subtitle = "DNS · TCP · TLS"),
+            subtitle = "Why a site fails"),
         ToolTileSpec("firewall", KIcons.Route, "Firewall",
             busy = s.fwBusy, hasResult = s.fwReport != null, failed = s.fwError != null,
-            subtitle = s.fwReport?.optString("label")?.ifBlank { null } ?: "Auto-classify"),
+            subtitle = s.fwReport?.optString("label")?.ifBlank { null } ?: "How it filters"),
         ToolTileSpec("dns", KIcons.Globe, "DNS Test",
             busy = s.dnsBusy, hasResult = s.dnsReport != null, failed = s.dnsError != null,
-            subtitle = "Resolvers"),
+            subtitle = "Which DNS answers"),
         ToolTileSpec("cdn", KIcons.Search, "CDN Scan",
             busy = s.cdnMonitoring || s.cdnStarting || s.rangesBusy || s.cdnStatus.optBoolean("running"),
             hasResult = s.cdnStatus.optBoolean("cache_saved") || s.cdnStatus.optLong("attempted") > 0,
             failed = s.cdnError != null || s.cdnStatusError != null || s.cdnStatus.optString("error").isNotBlank(),
-            subtitle = "Edge discovery"),
+            subtitle = "Find clean IPs"),
         ToolTileSpec("front", KIcons.Route, "Fronting",
             busy = s.frontBusy, hasResult = s.frontReport != null, failed = s.frontError != null,
-            subtitle = "Edge compare"),
+            subtitle = "Compare servers"),
         ToolTileSpec("ech", KIcons.Lock, "ECH Key",
             busy = s.echBusy, hasResult = s.echReport != null, failed = s.echError != null,
-            subtitle = "Bootstrap")
+            subtitle = "Get the key")
     )
+    val active = items.firstOrNull { it.id == s.expanded }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ScreenTitle("Tools", "Tap a tile to run diagnostics.")
+        if (active != null) {
+            TextButton(onClick = { s.expanded = null }) {
+                Icon(KIcons.ChevronRight, null, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = 180f })
+                Spacer(Modifier.width(4.dp))
+                Text("Tools")
+            }
+            ScreenTitle(active.title, active.subtitle)
+        } else {
+            ScreenTitle("Tools", "Check what this network blocks.")
+        }
         if (!offlineAllowed) Note("Disconnect or finish the active task before running diagnostics.", Tone.Warn)
-        // iOS Control-Center 2-column glass tile grid.
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items.chunked(2).forEach { pair ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    pair.forEach { spec ->
-                        ToolGridTile(
-                            spec = spec,
-                            selected = s.expanded == spec.id,
-                            onClick = { s.expanded = if (s.expanded == spec.id) null else spec.id },
-                            modifier = Modifier.weight(1f)
-                        )
+        if (active != null) {
+            Panel {
+                when (active.id) {
+                    "diagnose" -> DiagnoseTool(s, scope, offlineAllowed, canStart)
+                    "firewall" -> FirewallClassifierTool(s, scope, offlineAllowed, canStart)
+                    "dns" -> DNSResolverTool(s, scope, offlineAllowed, canStart)
+                    "cdn" -> CDNScanTool(s, scope, onCopy, scanAllowed, canStart)
+                    "front" -> FrontingTool(s, scope, offlineAllowed, canStart)
+                    "ech" -> EchTool(s, scope, offlineAllowed, canStart)
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        pair.forEach { spec ->
+                            ToolGridTile(spec, { s.expanded = spec.id }, Modifier.weight(1f))
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
-        // Single focused workspace panel for the active tile.
-        AnimatedContent(
-            targetState = s.expanded,
-            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-            label = "toolWorkspace"
-        ) { activeId ->
-            if (activeId != null) {
-                val activeSpec = items.firstOrNull { it.id == activeId }
-                Panel {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        activeSpec?.let { IconTile(it.icon, K.cyan, 34.dp) }
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(activeSpec?.title.orEmpty(), color = K.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                            Text(activeSpec?.subtitle.orEmpty(), color = K.muted, fontSize = 12.sp)
-                        }
-                        IconButton(onClick = { s.expanded = null }, modifier = Modifier.size(40.dp)) {
-                            Icon(KIcons.Close, "Close", tint = K.muted, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    Hairline()
-                    when (activeId) {
-                        "diagnose" -> DiagnoseTool(s, scope, offlineAllowed, canStart)
-                        "firewall" -> FirewallClassifierTool(s, scope, offlineAllowed, canStart)
-                        "dns" -> DNSResolverTool(s, scope, offlineAllowed, canStart)
-                        "cdn" -> CDNScanTool(s, scope, onCopy, scanAllowed, canStart)
-                        "front" -> FrontingTool(s, scope, offlineAllowed, canStart)
-                        "ech" -> EchTool(s, scope, offlineAllowed, canStart)
-                    }
-                }
-            } else {
-                Spacer(Modifier.height(0.dp))
-            }
-        }
-        ToolLogConsole(
-            listOfNotNull(
-                if (s.diagBusy) "diagnosis: running" else null,
-                s.diagError?.let { "diagnosis error: $it" },
-                s.uploadReport?.optString("status")?.takeIf { it.isNotBlank() }
-                    ?.let { "upload probe: $it" },
-                if (s.fwBusy) "firewall classifier: running" else null,
-                s.fwError?.let { "firewall classifier error: $it" },
-                s.fwReport?.optString("label")?.takeIf { it.isNotBlank() }
-                    ?.let { "firewall profile: $it" },
-                if (s.dnsBusy) "dns: running" else null,
-                s.dnsError?.let { "dns error: $it" },
-                s.dnsMessage?.let { "dns: $it" },
-                if (s.cdnMonitoring || s.cdnStarting) "cdn scan: running" else null,
-                s.cdnError?.let { "cdn error: $it" },
-                s.cdnStatusError?.let { "cdn status error: $it" },
-                s.cdnExportMessage?.let { "cdn export: $it" },
-                if (s.frontBusy) "fronting: running" else null,
-                s.frontError?.let { "fronting error: $it" },
-                if (s.echBusy) "ech: running" else null,
-                s.echError?.let { "ech error: $it" }
-            ), onCopy)
+        val lines = listOfNotNull(
+            if (s.diagBusy) "diagnosis: running" else null,
+            s.diagError?.let { "diagnosis error: $it" },
+            s.uploadReport?.optString("status")?.takeIf { it.isNotBlank() }
+                ?.let { "upload probe: $it" },
+            if (s.fwBusy) "firewall classifier: running" else null,
+            s.fwError?.let { "firewall classifier error: $it" },
+            s.fwReport?.optString("label")?.takeIf { it.isNotBlank() }
+                ?.let { "firewall profile: $it" },
+            if (s.dnsBusy) "dns: running" else null,
+            s.dnsError?.let { "dns error: $it" },
+            s.dnsMessage?.let { "dns: $it" },
+            if (s.cdnMonitoring || s.cdnStarting) "cdn scan: running" else null,
+            s.cdnError?.let { "cdn error: $it" },
+            s.cdnStatusError?.let { "cdn status error: $it" },
+            s.cdnExportMessage?.let { "cdn export: $it" },
+            if (s.frontBusy) "fronting: running" else null,
+            s.frontError?.let { "fronting error: $it" },
+            if (s.echBusy) "ech: running" else null,
+            s.echError?.let { "ech error: $it" }
+        )
+        if (active == null && lines.isNotEmpty()) ToolLogConsole(lines, onCopy)
     }
 }
 
@@ -235,35 +208,24 @@ private data class ToolTileSpec(
 )
 
 @Composable
-private fun ToolGridTile(
-    spec: ToolTileSpec,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
+private fun ToolGridTile(spec: ToolTileSpec, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val accent = when {
         spec.failed -> K.red
         spec.busy -> K.cyan
-        selected -> K.cyan
         spec.hasResult -> K.mint
-        else -> K.muted
+        else -> K.cyan
     }
     val statusText = when {
         spec.busy -> "Running"
         spec.failed -> "Error"
         spec.hasResult -> "Done"
-        selected -> "Open"
-        else -> "Ready"
+        else -> null
     }
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(22.dp)
-    val tintBg = if (selected) K.cyan.copy(alpha = 0.14f) else K.surface
     Column(
         modifier
             .pressSpring(interaction, 0.95f)
-            .clip(shape)
-            .background(tintBg)
-            .border(1.dp, if (selected) K.cyan.copy(alpha = 0.55f) else K.stroke, shape)
+            .glassCard()
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -271,17 +233,14 @@ private fun ToolGridTile(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconTile(spec.icon, accent, 36.dp)
             Spacer(Modifier.weight(1f))
-            if (spec.busy) {
-                CircularProgressIndicator(Modifier.size(14.dp), color = K.cyan, strokeWidth = 1.8.dp)
-            } else {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(accent))
-            }
+            if (spec.busy) CircularProgressIndicator(Modifier.size(14.dp), color = K.cyan, strokeWidth = 1.8.dp)
+            if (statusText != null) Text(statusText, color = accent, fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(spec.title, color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(spec.subtitle, color = K.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(spec.title, color = K.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(spec.subtitle, color = K.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(statusText, color = accent, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -306,22 +265,18 @@ private fun DiagnoseTool(s: ToolsState, scope: CoroutineScope, allowed: Boolean,
             { Mobilebridge.diagnoseNetwork(target, network) }) { s.diagReport = it }
         s.diagReport = null
     }, enabled = allowed && s.diagTarget.isNotBlank(), busy = s.diagBusy)
-    OutlinedButton(onClick = {
-        if (!canStart()) return@OutlinedButton
+    SecondaryButton("Test a large upload (2 MiB)", {
+        if (!canStart()) return@SecondaryButton
         scope.runTool({ s.diagBusy = it }, { s.diagError = it }, "Upload stall probe failed",
             { Mobilebridge.probeUploadHealth("", false) }) { s.uploadReport = it }
         s.uploadReport = null
-    }, enabled = allowed && !s.diagBusy, modifier = Modifier.fillMaxWidth()) {
-        Text("Run upload stall probe (2 MiB)")
-    }
-    OutlinedButton(onClick = {
-        if (!canStart()) return@OutlinedButton
+    }, Modifier.fillMaxWidth(), enabled = allowed && !s.diagBusy)
+    SecondaryButton("Test a large upload (12 MiB)", {
+        if (!canStart()) return@SecondaryButton
         scope.runTool({ s.diagBusy = it }, { s.diagError = it }, "Upload stall probe failed",
             { Mobilebridge.probeUploadHealth("", true) }) { s.uploadReport = it }
         s.uploadReport = null
-    }, enabled = allowed && !s.diagBusy, modifier = Modifier.fillMaxWidth()) {
-        Text("Run full upload stall probe (12 MiB)")
-    }
+    }, Modifier.fillMaxWidth(), enabled = allowed && !s.diagBusy)
     s.uploadReport?.let { r ->
         val status = r.optString("status", "failed")
         KeyValue("Upload probe", status.replaceFirstChar { it.uppercase() })

@@ -43,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -186,6 +187,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     }
     var connectAfterConsent by rememberSaveable { mutableStateOf(false) }
     val tools = appState.tools
+    BackHandler(enabled = tab == TAB_TOOLS && tools.expanded != null) { tools.expanded = null }
     val settings = appState.settings
     val routeTargets = appState.routeTargets
     val protocols = appState.protocols
@@ -297,6 +299,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
         }.getOrDefault(listOf("auto")))
     }
     val protocolScroll = remember(openProtocol) { androidx.compose.foundation.ScrollState(0) }
+    val toolScroll = remember(tools.expanded) { androidx.compose.foundation.ScrollState(0) }
     val openUrl: (String) -> Unit = { url ->
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     }
@@ -468,7 +471,8 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                     Modifier.widthIn(max = 720.dp).fillMaxSize().then(
                         if (page == TAB_SETTINGS) Modifier.padding(horizontal = gutter)
                         else Modifier.verticalScroll(
-                            if (page == TAB_PROTOCOLS && openProtocol.isNotEmpty()) protocolScroll else scrolls[page]
+                            if (page == TAB_PROTOCOLS && openProtocol.isNotEmpty()) protocolScroll
+                            else if (page == TAB_TOOLS && tools.expanded != null) toolScroll else scrolls[page]
                         ).padding(horizontal = gutter).padding(top = 8.dp, bottom = bottomSpace)
                     )
                 ) {
@@ -530,9 +534,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                             },
                             onCopy = copy,
                             onOpenProtocol = {
-                                openProtocol = protocolList.firstOrNull {
-                                    it.mode == activeMode.id && (it.mode != "aether" || it.method == nativeMethod)
-                                }?.id.orEmpty()
+                                openProtocol = ""
                                 tab = TAB_PROTOCOLS
                             }
                         )
@@ -598,6 +600,11 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
             }
             }
         }
+        if (showBar) Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(104.dp).background(
+                Brush.verticalGradient(listOf(Color.Transparent, LocalNoirColors.current.canvas.copy(alpha = 0.9f)))
+            )
+        )
         if (showBar) BottomNav(backdrop, tab, { selectTab(it) }, Modifier.align(Alignment.BottomCenter))
     }
 }
@@ -644,7 +651,7 @@ private fun BottomNav(backdrop: GraphicsLayer, selected: Int, onSelect: (Int) ->
     ) {
         for ((index, item) in navigationItems.withIndex()) {
             val active = index == selected
-            val tint = if (active) colors.accent else colors.textPrimary
+            val tint = if (active) colors.accent else colors.textSecondary
             Column(
                 Modifier.weight(1f).fillMaxHeight()
                     .then(if (active) Modifier.glassSurface(colors.clearGlass, CircleShape) else Modifier.clip(CircleShape))
@@ -654,7 +661,7 @@ private fun BottomNav(backdrop: GraphicsLayer, selected: Int, onSelect: (Int) ->
             ) {
                 Icon(item.second, null, tint = tint, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.height(2.dp))
-                Text(item.first, color = tint, fontSize = 10.sp, maxLines = 1,
+                Text(item.first, color = tint, fontSize = 11.sp, maxLines = 1,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
             }
         }
