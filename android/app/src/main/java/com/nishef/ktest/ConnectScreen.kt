@@ -669,7 +669,7 @@ private fun NativeMethodPanel(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Optional: Fast anti-DPI before HTTP/2", color = K.text, fontSize = 14.sp)
-                    Text("Optional TCP carrier for H2 only. H3 and WireGuard use their own compatible UDP paths; direct alternatives remain available.",
+                    Text("Optional TCP carrier for H2 only. H3 and WireGuard use their own compatible UDP paths; direct alternatives remain available. Fast can get past SNI-name filtering, not a blocked IP address.",
                         color = K.muted, fontSize = 12.sp, lineHeight = 16.sp)
                 }
                 Switch(viaFast && shapingPolicy == "auto", { viaFast = it; prefs.edit().putBoolean("aether_via_fast", it).apply() }, enabled = enabled && shapingPolicy == "auto",
@@ -728,7 +728,7 @@ private fun NativeMethodPanel(
                     Switch(viaFast, { viaFast = it; prefs.edit().putBoolean("native_via_fast", it).apply() },
                         enabled = enabled)
                 }
-                Note("Fast is a local anti-DPI helper, NOT Aether/WARP. If it fails to start, direct dialing remains available; standalone Psiphon also retries directly when the helper cannot carry it.")
+                Note("Fast is a local anti-DPI helper, NOT Aether/WARP. If it fails to start, direct dialing remains available; standalone Psiphon also retries directly when the helper cannot carry it. It can get past SNI-name filtering, not a blocked IP address.")
             }
         }
         var coreLog by remember(mode) { mutableStateOf("") }

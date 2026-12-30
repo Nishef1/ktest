@@ -234,6 +234,8 @@ func probeUploadWithClient(ctx context.Context, client *http.Client, cfg UploadP
 	res.HTTPStatus = resp.StatusCode
 	res.BytesSent = sent.Load()
 	switch {
+	case resp.StatusCode == http.StatusForbidden && res.BytesSent == cfg.TotalBytes:
+		res.Detail = fmt.Sprintf("endpoint answered HTTP 403 after all %d bytes were sent: it refused the request, the upload did not stall", res.BytesSent)
 	case resp.StatusCode < 200 || resp.StatusCode >= 300:
 		res.Detail = fmt.Sprintf("upload probe HTTP %d after %d of %d bytes", resp.StatusCode, res.BytesSent, cfg.TotalBytes)
 	case res.BytesSent != cfg.TotalBytes:
