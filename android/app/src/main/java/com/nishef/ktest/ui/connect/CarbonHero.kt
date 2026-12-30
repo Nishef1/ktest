@@ -969,7 +969,7 @@ internal fun CarbonConnectBar(
     val borderColor = if (busy) colors.accent.copy(alpha = 0.45f) else Color.Transparent
 
     val actionDesc = when {
-        connected -> "Disconnect"
+        connected || (state == LinkState.Active && failed) -> "Disconnect"
         canCancel -> "Cancel connection"
         state == LinkState.Disconnecting -> "Stopping"
         state == LinkState.Unavailable -> "Mode unavailable"
@@ -1067,6 +1067,7 @@ internal fun CarbonConnectBar(
                     Icon(KIcons.Power, null, tint = fg, modifier = Modifier.size(21.dp))
                     Text(
                         when {
+                            state == LinkState.Active && failed -> "Disconnect"
                             failed -> "Retry"
                             state == LinkState.Unavailable -> "Unavailable"
                             connectBlocked -> "Wait…"
