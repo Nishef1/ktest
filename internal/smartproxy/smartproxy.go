@@ -96,6 +96,7 @@ type Config struct {
 	StallTimeout     time.Duration
 	CutTimeout       time.Duration
 	ProbeEdge        func(context.Context, string) bool
+	ProbeShape       func(context.Context, string, string, Shape) error
 	// MemoryTTL bounds exact host:port history and initial sibling hints.
 	MemoryTTL time.Duration
 	// RecheckInterval lets live Balanced/Fast traffic occasionally try an
@@ -179,6 +180,9 @@ func (c *Config) defaults() {
 	if c.ProbeEdge == nil {
 		c.ProbeEdge = probeEdge
 	}
+	if c.ProbeShape == nil {
+		c.ProbeShape = probeShape
+	}
 	if c.MemoryTTL <= 0 {
 		c.MemoryTTL = 24 * time.Hour
 	}
@@ -215,6 +219,7 @@ type memo struct {
 
 type Proxy struct {
 	edges           edgePool
+	search          shapeSearch
 	cfg             Config
 	connections     chan struct{}
 	attemptSlots    chan struct{}
@@ -958,6 +963,7 @@ func (p *Proxy) race(parent context.Context, host, port string, flight []byte) (
 	var lastErr error
 	lastKind := KindNone
 	priorTried := false
+	localFailed := 0
 	tryPrior := func(kind FailureKind) {
 		family := p.priorFamily(host, port, kind)
 		if priorTried || family == "" {
@@ -1046,6 +1052,9 @@ func (p *Proxy) race(parent context.Context, host, port string, flight []byte) (
 			}
 			if r.err != nil {
 				lastErr = fmt.Errorf("%s: %w", r.u.Name, r.err)
+				if !r.u.Exit && r.u.Takeover == nil {
+					localFailed++
+				}
 				kind := p.recordFailure(r.u, host, port, r.err, r.took)
 				if kind.informative() {
 					lastKind = kind
@@ -1066,6 +1075,9 @@ func (p *Proxy) race(parent context.Context, host, port string, flight []byte) (
 			cancel()
 			go drain(results, pending)
 			r.win.path = r.u.Name
+			if r.u.Exit && localFailed >= searchAfter && isTLSFlight(flight) {
+				p.startSearch(parent, host, port)
+			}
 			return r.win, nil
 		}
 	}
@@ -1077,6 +1089,9 @@ func (p *Proxy) race(parent context.Context, host, port string, flight []byte) (
 		e.Failure = lastKind.String()
 	}
 	p.emit(parent, e)
+	if localFailed >= searchAfter && isTLSFlight(flight) {
+		p.startSearch(parent, host, port)
+	}
 	return winner{}, lastErr
 }
 

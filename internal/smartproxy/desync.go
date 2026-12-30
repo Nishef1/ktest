@@ -173,6 +173,7 @@ func DesyncUpstreams() []Upstream {
 		out = append(out, u)
 	}
 	out = append(out, recordVersionUpstreams()...)
+	out = append(out, shapeUpstreams()...)
 	out = append(out, packetDesyncUpstreams()...)
 	return out
 }
@@ -211,6 +212,14 @@ func recordVersionUpstreams() []Upstream {
 		{Name: "self: newer record version, two records", LocalDNS: true, Rank: 1, Family: FamilyRecVer, Send: sendNewerSplitRecords},
 		siblings("Instagram server address", "www.instagram.com", "cdninstagram.com", "instagram.com"),
 		siblings("Facebook server address", "www.facebook.com", "fbcdn.net"),
+	}
+}
+
+func shapeUpstreams() []Upstream {
+	around := []shapePoint{{'s', -5}, {'s', 0}, {'s', 5}, {'e', 0}, {'e', 5}}
+	return []Upstream{
+		{Name: "self: split handshake header", LocalDNS: true, Rank: 1, Family: FamilyShape, Send: Shape{Cuts: []shapePoint{{'h', 1}}}.send},
+		{Name: "self: short records around the name", LocalDNS: true, Rank: 2, Family: FamilyShape, Send: Shape{Cuts: around}.send},
 	}
 }
 

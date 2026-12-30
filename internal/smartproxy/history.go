@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"time"
 )
@@ -39,6 +40,7 @@ type savedHistory struct {
 	Key          string                      `json:"key"`
 	Destinations map[string]savedDestination `json:"destinations"`
 	Priors       map[string]savedPrior       `json:"priors,omitempty"`
+	Shapes       []string                    `json:"shapes,omitempty"`
 }
 
 func historyDestination(host, port string) string {
@@ -99,6 +101,11 @@ func (p *Proxy) loadHistory() {
 	if h.Key == p.cfg.HistoryKey {
 		p.saved = h.Destinations
 		p.priors = loadPriors(h.Priors)
+		for _, text := range h.Shapes {
+			if shape, err := ParseShape(text); err == nil {
+				p.learn(shape)
+			}
+		}
 	}
 }
 
@@ -115,7 +122,7 @@ func (p *Proxy) SaveHistory() error {
 		return nil
 	}
 	p.mu.Lock()
-	h := savedHistory{Version: 1, Key: p.cfg.HistoryKey, Destinations: map[string]savedDestination{}, Priors: map[string]savedPrior{}}
+	h := savedHistory{Version: 1, Key: p.cfg.HistoryKey, Destinations: map[string]savedDestination{}, Priors: map[string]savedPrior{}, Shapes: slices.Clone(p.search.learned)}
 	for kind, pr := range p.priors {
 		if pr.sites == 0 && len(pr.wins) == 0 && len(pr.losses) == 0 {
 			continue
