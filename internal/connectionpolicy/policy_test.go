@@ -8,7 +8,7 @@ import (
 )
 
 func TestModeCatalogIsUniqueAndFaithfulToCLI(t *testing.T) {
-	expected := []string{"aether", "psiphon", "lantern", "sni-spoof", "balanced", "fast", "tor"}
+	expected := []string{"aether", "mozilla", "psiphon", "lantern", "sni-spoof", "balanced", "fast", "tor"}
 	modes := AndroidModes()
 	if len(modes) != len(expected) {
 		t.Fatalf("expected %d modes, got %d", len(expected), len(modes))

@@ -139,7 +139,7 @@ internal class KTestActivityState(application: android.app.Application) : Androi
 // Aether/Psiphon/Tor mode policies enforce the actual permitted protocols.
 private fun validNativeMethod(mode: String, saved: String): String {
     if (mode == "sni-spoof") return saved.takeUnless { it == "auto" }.orEmpty()
-    if (mode == "lantern") return saved.trim().uppercase().takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } } ?: "auto"
+    if (mode == "lantern" || mode == "mozilla") return saved.trim().uppercase().takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } } ?: "auto"
     if (mode !in nativeModes) return "auto"
     val fallback = "auto"
     return runCatching {

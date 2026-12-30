@@ -380,7 +380,7 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 	// every cold network. The actual requested connection drives discovery.
 	switch mode {
 	case "balanced", "fast", "aether", "sni-spoof":
-	case "psiphon", "tor", "lantern":
+	case "psiphon", "tor", "lantern", "mozilla":
 		if native == nil {
 			return "", errors.New("this mode requires its managed native backend")
 		}
@@ -439,6 +439,8 @@ func startProxyConfigured(parent context.Context, mode, upstream string, native 
 		}
 		if mode == "lantern" {
 			managed, err = launchLanternManaged(startContext, *native)
+		} else if mode == "mozilla" {
+			managed, err = launchMozillaManaged(startContext, *native)
 		} else if mode == "aether" && native.profile == nil {
 			var verified observedExit
 			managed, verified, err = launchVerifiedNativeProfiles(startContext, *native)

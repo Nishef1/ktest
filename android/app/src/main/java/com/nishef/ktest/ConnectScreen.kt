@@ -70,6 +70,7 @@ internal val modes: List<ConnectionMode> by lazy {
             val id = item.getString("id")
             val title = when (id) {
                 "aether" -> "Aether"
+                "mozilla" -> "Mozilla"
                 "psiphon" -> "Psiphon"
                 "lantern" -> "Lantern"
                 "tor" -> "Tor"
@@ -200,6 +201,13 @@ internal fun ConnectScreen(
                     tuning = if (activeMode.id == "aether" && activeMode.available) {
                         { AetherQuickEditor(nativeMethod, shaping, !locked, onSaveAether, onShaping) }
                     } else null)
+            }
+            if (activeMode.id == "mozilla") {
+                MozillaPanel(
+                    selectedCountry = nativeMethod,
+                    onCountryChange = { onNativeMethod(it) },
+                    enabled = !locked
+                )
             }
             if (activeMode.id == "lantern") {
                 val libDir = androidx.compose.ui.platform.LocalContext.current.applicationInfo.nativeLibraryDir

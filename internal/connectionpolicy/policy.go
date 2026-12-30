@@ -48,6 +48,9 @@ func allModes() []Mode {
 		{"lantern", "Lantern", "Multi-region Lantern proxy with country selection", true,
 			"Requires the packaged Lantern core binary (liblantern.so / lantern.exe) for your platform.",
 			"Lantern: standalone Radiance core with parallel multi-region server pool caching and optional exit country pinning."},
+		{"mozilla", "Mozilla", "Mozilla VPN HTTPS CONNECT proxy (Firefox account)", true,
+			"Requires a free Firefox account sign-in; monthly quota is enforced by Mozilla Guardian.",
+			"Mozilla: pure Go SOCKS5 to TLS HTTP CONNECT relay with Firefox uTLS fingerprint, PKCE sign-in, Guardian ProxyPass auto-refresh, and live server list selection."},
 	}
 }
 
@@ -61,7 +64,7 @@ func AndroidModes() []Mode {
 		byID[m.ID] = m
 	}
 	var out []Mode
-	for _, id := range []string{"aether", "psiphon", "lantern", "sni-spoof", "balanced", "fast", "tor"} {
+	for _, id := range []string{"aether", "mozilla", "psiphon", "lantern", "sni-spoof", "balanced", "fast", "tor"} {
 		out = append(out, byID[id])
 	}
 	return out
@@ -117,7 +120,7 @@ func Configure(id string, cfg *smartproxy.Config) {
 		// rides the WARP carrier, which Windscribe then wraps.
 		cfg.ExitRequired = func(string) bool { return true }
 		cfg.FixedExit = id == "aether"
-	case "psiphon", "tor", "lantern":
+	case "psiphon", "tor", "lantern", "mozilla":
 		cfg.ExitOnly = func(string) bool { return true }
 		cfg.FixedExit = true
 	}

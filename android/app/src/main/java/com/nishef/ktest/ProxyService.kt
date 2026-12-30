@@ -383,12 +383,12 @@ class ProxyService : Service() {
                                     watchBalancedNetwork(net.networkHandle)
                                     Mobilebridge.startAndroidSNISpoofProxy(method,
                                         applicationInfo.nativeLibraryDir, filesDir.canonicalPath)
-                                } else if (mode in listOf("aether", "tor", "psiphon", "lantern") &&
+                                } else if (mode in listOf("aether", "tor", "psiphon", "lantern", "mozilla") &&
                                     (mode != "aether" || upstream.isBlank())) {
                                     runCatching {
                                         getSystemService(ConnectivityManager::class.java).activeNetwork
                                     }.getOrNull()?.let { watchBalancedNetwork(it.networkHandle) }
-                                    val viaFast = mode != "lantern" && options.viaFast(mode)
+                                    val viaFast = mode !in listOf("lantern", "mozilla") && options.viaFast(mode)
                                     if (viaFast) Mobilebridge.startNativeModeViaFast(mode, method,
                                         applicationInfo.nativeLibraryDir,
                                         File(filesDir, "aether").absolutePath, filesDir.canonicalPath)
