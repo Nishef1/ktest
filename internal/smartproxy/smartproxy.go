@@ -1257,6 +1257,70 @@ func (p *Proxy) plainAttempt(ctx context.Context, host, port string) (winner, er
 			}
 		}
 	}
+	var local, exits []*upstreamState
+	for _, u := range cands {
+		if u.Exit {
+			exits = append(exits, u)
+		} else {
+			local = append(local, u)
+		}
+	}
+	if len(local) == 0 || len(exits) == 0 || cands[0].Exit {
+		return p.dialInTurn(ctx, cands, host, port)
+	}
+	return p.dialWithExitBehind(ctx, local, exits, host, port)
+}
+
+const plainHeadStart = 1200 * time.Millisecond
+
+func (p *Proxy) dialWithExitBehind(ctx context.Context, local, exits []*upstreamState, host, port string) (winner, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type dialed struct {
+		win winner
+		err error
+	}
+	results := make(chan dialed, 2)
+	pending := 0
+	start := func(list []*upstreamState) {
+		pending++
+		go func() {
+			w, err := p.dialInTurn(ctx, list, host, port)
+			results <- dialed{w, err}
+		}()
+	}
+	start(local)
+	head := time.NewTimer(plainHeadStart)
+	defer head.Stop()
+	exitStarted := false
+	var lastErr error
+	for pending > 0 {
+		select {
+		case <-head.C:
+		case r := <-results:
+			pending--
+			if r.err == nil {
+				cancel()
+				go func(losers int) {
+					for range losers {
+						if loser := <-results; loser.err == nil {
+							loser.win.release()
+						}
+					}
+				}(pending)
+				return r.win, nil
+			}
+			lastErr = r.err
+		}
+		if !exitStarted && ctx.Err() == nil {
+			exitStarted = true
+			start(exits)
+		}
+	}
+	return winner{}, lastErr
+}
+
+func (p *Proxy) dialInTurn(ctx context.Context, cands []*upstreamState, host, port string) (winner, error) {
 	var lastErr error
 	direct := map[string]error{}
 	for _, u := range cands {
