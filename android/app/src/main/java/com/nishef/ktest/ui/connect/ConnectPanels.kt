@@ -231,7 +231,7 @@ private fun IpRow(label: String, info: JSONObject?, tint: androidx.compose.ui.gr
                 lineHeight = 16.sp, fontFamily = K.mono)
         }
         Text(info?.optString("country")?.takeIf { it.length == 2 } ?: "  ",
-            color = tint, fontSize = 12.sp, modifier = Modifier.width(27.dp))
+            color = tint, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.width(27.dp))
     }
 }
 

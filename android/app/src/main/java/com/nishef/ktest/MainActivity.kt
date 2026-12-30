@@ -568,13 +568,18 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                                     onOpen = { openProtocol = it.id })
                             } else {
                                 key(item.id) {
+                                    val savedMethod = remember(protocols.revision) {
+                                        validNativeMethod(item.mode, prefs.getString("method_${item.mode}", "auto") ?: "auto")
+                                    }
+                                    val savedUpstream = remember(protocols.revision) {
+                                        prefs.getString("upstream_${item.mode}", "").orEmpty()
+                                    }
                                     ProtocolPage(
                                         item = item,
                                         selected = item.mode == modeId && (item.mode != "aether" || item.method == nativeMethod),
                                         state = protocols, scope = scope, preferences = prefs,
                                         editable = offline || protocols.busy, linkState = linkState,
-                                        methodSetting = if (item.mode == modeId) nativeMethod
-                                            else validNativeMethod(item.mode, prefs.getString("method_${item.mode}", "auto") ?: "auto"),
+                                        methodSetting = if (item.mode == modeId) nativeMethod else savedMethod,
                                         onMethodSetting = { value ->
                                             if (offline) {
                                                 if (item.mode == modeId) nativeMethod = value
@@ -582,8 +587,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                                                 protocols.revision++
                                             }
                                         },
-                                        upstream = upstream.takeIf { item.mode == modeId }
-                                            ?: prefs.getString("upstream_${item.mode}", "").orEmpty(),
+                                        upstream = if (item.mode == modeId) upstream else savedUpstream,
                                         onUpstream = { value ->
                                             if (offline) {
                                                 if (item.mode == modeId) upstream = value
