@@ -17,6 +17,7 @@ type shapePoint struct {
 type Shape struct {
 	Newer bool
 	Lead  bool
+	Alert bool
 	Apart bool
 	Head  int
 	Cuts  []shapePoint
@@ -41,6 +42,9 @@ func (s Shape) String() string {
 	if s.Lead {
 		parts = append(parts, "lead")
 	}
+	if s.Alert {
+		parts = append(parts, "alert")
+	}
 	if s.Apart {
 		parts = append(parts, "apart")
 	}
@@ -61,6 +65,8 @@ func ParseShape(text string) (Shape, error) {
 			s.Newer = true
 		case part == "lead":
 			s.Lead = true
+		case part == "alert":
+			s.Alert = true
 		case part == "apart":
 			s.Apart = true
 		case strings.HasPrefix(part, "head"):
@@ -123,6 +129,10 @@ func (s Shape) packets(flight []byte) [][]byte {
 		empty := []byte{0x16, records[0][1], records[0][2], 0, 0}
 		records = append([][]byte{empty}, records...)
 	}
+	if s.Alert {
+		warning := []byte{0x15, records[0][1], records[0][2], 0, 2, 1, 90}
+		records = append([][]byte{warning}, records...)
+	}
 	out := records
 	if !s.Apart {
 		out = [][]byte{concat(records)}
@@ -152,6 +162,7 @@ func seedShapes() []Shape {
 		{Newer: true, Lead: true, Cuts: []shapePoint{{'s', 1}}},
 		{Cuts: []shapePoint{{'h', 1}, {'s', 2}, {'e', -2}}, Apart: true},
 		{Newer: true, Head: 5},
+		{Alert: true},
 	}
 }
 
@@ -159,7 +170,7 @@ func (s Shape) mutate() Shape {
 	out := s
 	out.Cuts = slices.Clone(s.Cuts)
 	for range 1 + rand.IntN(3) {
-		switch rand.IntN(7) {
+		switch rand.IntN(8) {
 		case 0:
 			out.Newer = !out.Newer
 		case 1:
@@ -169,6 +180,8 @@ func (s Shape) mutate() Shape {
 		case 3:
 			out.Head = []int{0, 1, 3, 5, 6 + rand.IntN(90)}[rand.IntN(5)]
 		case 4:
+			out.Alert = !out.Alert
+		case 5:
 			if len(out.Cuts) > 0 {
 				i := rand.IntN(len(out.Cuts))
 				out.Cuts = slices.Delete(out.Cuts, i, i+1)

@@ -4,6 +4,47 @@ Dated measurements. The filter changes often, so read each entry as true for
 its date and line, not as a property of the network. Add new entries at the top;
 do not edit old ones.
 
+## 2026-12-30 late night, the same line: DNS parser gaps, alerts, and DoH by address
+
+Probes bound to the physical interface with a VPN running beside them. DNS cells
+are repeated queries for blocked names; TLS cells count only full HTTP
+downloads unless marked. Techniques in the DNS part follow CircumVolve (Zohaib
+et al., CCS 2026); leaving out SNI follows Lange et al. (FOCI 2026).
+
+### Plain DNS on port 53
+
+| Query shape | Result | Which resolvers still answered it |
+| --- | --- | --- |
+| Nothing | Block page | none; ports 9953 (Quad9), 443 (OpenDNS) and 1253 (Yandex) were not hijacked at all |
+| Reserved Z bit | 20 of 20 | 11 more resolvers tried also passed; NextDNS answered FORMERR |
+| QNAME replaced by a forward compression pointer | 20 of 20 | 8.8.8.8, 94.140.14.15, NextDNS (16 of 20). Hijacked on 8.8.4.4 and 94.140.14.14 |
+| First label literal, the rest by pointer | 20 of 20 | 8.8.8.8, 94.140.14.15 |
+| ANCOUNT of 1 with no record | 18 of 20 | AdGuard, OpenDNS 5353, NextDNS. Google answered FORMERR |
+
+TC, AA, AD, CD, opcode, extra authority or additional counts, two questions,
+letter case and trailing bytes were all hijacked.
+
+### Encrypted DNS
+
+DoH sent to the resolver's address without SNI answered on Google, 1.0.0.1,
+AdGuard and OpenDNS (1.1.1.1 answered some runs and refused the handshake in
+others). The same resolvers with their name in SNI were reset. AdGuard DoT
+without SNI also answered; port 853 did not connect to Google, Cloudflare or
+Quad9.
+
+### TLS over TCP
+
+| First bytes of the connection | Result |
+| --- | --- |
+| Record version 0x0305, 0x0314 or 0x03ff | Full downloads, as with 0x0304. 0x0300 is reset |
+| A `user_canceled` warning alert, then the ClientHello | Full downloads from YouTube, ytimg and google.com, in one segment or two. Google accepts it; Cloudflare and Meta abort |
+| Change-cipher-spec appended after the ClientHello | Handshake passes, download stops at 24 to 130 KB |
+| Other records appended or prepended | Refused by the server, or the same stall |
+| SNI upper case, mixed case or with a trailing dot | Reset |
+
+Instagram at its own address answered without SNI with a valid
+`*.instagram.com` certificate and a full page.
+
 ## 2026-12-30 night, the same line: what lets a QUIC flow through
 
 A probe sent real QUIC v1 Initials (with the site's name in the ClientHello)

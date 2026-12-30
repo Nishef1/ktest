@@ -161,6 +161,7 @@ const (
 	FamilySplit  = "split"
 	FamilyRecVer = "recver"
 	FamilyShape  = "shape"
+	FamilyAlert  = "alert"
 	FamilyExit   = "exit"
 	FamilyFront  = "front"
 	FamilyOther  = "other"
@@ -168,7 +169,7 @@ const (
 
 var familyLabels = map[string]string{
 	FamilyPlain: "plain", FamilyFake: "fake/low-TTL", FamilyOOB: "OOB", FamilyTLSRec: "TLS record split",
-	FamilySplit: "TCP split", FamilyRecVer: "TLS record version", FamilyShape: "handshake shape", FamilyExit: "exit", FamilyFront: "fronting", FamilyOther: "other",
+	FamilySplit: "TCP split", FamilyRecVer: "TLS record version", FamilyShape: "handshake shape", FamilyAlert: "TLS alert first", FamilyExit: "exit", FamilyFront: "fronting", FamilyOther: "other",
 }
 
 func familyLabel(f string) string {

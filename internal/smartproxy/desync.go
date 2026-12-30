@@ -199,17 +199,36 @@ func sendNewerSplitRecords(c net.Conn, f []byte) error {
 	return err
 }
 
+var googleDomains = []string{"youtube.com", "youtu.be", "youtube-nocookie.com", "googlevideo.com", "ytimg.com",
+	"ggpht.com", "googleusercontent.com", "googleapis.com", "gstatic.com", "google.com"}
+
+func under(domains ...string) func(string) bool {
+	return func(host string) bool {
+		host = strings.ToLower(strings.TrimSuffix(host, "."))
+		return slices.ContainsFunc(domains, func(d string) bool { return host == d || strings.HasSuffix(host, "."+d) })
+	}
+}
+
+func sendFarRecord(c net.Conn, f []byte) error {
+	records, err := splitRecords(f, nil)
+	if err != nil {
+		_, err = c.Write(f)
+		return err
+	}
+	records[0][2] = 0xff
+	_, err = c.Write(records[0])
+	return err
+}
+
 func recordVersionUpstreams() []Upstream {
 	siblings := func(name, edge string, domains ...string) Upstream {
 		return Upstream{Name: "self: " + name, LocalDNS: true, Family: FamilyRecVer, Via: edge,
-			Send: sendNewerSplitRecords, Match: func(host string) bool {
-				host = strings.ToLower(strings.TrimSuffix(host, "."))
-				return slices.ContainsFunc(domains, func(d string) bool { return host == d || strings.HasSuffix(host, "."+d) })
-			}}
+			Send: sendNewerSplitRecords, Match: under(domains...)}
 	}
 	return []Upstream{
 		{Name: "self: newer record version", LocalDNS: true, Rank: 1, Family: FamilyRecVer, Send: sendNewerRecord},
 		{Name: "self: newer record version, two records", LocalDNS: true, Rank: 1, Family: FamilyRecVer, Send: sendNewerSplitRecords},
+		{Name: "self: far record version", LocalDNS: true, Rank: 2, Family: FamilyRecVer, Send: sendFarRecord},
 		siblings("Instagram server address", "www.instagram.com", "cdninstagram.com", "instagram.com"),
 		siblings("Facebook server address", "www.facebook.com", "fbcdn.net"),
 	}
@@ -218,6 +237,7 @@ func recordVersionUpstreams() []Upstream {
 func shapeUpstreams() []Upstream {
 	around := []shapePoint{{'s', -5}, {'s', 0}, {'s', 5}, {'e', 0}, {'e', 5}}
 	return []Upstream{
+		{Name: "self: warning alert first", LocalDNS: true, Rank: 1, Family: FamilyAlert, Match: under(googleDomains...), Send: Shape{Alert: true}.send},
 		{Name: "self: split handshake header", LocalDNS: true, Rank: 1, Family: FamilyShape, Send: Shape{Cuts: []shapePoint{{'h', 1}}}.send},
 		{Name: "self: short records around the name", LocalDNS: true, Rank: 2, Family: FamilyShape, Send: Shape{Cuts: around}.send},
 	}

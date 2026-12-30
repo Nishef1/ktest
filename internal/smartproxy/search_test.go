@@ -14,6 +14,10 @@ func handshakeBody(t *testing.T, stream []byte) []byte {
 	t.Helper()
 	var body []byte
 	for len(stream) > 0 {
+		if len(stream) >= 7 && bytes.Equal(stream[:1], []byte{0x15}) && bytes.Equal(stream[3:7], []byte{0, 2, 1, 90}) {
+			stream = stream[7:]
+			continue
+		}
 		if len(stream) < 5 || stream[0] != 0x16 {
 			t.Fatalf("broken record stream: %x", stream)
 		}
