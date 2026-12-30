@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -60,9 +61,9 @@ func sampleConfigJSON(t *testing.T) []byte {
 		},
 		"outbound_locations": map[string]any{
 			"linode-de-weak": map[string]any{"country_code": "DE"},
-			"de-fast":  map[string]any{"country_code": "DE"},
-			"de-vless": map[string]any{"country_code": "DE"},
-			"nl-vless": map[string]any{"country_code": "NL"},
+			"de-fast":        map[string]any{"country_code": "DE"},
+			"de-vless":       map[string]any{"country_code": "DE"},
+			"nl-vless":       map[string]any{"country_code": "NL"},
 		},
 		"bandit_report_tokens": map[string]any{
 			"de-fast":  "tok-fast",
@@ -81,11 +82,11 @@ func TestListManagerMergesRanksCachesAndForgets(t *testing.T) {
 	home := t.TempDir()
 	data := t.TempDir()
 	raw := sampleConfigJSON(t)
-	calls := 0
+	var calls atomic.Int32 // Fetch runs concurrently
 
 	mgr := NewListManager("", home, nil)
 	mgr.Fetch = func(_ context.Context, dir string, _ LocalePair) error {
-		calls++
+		calls.Add(1)
 		if err := os.WriteFile(filepath.Join(dir, "config.json"), raw, 0o600); err != nil {
 			return err
 		}
@@ -95,7 +96,7 @@ func TestListManagerMergesRanksCachesAndForgets(t *testing.T) {
 	if !mgr.Prepare(context.Background(), "de", data) {
 		t.Fatal("expected Prepare to succeed for DE")
 	}
-	if calls == 0 {
+	if calls.Load() == 0 {
 		t.Fatal("expected at least one fetch probe")
 	}
 	extracted, err := ExtractServersForCountry(data, "DE")
@@ -110,13 +111,13 @@ func TestListManagerMergesRanksCachesAndForgets(t *testing.T) {
 	}
 
 	// Second Prepare should hit cache without calling Fetch again.
-	before := calls
+	before := calls.Load()
 	data2 := t.TempDir()
 	if !mgr.Prepare(context.Background(), "DE", data2) {
 		t.Fatal("expected cached Prepare to succeed")
 	}
-	if calls != before {
-		t.Fatalf("expected cache hit (calls=%d), got %d", before, calls)
+	if calls.Load() != before {
+		t.Fatalf("expected cache hit (calls=%d), got %d", before, calls.Load())
 	}
 
 	// Forget clears cache and forces a fresh fetch.
@@ -126,7 +127,7 @@ func TestListManagerMergesRanksCachesAndForgets(t *testing.T) {
 	if !mgr.Prepare(context.Background(), "DE", data3) {
 		t.Fatal("expected post-Forget Prepare to succeed")
 	}
-	if calls <= before {
+	if calls.Load() <= before {
 		t.Fatal("expected Forget to trigger a fresh fetch")
 	}
 }

@@ -56,14 +56,15 @@ func launchLanternManaged(ctx context.Context, opts nativeOptions) (*nativeCore,
 		methodLabel = "lantern-" + country
 	}
 	done := make(chan struct{})
+	// A chosen country is a preference: the core falls back to another one
+	// (--fallback-auto), so the exit is not required to match it.
 	nc := &nativeCore{
-		address:          inst.Addr,
-		method:           methodLabel,
-		requestedCountry: country,
-		tlsSummary:       "Lantern Radiance core",
-		cancel:           inst.Cancel,
-		done:             done,
-		log:              logBuf,
+		address:    inst.Addr,
+		method:     methodLabel,
+		tlsSummary: "Lantern Radiance core",
+		cancel:     inst.Cancel,
+		done:       done,
+		log:        logBuf,
 	}
 	go func() {
 		<-inst.Done()

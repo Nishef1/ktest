@@ -142,7 +142,11 @@ func Start(parent context.Context, opts Options) (*Instance, error) {
 		args = append(args, "--country", country, "--fallback-auto")
 	}
 
-	ctx, cancel := context.WithCancel(parent)
+	// parent only bounds startup: callers cancel it once the connection is up,
+	// while the core has to keep running until Cancel or Stop.
+	ctx, cancel := context.WithCancel(context.Background())
+	stopStartupCancel := context.AfterFunc(parent, cancel)
+	defer stopStartupCancel()
 	cmd := coreprocess.Command(ctx, opts.Binary, args...)
 	cmd.Dir = dataDir
 	cmd.Env = append(os.Environ(), "HOME="+dataDir, "TMPDIR="+dataDir)
@@ -194,13 +198,17 @@ func Start(parent context.Context, opts Options) (*Instance, error) {
 			return nil, errors.New("lantern exited before opening its SOCKS port")
 		case <-ctx.Done():
 			inst.Stop()
-			return nil, ctx.Err()
+			return nil, parent.Err()
 		default:
 		}
 		d := net.Dialer{Timeout: 300 * time.Millisecond}
 		conn, err := d.DialContext(ctx, "tcp", addr)
 		if err == nil {
 			_ = conn.Close()
+			if !stopStartupCancel() {
+				inst.Stop()
+				return nil, parent.Err()
+			}
 			return inst, nil
 		}
 		if time.Now().After(readyDeadline) {

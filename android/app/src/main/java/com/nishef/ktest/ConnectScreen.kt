@@ -179,6 +179,12 @@ internal fun ConnectScreen(
             if (activeMode.id == "lantern") {
                 val libDir = androidx.compose.ui.platform.LocalContext.current.applicationInfo.nativeLibraryDir
                 val ready = remember(libDir) { runCatching { Mobilebridge.lanternAvailable(libDir) }.getOrDefault(false) }
+                val countries = remember {
+                    runCatching {
+                        val list = JSONObject(Mobilebridge.lanternCountries()).getJSONArray("countries")
+                        (0 until list.length()).map { list.getJSONObject(it).getString("code") }
+                    }.getOrNull()
+                }
                 Panel {
                     SectionLabel("Lantern")
                     CountryPicker(
@@ -187,12 +193,12 @@ internal fun ConnectScreen(
                         label = "Exit country",
                         enabled = !locked,
                         defaultValue = "auto",
-                        allowed = listOf("DE", "NL", "SE", "IT", "GB", "US", "CA", "SG", "JP", "KR")
+                        allowed = countries
                     )
                     if (!ready) {
                         Note("Lantern core binary (liblantern.so) is not packaged in this APK yet.", Tone.Warn)
                     } else {
-                        Text("Fetches multi-region Lantern pools and falls back automatically if the selected country stalls.",
+                        Text("Fetches multi-region Lantern pools and falls back to another country if the selected one stalls, so check the exit country after connecting.",
                             color = K.muted, fontSize = 12.sp, lineHeight = 16.sp)
                     }
                 }
