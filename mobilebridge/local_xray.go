@@ -179,8 +179,12 @@ func attachAndroidXrayProfile(ctx context.Context, set *localCoreSet, nativeDir,
 		return errors.New("official Xray did not provide a working local SOCKS endpoint")
 	}
 	set.cores = append(set.cores, core)
+	family := smartproxy.FamilyTLSRec // Xray's "tlshello" fragment cuts TLS records
+	if spoof != "" {
+		family = ""
+	}
 	set.upstreams = append(set.upstreams, smartproxy.Upstream{
-		Name: core.method, Addr: core.address,
+		Name: core.method, Addr: core.address, Family: family,
 		// Go's trusted resolver provides IPs; Xray must not use a poisoned
 		// Android system DNS resolver to locate filtered destinations.
 		LocalDNS: true, LocalBypass: true, Rank: 3,

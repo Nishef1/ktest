@@ -218,6 +218,17 @@ func methodFamily(u Upstream) string {
 	return FamilyOther
 }
 
+// newUpstreamState holds TLS record cuts back as last resorts. A handshake is
+// all the race can judge, and on 2026-12-30 an Iranian filter let a ClientHello
+// cut into records finish its handshake and then stopped the download after a
+// few tens of kilobytes, unblocked sites included. Such a path must not win
+// while another one answers, however fast its ServerHello comes.
+func newUpstreamState(u Upstream) *upstreamState {
+	s := &upstreamState{Upstream: u, family: methodFamily(u)}
+	s.Late = s.Late || s.family == FamilyTLSRec
+	return s
+}
+
 // familyPrior is the network-level tally for one failure kind: on how many
 // destinations each family won or lost. Counts are per destination, not per
 // connection, so one busy site cannot dominate.
@@ -335,7 +346,11 @@ func (p *Proxy) priorFamily(host, port string, kind FailureKind) string {
 	if m := p.memoryLocked(host, port); m != nil && m.winner != "" {
 		return ""
 	}
-	return p.priors[kind].best()
+	// A learned record cut would jump its place as a last resort.
+	if family := p.priors[kind].best(); family != FamilyTLSRec {
+		return family
+	}
+	return ""
 }
 
 // FilteringSummary describes, per failure kind seen on this network, which

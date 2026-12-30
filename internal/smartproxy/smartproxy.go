@@ -371,7 +371,7 @@ func New(cfg Config) (*Proxy, error) {
 			return nil, fmt.Errorf("upstream names must be unique and non-empty (%q)", u.Name)
 		}
 		seen[u.Name] = true
-		state := &upstreamState{Upstream: u, family: methodFamily(u)}
+		state := newUpstreamState(u)
 		if u.AIEligible {
 			state.verifiedUntil.Store(time.Now().Add(cfg.ExitVerifyTTL).UnixNano())
 		}
@@ -1368,9 +1368,23 @@ func (p *Proxy) plainAttempt(ctx context.Context, host, port string) (winner, er
 		}
 	}
 	var lastErr error
+	// The ClientHello cutters do nothing to other traffic, so on one address
+	// family they all open the same direct socket. Dial it once: repeating it
+	// for an address-blocked destination held back the exit by one connect
+	// timeout per cutter.
+	direct := map[string]error{}
 	for _, u := range cands {
 		began := time.Now()
+		plainDirect := u.Addr == "" && u.Dial == nil && !u.Exit
+		key := fmt.Sprint(u.Network, u.LocalDNS)
+		if err := direct[key]; plainDirect && err != nil {
+			p.recordFailure(u, host, port, err, 0)
+			continue
+		}
 		conn, err := p.dial(ctx, u, host, port)
+		if err != nil && plainDirect {
+			direct[key] = err
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return winner{}, ctx.Err()
@@ -1414,7 +1428,7 @@ func (p *Proxy) Add(u Upstream) error {
 			return fmt.Errorf("upstream %q already exists", u.Name)
 		}
 	}
-	state := &upstreamState{Upstream: u, family: methodFamily(u)}
+	state := newUpstreamState(u)
 	if u.AIEligible {
 		state.verifiedUntil.Store(time.Now().Add(p.cfg.ExitVerifyTTL).UnixNano())
 	}

@@ -277,7 +277,7 @@ func priorProxy(t *testing.T, cfg Config) *Proxy {
 	t.Helper()
 	cfg.Upstreams = []Upstream{
 		{Name: "plain: no cutting", Rank: 0},
-		{Name: "self: SNI split over 2 TLS records", Rank: 1, Send: func(net.Conn, []byte) error { return nil }},
+		{Name: "self: SNI split over 2 TCP segments", Rank: 1, Send: func(net.Conn, []byte) error { return nil }},
 		{Name: "ByeDPI disorder", Rank: 2, Addr: "127.0.0.1:1", Family: FamilyFake},
 		{Name: "Exit: WARP", Rank: 5, Addr: "127.0.0.1:2", Exit: true},
 	}
@@ -333,7 +333,7 @@ func TestNetworkPriorsLearnPerFailureKindAndSummarize(t *testing.T) {
 		t.Fatalf("prior after two sites: %q", got)
 	}
 	teach(q, "b", 3, KindReset, []int{0}, 1)
-	if got := q.priorFamily("new.example", "443", KindReset); got != FamilyTLSRec {
+	if got := q.priorFamily("new.example", "443", KindReset); got != FamilySplit {
 		t.Fatalf("leader: %q", got)
 	}
 	teach(q, "c", 1, KindReset, []int{0}, 2)
