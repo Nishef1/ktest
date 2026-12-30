@@ -31,6 +31,10 @@ type DoHEndpoint struct {
 }
 
 var DefaultDoH = []DoHEndpoint{
+	{URL: "https://dns.google/resolve", Addr: "8.8.8.8:443", ServerName: "8.8.8.8"},
+	{URL: "https://dns.google/resolve", Addr: "8.8.4.4:443", ServerName: "8.8.4.4"},
+	{URL: "https://cloudflare-dns.com/dns-query", Accept: "application/dns-json", Addr: "1.1.1.1:443", ServerName: "1.1.1.1"},
+	{URL: "https://cloudflare-dns.com/dns-query", Accept: "application/dns-json", Addr: "1.0.0.1:443", ServerName: "1.0.0.1"},
 	{URL: "https://cloudflare-dns.com/dns-query", Accept: "application/dns-json", Addr: "104.16.248.249:443", ServerName: "cloudflare-dns.com"},
 	{URL: "https://cloudflare-dns.com/dns-query", Accept: "application/dns-json", Addr: "104.16.249.249:443", ServerName: "cloudflare-dns.com"},
 	{URL: "https://cloudflare-dns.com/dns-query", Accept: "application/dns-json", Addr: "1.1.1.1:443", ServerName: "cloudflare-dns.com"},

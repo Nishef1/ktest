@@ -1,9 +1,13 @@
 package connectiondns
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"net"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -40,7 +44,7 @@ func filteringResolver(t *testing.T) string {
 }
 
 func TestEvasiveLookupGetsPastTheHijack(t *testing.T) {
-	lookup := evasiveLookup(evasiveExchange([]string{filteringResolver(t)}), dnsTypeA)
+	lookup := evasiveLookup(evasiveExchange(chosenEvasions(filteringResolver(t))), dnsTypeA)
 	addresses, err := lookup(context.Background(), "blocked.example")
 	if err != nil || len(addresses) != 1 || addresses[0] != "93.184.215.14" {
 		t.Fatalf("addresses=%v err=%v", addresses, err)
@@ -80,5 +84,50 @@ func TestTheBackupAnswersWhenEncryptedDNSIsBlocked(t *testing.T) {
 	}
 	if _, err := hedged(blocked, blocked, time.Millisecond)(context.Background(), "blocked.example"); err == nil {
 		t.Fatal("two failures reported success")
+	}
+}
+
+func nameAt(message []byte, offset int) string {
+	var labels []string
+	for hops := 0; hops < 4 && offset < len(message) && message[offset] != 0; {
+		if message[offset]&0xC0 == 0xC0 {
+			offset, hops = int(message[offset+1]), hops+1
+			continue
+		}
+		n := int(message[offset])
+		labels = append(labels, string(message[offset+1:offset+1+n]))
+		offset += 1 + n
+	}
+	return strings.Join(labels, ".")
+}
+
+func TestDisguisedQueriesStillAskForTheSameName(t *testing.T) {
+	query, err := buildQuery("www.blocked.example", dnsTypeA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query[11] = 1
+	query = append(query, 0, 0, 41, 16, 0, 0, 0, 0, 0, 0, 0)
+	end, err := wireQuestionEnd(query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := slices.Clone(query)
+	moved := withForwardName(query, end)
+	if nameAt(moved, dnsHeaderLength) != "www.blocked.example" || moved[dnsHeaderLength]&0xC0 != 0xC0 {
+		t.Fatalf("moved name: %x", moved)
+	}
+	if len(moved) != end+2 || moved[11] != 0 || binary.BigEndian.Uint16(moved[14:16]) != dnsTypeA {
+		t.Fatalf("moved query: %x", moved)
+	}
+	claimed := withClaimedAnswer(query, end)
+	if len(claimed) != end || claimed[7] != 1 || claimed[11] != 0 {
+		t.Fatalf("claimed query: %x", claimed)
+	}
+	if marked := withReservedBit(query, end); marked[3]&reservedBit == 0 {
+		t.Fatalf("marked query: %x", marked)
+	}
+	if !bytes.Equal(query, original) {
+		t.Fatal("the caller's query was changed")
 	}
 }

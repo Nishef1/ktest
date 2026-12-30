@@ -159,6 +159,8 @@ func PacketEndpoints(directECH bool) []smartproxy.DoHEndpoint {
 		endpoints = append(endpoints, ep)
 	}
 	endpoints = append(endpoints,
+		smartproxy.DoHEndpoint{URL: "https://dns.adguard-dns.com/dns-query", Addr: "94.140.14.14:443", ServerName: "94.140.14.14"},
+		smartproxy.DoHEndpoint{URL: "https://dns.opendns.com/dns-query", Addr: "208.67.222.222:443", ServerName: "208.67.222.222"},
 		smartproxy.DoHEndpoint{
 			URL:        "https://dns.alidns.com/dns-query",
 			Addr:       "223.5.5.5:443",

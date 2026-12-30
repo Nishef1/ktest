@@ -280,7 +280,7 @@ func NewCustomWireDNS(raw string, dial smartproxy.DialFunc) (func(context.Contex
 			return exchangeWireTCP(ctx, server, query, qend, dial)
 		}
 		udpCtx, cancel := context.WithTimeout(ctx, 1600*time.Millisecond)
-		response, udpErr := evasiveUDP(udpCtx, server, query, qend)
+		response, udpErr := evasiveExchange(chosenEvasions(server))(udpCtx, query)
 		cancel()
 		if udpErr == nil {
 			return response, nil
@@ -309,6 +309,10 @@ func NewCustomWireDNS(raw string, dial smartproxy.DialFunc) (func(context.Contex
 }
 
 func exchangeWireUDP(ctx context.Context, server string, query []byte, questionEnd int) ([]byte, error) {
+	return exchangeShapedUDP(ctx, server, query, query, questionEnd)
+}
+
+func exchangeShapedUDP(ctx context.Context, server string, packet, query []byte, questionEnd int) ([]byte, error) {
 	conn, err := (&net.Dialer{Timeout: 1600 * time.Millisecond}).DialContext(ctx, "udp", server)
 	if err != nil {
 		return nil, err
@@ -317,7 +321,7 @@ func exchangeWireUDP(ctx context.Context, server string, query []byte, questionE
 	setConnDeadline(ctx, conn)
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
-	if _, err := conn.Write(query); err != nil {
+	if _, err := conn.Write(packet); err != nil {
 		return nil, err
 	}
 	buffer := make([]byte, 4097)

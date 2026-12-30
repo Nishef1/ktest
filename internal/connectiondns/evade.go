@@ -23,12 +23,57 @@ const (
 	dnsHeaderLength = 12
 )
 
-var evasiveServers = []string{"8.8.8.8:53", "9.9.9.9:9953", "208.67.222.222:443", "1.1.1.1:53"}
+type disguise func(query []byte, questionEnd int) []byte
 
-func evasiveUDP(ctx context.Context, server string, query []byte, questionEnd int) ([]byte, error) {
+type evasion struct {
+	server   string
+	disguise disguise
+}
+
+var backupEvasions = []evasion{
+	{"8.8.8.8:53", withReservedBit},
+	{"9.9.9.9:9953", asWritten},
+	{"8.8.8.8:53", withForwardName},
+	{"208.67.222.222:443", asWritten},
+	{"1.1.1.1:53", withReservedBit},
+}
+
+func chosenEvasions(server string) []evasion {
+	return []evasion{{server, withReservedBit}, {server, withForwardName}, {server, withClaimedAnswer}}
+}
+
+func asWritten(query []byte, _ int) []byte {
+	return query
+}
+
+func withReservedBit(query []byte, _ int) []byte {
 	marked := slices.Clone(query)
 	marked[3] |= reservedBit
-	response, err := exchangeWireUDP(ctx, server, marked, questionEnd)
+	return marked
+}
+
+func questionOnly(query []byte, questionEnd int) []byte {
+	trimmed := slices.Clone(query[:questionEnd])
+	clear(trimmed[6:dnsHeaderLength])
+	return trimmed
+}
+
+func withClaimedAnswer(query []byte, questionEnd int) []byte {
+	claimed := questionOnly(query, questionEnd)
+	claimed[7] = 1
+	return claimed
+}
+
+func withForwardName(query []byte, questionEnd int) []byte {
+	trimmed := questionOnly(query, questionEnd)
+	nameEnd := questionEnd - 4
+	moved := append(slices.Clone(trimmed[:dnsHeaderLength]), 0xc0, dnsHeaderLength+6)
+	moved = append(moved, trimmed[nameEnd:]...)
+	return append(moved, trimmed[dnsHeaderLength:nameEnd]...)
+}
+
+func evasiveUDP(ctx context.Context, path evasion, query []byte, questionEnd int) ([]byte, error) {
+	response, err := exchangeShapedUDP(ctx, path.server, path.disguise(query, questionEnd), query, questionEnd)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +90,7 @@ func evasiveUDP(ctx context.Context, server string, query []byte, questionEnd in
 	return response, nil
 }
 
-func evasiveExchange(servers []string) func(context.Context, []byte) ([]byte, error) {
+func evasiveExchange(paths []evasion) func(context.Context, []byte) ([]byte, error) {
 	return func(ctx context.Context, query []byte) ([]byte, error) {
 		questionEnd, err := wireQuestionEnd(query)
 		if err != nil {
@@ -57,17 +102,17 @@ func evasiveExchange(servers []string) func(context.Context, []byte) ([]byte, er
 			response []byte
 			err      error
 		}
-		results := make(chan result, len(servers))
+		results := make(chan result, len(paths))
 		next, pending := 0, 0
 		launch := func() {
-			if next == len(servers) {
+			if next == len(paths) {
 				return
 			}
-			server := servers[next]
+			path := paths[next]
 			next++
 			pending++
 			go func() {
-				response, err := evasiveUDP(ctx, server, query, questionEnd)
+				response, err := evasiveUDP(ctx, path, query, questionEnd)
 				results <- result{response, err}
 			}()
 		}
@@ -143,7 +188,7 @@ func hedged[Q string | []byte, A []string | []byte](primary, backup func(context
 }
 
 func WithEvasiveExchange(primary func(context.Context, []byte) ([]byte, error)) func(context.Context, []byte) ([]byte, error) {
-	return hedged(primary, evasiveExchange(evasiveServers), evasiveHeadway)
+	return hedged(primary, evasiveExchange(backupEvasions), evasiveHeadway)
 }
 
 func WithEvasiveLookup(primary smartproxy.Resolver, ipv6 bool) smartproxy.Resolver {
@@ -151,7 +196,7 @@ func WithEvasiveLookup(primary smartproxy.Resolver, ipv6 bool) smartproxy.Resolv
 	if ipv6 {
 		kind = dnsTypeAAAA
 	}
-	return smartproxy.Resolver(hedged(primary, evasiveLookup(evasiveExchange(evasiveServers), kind), evasiveHeadway))
+	return smartproxy.Resolver(hedged(primary, evasiveLookup(evasiveExchange(backupEvasions), kind), evasiveHeadway))
 }
 
 func evasiveLookup(exchange func(context.Context, []byte) ([]byte, error), kind uint16) func(context.Context, string) ([]string, error) {
