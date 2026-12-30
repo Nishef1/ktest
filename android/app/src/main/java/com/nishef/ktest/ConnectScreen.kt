@@ -43,7 +43,7 @@ internal val modes: List<ConnectionMode> by lazy {
                 else -> item.getString("title")
             }
             val subtitle = when (id) {
-                "psiphon" -> "CDN first; optional WARP-first chain"
+                "psiphon" -> "Psiphon first; optional WARP-first chain"
                 "tor" -> "Independent Tor with pluggable transports"
                 else -> item.getString("subtitle")
             }

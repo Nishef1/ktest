@@ -412,7 +412,7 @@ private fun PsiphonSettings(
         }
         if (method == "auto") {
             Text("Order", color = K.muted, fontSize = 12.sp)
-            Segmented(listOf("direct" to "CDN first", "warp" to "WARP first"), if (viaAether) "warp" else "direct", {
+            Segmented(listOf("direct" to "Psiphon first", "warp" to "WARP first"), if (viaAether) "warp" else "direct", {
                 viaAether = it == "warp"
                 preferences.edit().putBoolean("native_via_aether", viaAether).apply()
             }, enabled = editable)

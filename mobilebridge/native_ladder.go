@@ -116,6 +116,26 @@ func shapeLadderProfiles(profiles []aether.Profile, options tlsshape.Options, me
 type ladderAttempt struct {
 	profile aether.Profile
 	carrier string
+	quick   bool
+}
+
+const quickPsiphonBudget = time.Minute
+
+func (a ladderAttempt) budget() time.Duration {
+	if a.quick {
+		return quickPsiphonBudget
+	}
+	return ladderAttemptBudget(a.profile)
+}
+
+func withQuickPsiphon(attempts []ladderAttempt) []ladderAttempt {
+	first := 0
+	for first < len(attempts) && attempts[first].profile.ChainFlag() != "" {
+		first++
+	}
+	plain := ladderAttempt{profile: aether.Profile{Label: "Psiphon", Args: []string{"--psiphon-only"}}, quick: true}
+	out := append([]ladderAttempt(nil), attempts[:first]...)
+	return append(append(out, plain), attempts[first:]...)
 }
 
 func ladderCarriers(p aether.Profile, carrier string) []string {
@@ -211,6 +231,9 @@ func launchPsiphonTorLadder(ctx context.Context, mode string, o nativeOptions) (
 		}
 		attempts = filtered
 	}
+	if mode == "psiphon" && (o.method == "" || o.method == "auto") {
+		attempts = withQuickPsiphon(attempts)
+	}
 	outerKey, chainKey := sharedOuterHistoryKey(o), chainHistoryKey(o)
 	attempts = preferRememberedChain(attempts, o.privateDir, outerKey, chainKey)
 	standaloneKey := ""
@@ -268,7 +291,7 @@ func launchPsiphonTorLadder(ctx context.Context, mode string, o nativeOptions) (
 		core, err := launchNative(parent, mode, candidate)
 		if err == nil {
 			setNativeStartupDetail(mode, label+"; waiting for tunnel and verified exit")
-			attempt, cancel := context.WithTimeout(parent, ladderAttemptBudget(p))
+			attempt, cancel := context.WithTimeout(parent, route.budget())
 			var checked observedExit
 			checked, err = waitNative(attempt, mode, core)
 			cancel()
