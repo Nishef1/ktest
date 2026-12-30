@@ -61,6 +61,9 @@ func nativeStartupBudget(mode string, o *nativeOptions) time.Duration {
 	if mode == "tor" {
 		return 7 * time.Minute
 	}
+	if mode == "lantern" {
+		return 2 * time.Minute
+	}
 	if mode == "psiphon" && o.method != "psiphon-warp" {
 		if (o.method == "" || o.method == "auto") && currentViaAetherFirst() {
 			return 15 * time.Minute

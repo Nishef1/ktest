@@ -71,6 +71,7 @@ internal val modes: List<ConnectionMode> by lazy {
             val title = when (id) {
                 "aether" -> "Aether"
                 "psiphon" -> "Psiphon"
+                "lantern" -> "Lantern"
                 "tor" -> "Tor"
                 else -> item.getString("title")
             }
@@ -199,6 +200,27 @@ internal fun ConnectScreen(
                     tuning = if (activeMode.id == "aether" && activeMode.available) {
                         { AetherQuickEditor(nativeMethod, shaping, !locked, onSaveAether, onShaping) }
                     } else null)
+            }
+            if (activeMode.id == "lantern") {
+                val libDir = androidx.compose.ui.platform.LocalContext.current.applicationInfo.nativeLibraryDir
+                val ready = remember(libDir) { runCatching { Mobilebridge.lanternAvailable(libDir) }.getOrDefault(false) }
+                Panel {
+                    SectionLabel("Lantern")
+                    CountryPicker(
+                        value = nativeMethod,
+                        onChange = { onNativeMethod(it) },
+                        label = "Exit country",
+                        enabled = !locked,
+                        defaultValue = "auto",
+                        allowed = listOf("DE", "NL", "SE", "IT", "GB", "US", "CA", "SG", "JP", "KR")
+                    )
+                    if (!ready) {
+                        Note("Lantern core binary (liblantern.so) is not packaged in this APK yet.", Tone.Warn)
+                    } else {
+                        Text("Fetches multi-region Lantern pools and falls back automatically if the selected country stalls.",
+                            color = K.muted, fontSize = 12.sp, lineHeight = 16.sp)
+                    }
+                }
             }
             if (activeMode.id == "sni-spoof") {
                 Panel {

@@ -87,8 +87,8 @@ type nativeCore struct {
 // KTest owns process lifetime and the existing fail-closed route policy.
 // Both paths come from Android ApplicationInfo/filesDir, never a download.
 func StartNativeProxy(mode, method, libraryDir, stateDir string) (string, error) {
-	if mode != "aether" && mode != "tor" && mode != "psiphon" {
-		return "", errors.New("managed native startup requires Aether, Tor or Psiphon mode")
+	if mode != "aether" && mode != "tor" && mode != "psiphon" && mode != "lantern" {
+		return "", errors.New("managed native startup requires Aether, Tor, Psiphon or Lantern mode")
 	}
 	return startProxy(mode, "", &nativeOptions{
 		method: method, libraryDir: libraryDir, stateDir: stateDir,

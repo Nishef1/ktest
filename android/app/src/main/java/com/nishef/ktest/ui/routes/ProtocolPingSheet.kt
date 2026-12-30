@@ -84,7 +84,7 @@ private val protocolSortOptions = listOf(
     "family" to "Family"
 )
 
-private val protocolFamilyFilters = listOf("All", "WARP", "Gool", "Psiphon", "Tor", "Smart", "Local")
+private val protocolFamilyFilters = listOf("All", "WARP", "Gool", "Psiphon", "Tor", "Lantern", "Smart", "Local")
 
 private fun protocolStatusRank(status: String): Int = when (status) {
     "verified" -> 0
