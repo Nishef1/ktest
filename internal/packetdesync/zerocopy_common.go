@@ -27,25 +27,7 @@ const (
 	DialModeZeroCopy = "zerocopy"
 	// DialModeOOB0 selects TCP urgent/OOB byte splitting for IPv6 blacklist firewalls.
 	DialModeOOB0 = "oob.0"
-	// DialModeFF represents Irancell CDN/Worker F&F shaping profile metadata.
-	DialModeFF = "ff"
 )
-
-// FFProfile describes the Irancell CDN/Worker F&F shaping parameters.
-type FFProfile struct {
-	Mask        string
-	CipherSuite string
-	Fingerprint string
-}
-
-// DefaultIrancellFFProfile returns the recommended F&F profile for Irancell CDN/Worker paths.
-func DefaultIrancellFFProfile() FFProfile {
-	return FFProfile{
-		Mask:        "tlshello-0-len",
-		CipherSuite: "semi-python",
-		Fingerprint: "unsafe",
-	}
-}
 
 // ErrZeroCopyUnsupported is returned when MSG_ZEROCOPY is unavailable on the
 // current OS or kernel version.

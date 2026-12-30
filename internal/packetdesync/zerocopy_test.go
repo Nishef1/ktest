@@ -132,10 +132,6 @@ func TestZeroCopyConfigDefaults(t *testing.T) {
 	if ZeroCopy != Strategy(DialModeZeroCopy) || OOB0 != Strategy(DialModeOOB0) {
 		t.Fatal("strategy constants drifted from dial modes")
 	}
-	ff := DefaultIrancellFFProfile()
-	if ff.Mask != "tlshello-0-len" || ff.CipherSuite != "semi-python" || ff.Fingerprint != "unsafe" {
-		t.Fatalf("unexpected FF profile %+v", ff)
-	}
 }
 
 func TestSendHelpersRejectNilConn(t *testing.T) {

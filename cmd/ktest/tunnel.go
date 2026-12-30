@@ -29,18 +29,6 @@ type tunnel struct {
 	summary     string
 }
 
-// startTunnel brings the tunnel up in front of the proxy on socksPort and
-// verifies it with a real system-routed request. If nothing gets through it
-// stops again at once, so a failed attempt never leaves the PC without network.
-// udp carries non-DNS UDP into the proxy (see systemtun.Options.UDP).
-func startTunnel(ctx context.Context, base string, socksPort int, verbose bool, udp bool, t *term, family ...string) *tunnel {
-	destinationFamily := "both"
-	if len(family) > 0 && family[0] != "" {
-		destinationFamily = family[0]
-	}
-	return startTunnelWithBypass(ctx, base, socksPort, verbose, udp, t, destinationFamily, "", "", "", false, false, false)
-}
-
 func splitBypass(value string) []string {
 	var result []string
 	for _, item := range strings.Split(value, ",") {
@@ -51,6 +39,10 @@ func splitBypass(value string) []string {
 	return result
 }
 
+// startTunnelWithBypass brings the tunnel up in front of the proxy on socksPort
+// and verifies it with a real system-routed request. If nothing gets through it
+// stops again at once, so a failed attempt never leaves the PC without network.
+// udp carries non-DNS UDP into the proxy (see systemtun.Options.UDP).
 func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verbose bool, udp bool, t *term, destinationFamily, apps, domains, cidrs string, disableLAN, strictDNS, plainDNS bool, routingJSON ...string) *tunnel {
 	var routing systemtun.RoutingRules
 	if len(routingJSON) > 0 {

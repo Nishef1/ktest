@@ -132,12 +132,6 @@ func runTargets(parent context.Context, client *http.Client, targets []Target, b
 	return out
 }
 
-// CheckTarget runs one explicit, isolated method/target calibration request.
-// The caller owns its client transport and per-attempt deadline.
-func CheckTarget(ctx context.Context, client *http.Client, target Target) Result {
-	return checkTarget(ctx, client, target)
-}
-
 func checkTarget(ctx context.Context, client *http.Client, target Target) Result {
 	began := time.Now()
 	res := Result{Target: target.Name}

@@ -181,7 +181,7 @@ func TestRedirectIsNotProofThatFinalServiceOpened(t *testing.T) {
 	defer srv.Close()
 	client := srv.Client()
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	got := CheckTarget(context.Background(), client, Target{Name: "media", URL: srv.URL, Method: http.MethodGet})
+	got := checkTarget(context.Background(), client, Target{Name: "media", URL: srv.URL, Method: http.MethodGet})
 	if got.Success || !got.Reachable || got.Status != http.StatusFound {
 		t.Fatalf("redirect was counted as final service access: %+v", got)
 	}
