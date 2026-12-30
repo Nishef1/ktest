@@ -138,12 +138,10 @@ func (r Result) Lookup(s Shape) (Trial, bool) {
 type ProbeFunc func(ctx context.Context, gateway string, s Shape) (time.Duration, error)
 
 type Config struct {
-	Gateways     []string
-	Candidates   []string
-	Probe        ProbeFunc
-	SkipIPv6     bool // local carrier has no IPv6 default route
-	GatewayLimit int
-	Progress     func(Trial)
+	Gateways   []string
+	Candidates []string
+	Probe      ProbeFunc
+	SkipIPv6   bool
 }
 
 func Calibrate(ctx context.Context, o Options, c Config) Result {
@@ -170,12 +168,6 @@ func Calibrate(ctx context.Context, o Options, c Config) Result {
 			v6.Candidates = append(v6.Candidates, addr)
 		}
 	}
-	// A callback may not be safe to invoke from two independent calibrations.
-	if c.Progress != nil {
-		var mu sync.Mutex
-		progress := func(t Trial) { mu.Lock(); defer mu.Unlock(); c.Progress(t) }
-		v4.Progress, v6.Progress = progress, progress
-	}
 	measure := func(cfg Config) Result {
 		if len(cfg.Candidates) == 0 {
 			return Result{Options: o.Key(), Checked: time.Now()}
@@ -200,11 +192,7 @@ func calibrateFamily(ctx context.Context, o Options, c Config) Result {
 		if len(candidates) == 0 {
 			candidates = Gateways
 		}
-		limit := c.GatewayLimit
-		if limit <= 0 {
-			limit = 2
-		}
-		c.Gateways = ReachableGateways(ctx, candidates, min(limit, 4))
+		c.Gateways = ReachableGateways(ctx, candidates, 2)
 	}
 	r.Gateways = c.Gateways
 	if len(c.Gateways) == 0 {
@@ -222,9 +210,6 @@ func calibrateFamily(ctx context.Context, o Options, c Config) Result {
 			go func() {
 				defer wg.Done()
 				trials[i] = trial(ctx, c, s, limit)
-				if c.Progress != nil {
-					c.Progress(trials[i])
-				}
 			}()
 		}
 		wg.Wait()

@@ -1,7 +1,5 @@
 package com.nishef.ktest
 
-import android.provider.Settings
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -9,14 +7,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -38,8 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableDoubleStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,26 +51,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nishef.ktest.ui.theme.AppTheme
-import com.nishef.ktest.ui.theme.DesignTokens
-import com.nishef.ktest.ui.theme.LocalAppTheme
 import com.nishef.ktest.ui.theme.LocalNoirColors
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.hypot
-import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 
 private const val FLAG_COLS = 24
 private const val FLAG_ROWS = 13
-private const val FLAG_FRAME_MS = 33L
 
 private enum class PathNode(val label: String) { Core("Core"), Vpn("VPN"), Exit("Exit") }
 
@@ -102,12 +84,10 @@ internal fun ConnectHero(
     connectBlocked: Boolean,
     servicePhase: String,
     connectedAt: Long,
-    aetherQuickDirty: Boolean,
     onPower: () -> Unit,
     onOpenProtocols: () -> Unit
 ) {
     val colors = LocalNoirColors.current
-    val isLight = LocalAppTheme.current == AppTheme.Light
     val usesVpn = coverage != "proxy"
     val coverageHealthy = !usesVpn || vpnActive
     val verifying = state == LinkState.Active && !exitConfirmed && exitBusy
@@ -198,19 +178,19 @@ internal fun ConnectHero(
                 )
                 if (connected) {
                     Spacer(Modifier.width(12.dp))
-                    Odometer(formatDuration(elapsedSeconds), colors.textSecondary, 17.sp)
+                    Text(formatDuration(elapsedSeconds), color = colors.textSecondary, fontSize = 17.sp, fontFamily = K.mono)
                 }
             }
             Row(
                 Modifier
                     .clip(RoundedCornerShape(12.dp))
                     .clickable(role = Role.Button, onClickLabel = "Choose protocol", onClick = onOpenProtocols)
-                    .heightIn(min = DesignTokens.touchTarget),
+                    .heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    "${mode.title} · $effectiveMethod",
+                    protocolTitle(mode, effectiveMethod),
                     color = colors.accent,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -222,51 +202,17 @@ internal fun ConnectHero(
             }
         }
 
-        val stageShape = RoundedCornerShape(28.dp)
-        Box(Modifier.fillMaxWidth().height(188.dp).glassPane(stageShape)) {
-            DotMatrixFlagStage(
-                countryCode = countryCode,
-                connected = connected,
-                busy = busy,
-                failed = heroFailed,
-                accent = colors.accent,
-                connectedColor = colors.connected,
-                errorColor = colors.error,
-                isLight = isLight,
-                modifier = Modifier.matchParentSize().padding(8.dp)
-            )
-            Box(
-                Modifier.matchParentSize().background(
-                    Brush.linearGradient(
-                        0.0f to Color.White.copy(alpha = 0.10f),
-                        0.34f to Color.White.copy(alpha = 0.02f),
-                        0.35f to Color.Transparent,
-                        1.0f to Color.Transparent
-                    )
-                )
-            )
+        Box(Modifier.fillMaxWidth().height(172.dp).clip(RoundedCornerShape(20.dp)).background(colors.card)) {
+            FlagStage(countryCode, connected, heroFailed, Modifier.matchParentSize().padding(10.dp))
             if (connected && code.isNotBlank()) {
-                Text(
+                HeroChip(
                     listOf(cityName.substringBefore('(').trim(), countryLabel(code))
                         .filter { it.isNotBlank() }.distinct().joinToString(", "),
-                    color = colors.textPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(12.dp)
-                        .clip(CircleShape)
-                        .background(colors.canvas.copy(alpha = 0.72f))
-                        .border(DesignTokens.hairline, colors.border, CircleShape)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                    Modifier.align(Alignment.BottomStart).padding(10.dp)
                 )
             }
             if (connected && rttMs > 0L) {
-                Box(Modifier.align(Alignment.TopEnd).padding(12.dp)) {
-                    SignalPill(rttMs = rttMs, active = true, busy = false)
-                }
+                HeroChip("$rttMs ms", Modifier.align(Alignment.TopEnd).padding(10.dp))
             }
         }
 
@@ -277,23 +223,9 @@ internal fun ConnectHero(
             failed = heroFailed,
             verifying = verifying,
             connectBlocked = connectBlocked,
-            aetherQuickDirty = aetherQuickDirty,
             title = title,
             onClick = onPower
         )
-    }
-}
-
-@Composable
-private fun Modifier.glassPane(shape: RoundedCornerShape): Modifier {
-    val colors = LocalNoirColors.current
-    val base = clip(shape).background(colors.card)
-    return if (LocalAppTheme.current == AppTheme.Glass) {
-        base.background(DesignTokens.glassCardSheen)
-            .glassInnerLip(shape)
-            .border(DesignTokens.hairline, DesignTokens.glassRimBrush, shape)
-    } else {
-        base.border(DesignTokens.hairline, colors.border, shape)
     }
 }
 
@@ -317,7 +249,7 @@ private fun ConnectionPath(
     } else null
 
     Column(
-        Modifier.fillMaxWidth().glassPane(RoundedCornerShape(24.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.card)
             .padding(horizontal = 16.dp, vertical = 14.dp)
             .clearAndSetSemantics {
                 val at = (live ?: broken)?.label
@@ -358,7 +290,6 @@ private fun ConnectionPath(
                 Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier.size(30.dp).clip(CircleShape).background(tone.copy(alpha = 0.16f))
-                            .border(DesignTokens.hairline, tone, CircleShape)
                     )
                     when {
                         i == brokenIndex -> Icon(KIcons.Close, null, tint = tone, modifier = Modifier.size(15.dp))
@@ -389,7 +320,6 @@ private fun ConnectButton(
     failed: Boolean,
     verifying: Boolean,
     connectBlocked: Boolean,
-    aetherQuickDirty: Boolean,
     title: String,
     onClick: () -> Unit
 ) {
@@ -407,33 +337,29 @@ private fun ConnectButton(
         failed -> "Retry"
         state == LinkState.Unavailable -> "Unavailable"
         connectBlocked -> "Wait…"
-        aetherQuickDirty -> "Save & connect"
         else -> "Connect"
     }
     val fill by animateColorAsState(
         when {
-            cancels -> Color(0xFFD02F35)
+            cancels -> colors.error
             disconnects || !enabled -> colors.surface
-            else -> Color(0xFF0A6CD6)
+            else -> colors.accent
         },
         tween(220), label = "connect-fill"
     )
     val content = when {
         !enabled -> colors.textSecondary
         disconnects -> colors.textPrimary
-        else -> Color.White
+        else -> colors.canvas
     }
     val interaction = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(60.dp)
             .pressSpring(interaction, 0.975f)
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(18.dp))
             .background(fill)
-            .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.18f), 0.55f to Color.Transparent))
-            .glassInnerLip(CircleShape)
-            .border(DesignTokens.hairline, DesignTokens.glassRimBrush, CircleShape)
             .clickable(
                 interactionSource = interaction, indication = null,
                 enabled = enabled, role = Role.Button, onClick = onClick
@@ -452,195 +378,45 @@ private fun ConnectButton(
 }
 
 @Composable
-private fun SignalPill(rttMs: Long, active: Boolean, busy: Boolean) {
+private fun HeroChip(text: String, modifier: Modifier) {
     val colors = LocalNoirColors.current
-    val isGlass = LocalAppTheme.current == AppTheme.Glass
-    val tone = when {
-        active && rttMs in 1..250 -> colors.connected
-        active && rttMs in 251..650 -> colors.probing
-        active && rttMs > 650 -> colors.error
-        busy -> colors.accent
-        else -> colors.textSecondary
-    }
-    val filledBars = when {
-        active && rttMs in 1..180 -> 4
-        active && rttMs in 181..360 -> 3
-        active && rttMs in 361..700 -> 2
-        active -> 1
-        busy -> 2
-        else -> 0
-    }
-    Row(
-        Modifier
-            .clip(CircleShape)
-            .background(if (isGlass) colors.card else colors.card)
-            .border(DesignTokens.hairline, if (isGlass) Color(0x30FFFFFF) else colors.border, CircleShape)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp)
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.Bottom,
-            modifier = Modifier.height(11.dp)
-        ) {
-            for (b in 1..4) {
-                Box(
-                    Modifier
-                        .width(2.5.dp)
-                        .height((3 + b * 2).dp)
-                        .clip(RoundedCornerShape(1.dp))
-                        .background(if (b <= filledBars) tone else colors.border)
-                )
-            }
-        }
-        Text(
-            if (rttMs > 0L) "$rttMs ms" else if (busy) "…" else "—",
-            color = if (rttMs > 0L) colors.textPrimary else colors.textSecondary,
-            fontSize = 11.sp,
-            fontFamily = K.mono,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
+    Text(
+        text,
+        color = colors.textPrimary,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.clip(CircleShape).background(colors.canvas.copy(alpha = 0.88f))
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    )
 }
 
 @Composable
-private fun DotMatrixFlagStage(
-    countryCode: String,
-    connected: Boolean,
-    busy: Boolean,
-    failed: Boolean,
-    accent: Color,
-    connectedColor: Color,
-    errorColor: Color,
-    isLight: Boolean,
-    modifier: Modifier = Modifier
-) {
-    var time by remember { mutableDoubleStateOf(0.0) }
-    val cur = remember { FloatArray(FLAG_COLS * FLAG_ROWS * 3) }
-    val scramble = remember { FloatArray(FLAG_COLS * FLAG_ROWS * 3) }
-    var lastScramble by remember { mutableDoubleStateOf(-1.0) }
-    var rngSeed by remember { mutableIntStateOf(17) }
-
-    val context = LocalContext.current
-    val still = remember(context) {
-        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-    }
-    if (!still) {
-        WhileVisible {
-            while (isActive) {
-                delay(FLAG_FRAME_MS)
-                time += FLAG_FRAME_MS / 1000.0
-            }
-        }
-    }
-    val blend = if (still) 1f else 0.26f
-
-    val normalizedCode = countryCode.trim().uppercase(Locale.US)
-    val flagGrid = remember(normalizedCode) { buildFlagMatrix(normalizedCode, FLAG_COLS, FLAG_ROWS) }
-
+private fun FlagStage(countryCode: String, connected: Boolean, failed: Boolean, modifier: Modifier) {
+    val colors = LocalNoirColors.current
+    val code = countryCode.trim().uppercase(Locale.US)
+    val flag = remember(code) { buildFlagMatrix(code, FLAG_COLS, FLAG_ROWS) }
+    val rest = colors.textSecondary.copy(alpha = 0.18f)
     Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val padX = 8.dp.toPx()
-        val padY = 6.dp.toPx()
-        val pitch = min((w - padX * 2f) / FLAG_COLS, (h - padY * 2f) / FLAG_ROWS)
+        val pitch = min(size.width / FLAG_COLS, size.height / FLAG_ROWS)
         if (pitch <= 0f) return@Canvas
-        val gx = (w - pitch * FLAG_COLS) / 2f + pitch / 2f
-        val gy = (h - pitch * FLAG_ROWS) / 2f + pitch / 2f
-        val rest = if (isLight) 0.78f else 0.14f
-        val t = time.toFloat()
-
-        if (busy && time - lastScramble > 0.09) {
-            lastScramble = time
-            for (i in 0 until FLAG_COLS * FLAG_ROWS) {
-                rngSeed = ((rngSeed.toLong() * 16807L) % 2147483647L).toInt()
-                val v = rngSeed / 2147483647f
-                val hi = v > 0.84f
-                scramble[i * 3] = if (hi) accent.red else (if (isLight) 0.45f else 0.10f) + v * 0.34f
-                scramble[i * 3 + 1] = if (hi) accent.green else (if (isLight) 0.45f else 0.10f) + v * 0.34f
-                scramble[i * 3 + 2] = if (hi) accent.blue else (if (isLight) 0.45f else 0.10f) + v * 0.34f
-            }
-        }
-
-        val amp = when {
-            connected -> pitch * 0.30f
-            busy -> pitch * 0.18f
-            else -> pitch * 0.06f
-        }
-
-        for (j in 0 until FLAG_ROWS) {
-            for (i in 0 until FLAG_COLS) {
-                val idx = j * FLAG_COLS + i
-                val dx = i - (FLAG_COLS - 1) / 2f
-                val dy = (j - (FLAG_ROWS - 1) / 2f) * 1.35f
-                val dist = hypot(dx, dy)
-
-                val tr: Float
-                val tg: Float
-                val tb: Float
-                when {
-                    connected && flagGrid != null -> {
-                        val c = flagGrid[idx]
-                        tr = max(c.red, 0.16f)
-                        tg = max(c.green, 0.16f)
-                        tb = max(c.blue, 0.16f)
-                    }
-                    connected -> {
-                        val f = 0.52f + 0.48f * ((i + j) % 2)
-                        tr = connectedColor.red * f
-                        tg = connectedColor.green * f
-                        tb = connectedColor.blue * f
-                    }
-                    busy -> {
-                        tr = scramble[idx * 3]
-                        tg = scramble[idx * 3 + 1]
-                        tb = scramble[idx * 3 + 2]
-                    }
-                    failed -> {
-                        val pulse = max(0f, cos(dist * 0.6f - t * 2.2f)) * 0.55f
-                        tr = rest + (errorColor.red - rest) * pulse
-                        tg = rest + (errorColor.green - rest) * pulse
-                        tb = rest + (errorColor.blue - rest) * pulse
-                    }
-                    else -> {
-                        val rip = max(0f, cos(dist * 0.55f - t * 1.35f)) * 0.16f
-                        tr = if (isLight) rest - rip else rest + rip
-                        tg = tr
-                        tb = tr
-                    }
+        val startX = (size.width - pitch * FLAG_COLS) / 2f + pitch / 2f
+        val startY = (size.height - pitch * FLAG_ROWS) / 2f + pitch / 2f
+        for (row in 0 until FLAG_ROWS) {
+            for (column in 0 until FLAG_COLS) {
+                val color = when {
+                    connected && flag != null -> flag[row * FLAG_COLS + column]
+                    connected -> colors.connected.copy(alpha = if ((row + column) % 2 == 0) 1f else 0.6f)
+                    failed -> colors.error.copy(alpha = 0.35f)
+                    else -> rest
                 }
-
-                // Smooth exponential interpolation toward target color.
-                cur[idx * 3] += (tr - cur[idx * 3]) * blend
-                cur[idx * 3 + 1] += (tg - cur[idx * 3 + 1]) * blend
-                cur[idx * 3 + 2] += (tb - cur[idx * 3 + 2]) * blend
-
-                val ph = i * 0.42f + j * 0.10f - t * 2.25f
-                val wave = sin(ph)
-                val shade = if (connected) 0.78f + 0.22f * cos(ph) else 1f
-                val x = gx + i * pitch
-                val y = gy + j * pitch + wave * amp
-                val rad = pitch * 0.35f * (if (connected) 0.90f + 0.10f * cos(ph) else 1f)
-
-                drawCircle(
-                    color = Color(
-                        red = (cur[idx * 3] * shade).coerceIn(0f, 1f),
-                        green = (cur[idx * 3 + 1] * shade).coerceIn(0f, 1f),
-                        blue = (cur[idx * 3 + 2] * shade).coerceIn(0f, 1f)
-                    ),
-                    radius = rad,
-                    center = Offset(x, y)
-                )
+                drawCircle(color, pitch * 0.34f, Offset(startX + column * pitch, startY + row * pitch))
             }
         }
     }
 }
 
-/**
- * Clean-room procedural matrix flag generator for common VPN exit countries so
- * no external binary asset is needed. Returns null when country code is unknown.
- */
 private fun buildFlagMatrix(code: String, cols: Int, rows: Int): Array<Color>? {
     val black = Color(0xFF222226)
     val red = Color(0xFFEF3B39)
@@ -789,43 +565,5 @@ private fun buildFlagMatrix(code: String, cols: Int, rows: Int): Array<Color>? {
             }
         }
         else -> null
-    }
-}
-
-/** Smooth rolling digit odometer timer (e.g. "00:01:41"). */
-@Composable
-private fun Odometer(text: String, color: Color, fontSize: androidx.compose.ui.unit.TextUnit = 19.sp) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        for (i in text.indices) {
-            val ch = text[i]
-            if (ch == ':') {
-                Text(
-                    ":",
-                    color = color.copy(alpha = 0.65f),
-                    fontSize = fontSize,
-                    fontFamily = K.mono,
-                    fontWeight = FontWeight.SemiBold
-                )
-            } else {
-                AnimatedContent(
-                    targetState = ch,
-                    transitionSpec = {
-                        (slideInVertically(tween(210)) { it / 2 } + fadeIn(tween(170))) togetherWith
-                            (slideOutVertically(tween(180)) { -it / 2 } + fadeOut(tween(130)))
-                    },
-                    label = "odometer-$i"
-                ) { digit ->
-                    Text(
-                        digit.toString(),
-                        color = color,
-                        fontSize = fontSize,
-                        fontFamily = K.mono,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-        }
     }
 }

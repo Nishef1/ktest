@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -244,11 +243,6 @@ func betterNativeSample(a, b nativeComparisonSample) bool {
 	return a.latency < b.latency
 }
 
-func CompareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bool) (string, error) {
-	report, _, err := compareAetherNativeAxis(nativeDir, privateDir, method, axis, deep)
-	return report, err
-}
-
 type optimizedValues struct {
 	SNI         string `json:"sni"`
 	Fingerprint string `json:"fingerprint"`
@@ -269,7 +263,7 @@ type optimizedProtocol struct {
 }
 
 func OptimizeAetherProtocol(nativeDir, privateDir, method string, deep bool) (string, error) {
-	report, best, err := compareAetherNativeAxis(nativeDir, privateDir, method, "route", deep)
+	report, best, err := compareAetherNativeRoute(nativeDir, privateDir, method, deep)
 	if err != nil {
 		return "", err
 	}
@@ -422,36 +416,11 @@ func axisVariants(p aether.Profile, o tlsshape.Options, axis string) []aether.Pr
 	return out
 }
 
-func comparisonAxisProfiles(profiles []aether.Profile, o tlsshape.Options, method, axis string, limit int) ([]aether.Profile, int) {
-	var out []aether.Profile
-	for _, p := range profiles {
-		if p.Method() != method {
-			continue
-		}
-		out = axisVariants(p, o, axis)
-		if len(out) != 0 {
-			break
-		}
-	}
-	if len(out) == 0 {
-		return nil, 0
-	}
-	return out[:min(limit, len(out))], max(0, len(out)-limit)
-}
-
-func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bool) (string, *nativeComparisonSample, error) {
+func compareAetherNativeRoute(nativeDir, privateDir, method string, deep bool) (string, *nativeComparisonSample, error) {
 	switch method {
 	case "auto", "masque-h2", "masque-h3", "wireguard", "gool-h2", "gool-h3", "mim-h2", "mim-h3", "wiw":
 	default:
 		return "", nil, errors.New("unsupported comparison transport")
-	}
-	switch axis {
-	case "route", "sni", "fingerprint", "fragment", "opener", "nat64", "mtu":
-	default:
-		return "", nil, errors.New("unsupported comparison axis")
-	}
-	if axis != "route" && currentAetherTLS().Transport.Routes.CustomTLS() && method != "wireguard" {
-		return "", nil, errors.New("test the saved custom TLS or upstream route rather than changing an individual axis")
 	}
 	if !calibrateMu.TryLock() {
 		return "", nil, errors.New("another Aether measurement is running")
@@ -472,23 +441,11 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 	if deep {
 		budget, limit, attemptBudget = 8*time.Minute, 8, 50*time.Second
 	}
-	if axis == "sni" && deep {
-		budget, limit, attemptBudget = 20*time.Minute, len(tlsshape.DiagnosticSNIs), 45*time.Second
-	}
-	if axis == "nat64" && deep {
-		limit = 6
-	}
 	nested := strings.HasPrefix(method, "gool-") || strings.HasPrefix(method, "mim-") || method == "wiw"
 	if nested {
 		budget, limit, attemptBudget = 4*time.Minute, 2, 105*time.Second
 		if deep {
 			budget, limit, attemptBudget = 8*time.Minute, 4, 105*time.Second
-			switch axis {
-			case "nat64", "fingerprint", "fragment":
-				budget, limit = 12*time.Minute, 6
-			case "sni":
-				budget, limit = 45*time.Minute, len(tlsshape.DiagnosticSNIs)
-			}
 		}
 	}
 	parent, cancel := context.WithCancel(context.Background())
@@ -527,20 +484,14 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 		}
 	}
 	manifest, manifestErr := aether.AndroidBundleManifest()
-	measureMTU := axis == "route" && deep && manifestErr == nil && tlsshape.SupportsModernCore(manifest.Version) &&
+	measureMTU := deep && manifestErr == nil && tlsshape.SupportsModernCore(manifest.Version) &&
 		(method == "masque-h2" || method == "gool-h2") &&
 		currentAetherTLS().Transport.Routes.MTUForTransport(method) == ""
 	scanLimit := limit
 	if measureMTU {
 		scanLimit -= 2
 	}
-	if axis != "route" {
-		var remaining int
-		profiles, remaining = comparisonAxisProfiles(ready, currentAetherTLS(), method, axis, scanLimit)
-		if remaining > 0 {
-			untested = append(untested, fmt.Sprintf("%d additional %s candidates", remaining, axis))
-		}
-	} else if currentAetherTLS().Transport.Routes.CustomTLS() {
+	if currentAetherTLS().Transport.Routes.CustomTLS() {
 		profiles = ready[:min(scanLimit, len(ready))]
 	} else if method == "masque-h2" {
 		profiles, untested = comparisonSNICandidatesLimit(ready, currentAetherTLS().SNI, scanLimit)
@@ -550,13 +501,11 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 	if len(profiles) == 0 {
 		return "", nil, errors.New("no compatible candidates; check saved settings, set the tested option to Auto, and connect the selected transport once first")
 	}
-	if axis == "route" {
-		if saved, ok := freshNativeHint(privateDir, nativeMeasuredKey(key, method)); ok {
-			previous := restoreMeasuredAxisCandidate(ready, privateDir, key, method, currentAetherTLS())
-			previous = restoreMeasuredSNICandidate(previous, privateDir, key, currentAetherTLS().SNI)
-			previous = restoreMeasuredMTUCandidate(previous, privateDir, key, method, currentAetherTLS().SNI)
-			profiles = includePreviousComparisonWinner(profiles, previous, saved.ID, scanLimit)
-		}
+	if saved, ok := freshNativeHint(privateDir, nativeMeasuredKey(key, method)); ok {
+		previous := restoreMeasuredAxisCandidate(ready, privateDir, key, method, currentAetherTLS())
+		previous = restoreMeasuredSNICandidate(previous, privateDir, key, currentAetherTLS().SNI)
+		previous = restoreMeasuredMTUCandidate(previous, privateDir, key, method, currentAetherTLS().SNI)
+		profiles = includePreviousComparisonWinner(profiles, previous, saved.ID, scanLimit)
 	}
 	transferCandidates := len(profiles)
 	if measureMTU {
@@ -730,26 +679,4 @@ func compareAetherNativeAxis(nativeDir, privateDir, method, axis string, deep bo
 		return "", nil, fmt.Errorf("native comparison winner could not be saved: %w", err)
 	}
 	return strings.Join(lines, "\n") + "\nSaved sampled winner for " + method + ": " + comparisonLabel(best.profile) + ". Revalidation required on connection.", &best, nil
-}
-
-// AetherTLSCapabilities reports the exact APK binary's advertised options.
-// It does not enable new options or claim their values work on this network.
-func AetherTLSCapabilities(nativeDir string) (string, error) {
-	paths, err := aether.AndroidBundlePaths(nativeDir, runtime.GOARCH)
-	if err != nil {
-		return "", err
-	}
-	known, err := aether.InspectOptions(context.Background(), paths.Aether)
-	if err != nil {
-		return "", err
-	}
-	lines := []string{"PattNG Aether " + paths.Version}
-	for _, flag := range []string{"--tls-ciphers", "--tls13-ciphers", "--tls-groups", "--tls-key-shares", "--tls-sigalgs", "--tls-cert-compression", "--tls-alps", "--enable-ech-grease", "--disable-extension-permutation", "--tls-verify", "--masque-sni", "--handshake-via", "--nat64", "--opener", "--exit-loc", "--exit-loc-secs"} {
-		state := "not advertised"
-		if known[flag] {
-			state = "available"
-		}
-		lines = append(lines, flag+": "+state)
-	}
-	return strings.Join(lines, "\n"), nil
 }

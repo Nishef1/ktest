@@ -141,53 +141,6 @@ func TestCDNScanBlocksAllConnectionModes(t *testing.T) {
 	}
 }
 
-func TestManualTLSCalibrationReservesOfflineOperations(t *testing.T) {
-	StopProxy()
-	defer StopProxy()
-	release, err := beginManualTLSCalibration()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if release != nil {
-			release()
-		}
-	}()
-	if _, err := beginManualTLSCalibration(); err == nil {
-		t.Fatal("duplicate manual calibration accepted")
-	}
-	if _, err := StartProxy("balanced"); err == nil || !strings.Contains(err.Error(), "TLS measurement") {
-		t.Fatalf("connection must be refused during TLS calibration: %v", err)
-	}
-	if err := StartCDNScanToFileFamily("cloudflare", "ipv4", 1, t.TempDir()); err == nil {
-		t.Fatal("CDN scan accepted during TLS calibration")
-	}
-	release()
-	release = nil
-	if manualTLSActive.Load() {
-		t.Fatal("calibration reservation leaked")
-	}
-}
-
-func TestManualTLSCalibrationRefusesRunningScan(t *testing.T) {
-	scanMu.Lock()
-	old := scanState
-	scanState.Running = true
-	scanMu.Unlock()
-	defer func() {
-		scanMu.Lock()
-		scanState = old
-		scanMu.Unlock()
-	}()
-	if release, err := beginManualTLSCalibration(); err == nil {
-		release()
-		t.Fatal("TLS calibration accepted during scan")
-	}
-	if manualTLSActive.Load() {
-		t.Fatal("failed calibration acquired reservation")
-	}
-}
-
 func TestManualIdentityWorkExcludesOtherOperations(t *testing.T) {
 	StopProxy()
 	defer StopProxy()
@@ -198,9 +151,6 @@ func TestManualIdentityWorkExcludesOtherOperations(t *testing.T) {
 	defer release()
 	if _, err := beginManualIdentityWork(); err == nil {
 		t.Fatal("duplicate identity operation accepted")
-	}
-	if _, err := beginManualTLSCalibration(); err == nil {
-		t.Fatal("TLS calibration accepted during identity operation")
 	}
 	if _, err := StartProxy("balanced"); err == nil || !strings.Contains(err.Error(), "identity management") {
 		t.Fatalf("connection accepted during identity operation: %v", err)

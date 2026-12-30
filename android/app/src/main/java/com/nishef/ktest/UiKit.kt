@@ -3,7 +3,6 @@ package com.nishef.ktest
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,15 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -51,34 +42,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.nishef.ktest.ui.theme.AppTheme
 import com.nishef.ktest.ui.theme.DesignTokens
-import com.nishef.ktest.ui.theme.LocalAppTheme
 import com.nishef.ktest.ui.theme.LocalNoirColors
 
-/**
- * Legacy static palette, kept so screens that still reference `K.*` compile
- * unchanged and instantly render in Noir. Values are the Noir design tokens;
- * new code should read [LocalNoirColors] instead so it follows the selected
- * theme. Note `mint`/`cyan` were the old primary/secondary accents and now
- * both map to the Noir frost accent — use `LocalNoirColors.current.connected`
- * where the green "connected/good" meaning is intended.
- */
-/**
- * Live theme-aware palette facade: every color property delegates to
- * [LocalNoirColors.current] inside composition, so all screens (`Connect`,
- * `Routes`, `Tools`, `Settings` and dialogs) follow [AppTheme.Glass],
- * [AppTheme.Noir], [AppTheme.Dark] and [AppTheme.Light] automatically.
- * [mono] stays a plain non-composable token.
- */
 internal object K {
     val bg: Color @Composable get() = LocalNoirColors.current.canvas
-    val bgGlow: Color @Composable get() = LocalNoirColors.current.card
     val surface: Color @Composable get() = LocalNoirColors.current.card
     val surfaceHigh: Color @Composable get() = LocalNoirColors.current.surface
     val stroke: Color @Composable get() = LocalNoirColors.current.border
-    val strokeStrong: Color @Composable get() =
-        if (LocalAppTheme.current == AppTheme.Glass) Color(0x45FFFFFF) else LocalNoirColors.current.border
+    val strokeStrong: Color @Composable get() = LocalNoirColors.current.border
     val text: Color @Composable get() = LocalNoirColors.current.textPrimary
     val muted: Color @Composable get() = LocalNoirColors.current.textSecondary
     val faint: Color @Composable get() = LocalNoirColors.current.textSecondary.copy(alpha = 0.85f)
@@ -86,45 +58,19 @@ internal object K {
     val cyan: Color @Composable get() = LocalNoirColors.current.accent
     val amber: Color @Composable get() = LocalNoirColors.current.probing
     val red: Color @Composable get() = LocalNoirColors.current.error
-    val accentBrush: Brush @Composable get() =
-        Brush.linearGradient(listOf(LocalNoirColors.current.accent, LocalNoirColors.current.connected))
     val mono = DesignTokens.monoFontFamily
 }
 
-/**
- * Elastic macOS/iOS Liquid-Glass touch wobble: width and height oscillate on
- * distinct underdamped springs so surfaces swell and rebound like a real
- * liquid droplet on press and release. Non-Glass themes use a crisp subtle scale.
- */
 @Composable
 internal fun Modifier.pressSpring(
     interactionSource: MutableInteractionSource,
-    pressedScale: Float = 0.96f
+    pressedScale: Float = 0.97f
 ): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
-    val isGlass = LocalAppTheme.current == AppTheme.Glass
-    if (isGlass) {
-        // Elastic expand-and-wobble (distinct X/Y underdamped springs).
-        val target = if (pressed) (if (pressedScale < 1f) 1.035f else pressedScale) else 1f
-        val scaleX by animateFloatAsState(
-            targetValue = target,
-            animationSpec = spring(dampingRatio = 0.42f, stiffness = 578f),
-            label = "glassElasticX"
-        )
-        val scaleY by animateFloatAsState(
-            targetValue = target,
-            animationSpec = spring(dampingRatio = 0.34f, stiffness = 288f),
-            label = "glassElasticY"
-        )
-        return graphicsLayer {
-            this.scaleX = scaleX
-            this.scaleY = scaleY
-        }
-    }
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
-        label = "pressSpring"
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 600f),
+        label = "press"
     )
     return graphicsLayer {
         scaleX = scale
@@ -132,57 +78,19 @@ internal fun Modifier.pressSpring(
     }
 }
 
-/** Crisp 1dp inner top-edge refraction lip that gives Liquid-Glass panes physical thickness. */
-internal fun Modifier.glassInnerLip(
-    shape: Shape,
-    color: Color = DesignTokens.glassInnerHighlight,
-    thickness: Dp = 1.dp
-): Modifier = drawWithCache {
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val outer = Path().apply { addOutline(outline) }
-    val shifted = Path().apply {
-        addOutline(outline)
-        translate(Offset(0f, thickness.toPx()))
-    }
-    onDrawWithContent {
-        clipPath(outer) {
-            clipPath(shifted, ClipOp.Difference) { drawRect(color) }
-        }
-        drawContent()
-    }
-}
-
 @Composable
 internal fun Panel(
     modifier: Modifier = Modifier,
-    padding: Dp = DesignTokens.space18,
+    padding: Dp = DesignTokens.space16,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalNoirColors.current
-    val isGlass = LocalAppTheme.current == AppTheme.Glass
-    val shape = RoundedCornerShape(if (isGlass) 26.dp else DesignTokens.radius24)
-    val interaction = remember { MutableInteractionSource() }
-    val scaleMod = if (onClick != null) modifier.pressSpring(interaction, 0.975f) else modifier
-    val baseMod = scaleMod.fillMaxWidth().clip(shape).background(colors.card)
-    val styledMod = if (isGlass) {
-        baseMod
-            .background(DesignTokens.glassCardSheen)
-            .glassInnerLip(shape)
-            .border(DesignTokens.hairline, DesignTokens.glassRimBrush, shape)
-    } else {
-        baseMod.border(DesignTokens.hairline, colors.border, shape)
-    }
+    val shape = RoundedCornerShape(DesignTokens.radius16)
     Column(
-        styledMod
-            .then(
-                if (onClick != null) Modifier.clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onClick
-                ) else Modifier
-            )
+        modifier.fillMaxWidth().clip(shape).background(colors.card)
+            .border(DesignTokens.hairline, colors.cardBorder, shape)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(padding),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.space12),
         content = content
@@ -192,8 +100,8 @@ internal fun Panel(
 @Composable
 internal fun SectionLabel(text: String, color: Color = Color.Unspecified) {
     val colors = LocalNoirColors.current
-    Text(text, color = if (color == Color.Unspecified) colors.accent else color,
-        fontSize = DesignTokens.textBodySmall, letterSpacing = DesignTokens.trackingLabel,
+    Text(text, color = if (color == Color.Unspecified) colors.textSecondary else color,
+        fontSize = DesignTokens.textBodySmall,
         fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
 }
 
@@ -224,14 +132,13 @@ internal fun IconTile(icon: ImageVector, tint: Color = Color.Unspecified, size: 
 internal fun StatusPill(text: String, color: Color, modifier: Modifier = Modifier) {
     Row(
         modifier.clip(CircleShape).background(color.copy(alpha = .12f))
-            .border(DesignTokens.hairline, color.copy(alpha = .25f), CircleShape)
             .padding(horizontal = DesignTokens.space12, vertical = DesignTokens.space6),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(7.dp).background(color, CircleShape))
         Spacer(Modifier.width(DesignTokens.space8))
         Text(text, color = color, fontSize = DesignTokens.textSmall,
-            fontWeight = FontWeight.SemiBold, letterSpacing = DesignTokens.trackingPill)
+            fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -252,17 +159,12 @@ internal fun PrimaryButton(
     enabled: Boolean = true, busy: Boolean = false
 ) {
     val colors = LocalNoirColors.current
-    val isGlass = LocalAppTheme.current == AppTheme.Glass
-    val shape = if (isGlass) CircleShape else RoundedCornerShape(DesignTokens.radius16)
     val active = enabled && !busy
     val interaction = remember { MutableInteractionSource() }
     Box(
-        modifier.pressSpring(interaction, 0.96f).fillMaxWidth().heightIn(min = DesignTokens.buttonHeight).clip(shape)
-            .background(
-                if (active) Brush.linearGradient(listOf(colors.accent, colors.connected))
-                else Brush.linearGradient(listOf(colors.surface, colors.surface))
-            )
-            .then(if (isGlass && active) Modifier.glassInnerLip(shape, Color(0x70FFFFFF)).border(DesignTokens.hairline, DesignTokens.glassRimBrush, shape) else Modifier)
+        modifier.pressSpring(interaction).fillMaxWidth().heightIn(min = DesignTokens.buttonHeight)
+            .clip(RoundedCornerShape(DesignTokens.radius14))
+            .background(if (active) colors.accent else colors.surface)
             .clickable(interactionSource = interaction, indication = null, enabled = active, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -288,18 +190,16 @@ internal fun SecondaryButton(
     tint: Color = Color.Unspecified
 ) {
     val colors = LocalNoirColors.current
-    val isGlass = LocalAppTheme.current == AppTheme.Glass
     val interaction = remember { MutableInteractionSource() }
-    OutlinedButton(
+    Button(
         onClick = onClick, enabled = enabled && !busy,
         interactionSource = interaction,
-        modifier = modifier.pressSpring(interaction, 0.97f).heightIn(min = DesignTokens.touchTarget),
-        shape = if (isGlass) CircleShape else RoundedCornerShape(DesignTokens.radius14),
-        border = BorderStroke(DesignTokens.hairline, if (isGlass) Color(0x38FFFFFF) else colors.border),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = if (isGlass) colors.surface else colors.surface,
+        modifier = modifier.pressSpring(interaction).heightIn(min = DesignTokens.touchTarget),
+        shape = RoundedCornerShape(DesignTokens.radius14),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = colors.surface,
             contentColor = if (tint == Color.Unspecified) colors.textPrimary else tint,
-            disabledContainerColor = colors.card,
+            disabledContainerColor = colors.surface.copy(alpha = .5f),
             disabledContentColor = colors.textSecondary.copy(alpha = .6f))
     ) {
         if (busy) {
@@ -326,7 +226,7 @@ internal fun KField(
         value = value, onValueChange = onValueChange, enabled = enabled,
         singleLine = singleLine, minLines = minLines,
         label = { Text(label) }, modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(DesignTokens.radius14),
+        shape = RoundedCornerShape(DesignTokens.radius12),
         textStyle = TextStyle(fontSize = DesignTokens.textBody,
             fontFamily = if (mono) K.mono else FontFamily.Default),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, autoCorrectEnabled = false),
@@ -351,14 +251,10 @@ internal fun Segmented(
     enabled: Boolean = true
 ) {
     val colors = LocalNoirColors.current
-    val isGlass = LocalAppTheme.current == AppTheme.Glass
-    val shape = if (isGlass) CircleShape else RoundedCornerShape(DesignTokens.radius14)
-    val itemShape = if (isGlass) CircleShape else RoundedCornerShape(DesignTokens.radius10)
+    val itemShape = RoundedCornerShape(DesignTokens.radius10)
     BoxWithConstraints(
-        Modifier.fillMaxWidth().selectableGroup().clip(shape)
-            .background(if (isGlass) colors.surface else colors.canvas)
-            .then(if (isGlass) Modifier.glassInnerLip(shape) else Modifier)
-            .border(DesignTokens.hairline, if (isGlass) DesignTokens.glassRimBrush else Brush.verticalGradient(listOf(colors.border, colors.border)), shape)
+        Modifier.fillMaxWidth().selectableGroup().clip(RoundedCornerShape(DesignTokens.radius14))
+            .background(colors.canvas)
             .padding(DesignTokens.space4)
     ) {
         val rows = when {
@@ -371,11 +267,10 @@ internal fun Segmented(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DesignTokens.space4)) {
                 for ((value, label) in row) {
                     val active = value == selected
-                    val bg by animateColorAsState(if (active) colors.surface else Color.Transparent, label = "seg")
+                    val bg by animateColorAsState(if (active) colors.accent.copy(alpha = .16f) else Color.Transparent, label = "seg")
                     Box(
                         Modifier.weight(1f).heightIn(min = DesignTokens.touchTarget)
                             .clip(itemShape).background(bg)
-                            .then(if (active) Modifier.border(DesignTokens.hairline, if (isGlass) Color(0x3DFFFFFF) else colors.border, itemShape) else Modifier)
                             .selectable(selected = active, enabled = enabled, role = Role.RadioButton) { onSelect(value) }
                             .padding(horizontal = DesignTokens.space4, vertical = DesignTokens.space8),
                         contentAlignment = Alignment.Center
@@ -430,10 +325,9 @@ internal fun Banner(text: String, tone: Tone, onDismiss: (() -> Unit)? = null) {
         Tone.Good -> KIcons.Check
         Tone.Info -> KIcons.Info
     }
-    val shape = RoundedCornerShape(DesignTokens.radius18)
+    val shape = RoundedCornerShape(DesignTokens.radius14)
     Row(
         Modifier.fillMaxWidth().clip(shape).background(color.copy(alpha = .09f))
-            .border(DesignTokens.hairline, color.copy(alpha = .28f), shape)
             .padding(start = DesignTokens.space14, top = DesignTokens.space12,
                 bottom = DesignTokens.space12, end = DesignTokens.space6),
         verticalAlignment = Alignment.Top
@@ -486,7 +380,6 @@ internal fun ResultBadge(ok: Boolean?, text: String) {
     Tag(text, color)
 }
 
-/** Hairline divider in the active theme's border color. */
 @Composable
 internal fun HairlineDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(modifier = modifier, color = LocalNoirColors.current.border,

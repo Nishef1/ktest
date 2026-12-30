@@ -178,9 +178,9 @@ func TestComparisonIncludesPreviousWinnerWithinBudget(t *testing.T) {
 func TestAxisComparisonRestoresOnlyAllowedSNIs(t *testing.T) {
 	o, _ := tlsshape.ParseOptions("auto", "auto", "auto")
 	p := aether.Profile{Label: "H2", Args: []string{"--masque", "--h2"}}
-	candidates, remaining := comparisonAxisProfiles([]aether.Profile{p}, o, "masque-h2", "sni", 3)
-	if len(candidates) != 3 || remaining == 0 || candidates[2].Value("--masque-sni") != tlsshape.SNICandidates[2] {
-		t.Fatalf("unexpected quick SNI scan: %v, %d", candidates, remaining)
+	candidates := axisVariants(p, o, "sni")
+	if len(candidates) < 3 || candidates[2].Value("--masque-sni") != tlsshape.SNICandidates[2] {
+		t.Fatalf("unexpected SNI variants: %v", candidates)
 	}
 	dir := t.TempDir()
 	if err := saveNativeTLSHistory(dir, nativeMeasuredKey("network", "masque-h2"), measuredNativeProfile(candidates[2])); err != nil {

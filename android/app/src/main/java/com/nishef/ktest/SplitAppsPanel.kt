@@ -101,7 +101,6 @@ internal fun SplitAppsPanel(saved: ConnectionOptions, editable: Boolean, canStar
         }
     }
     Panel {
-        SectionLabel("Split tunneling")
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
             value = saved.iranDirect, enabled = editable, role = Role.Checkbox,
             onValueChange = { checked ->

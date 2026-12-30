@@ -1,5 +1,6 @@
 package com.nishef.ktest.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -13,35 +14,22 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 
-/**
- * Semantic colors for the active [AppTheme]. Defaults to Noir so composables
- * rendered outside [NoirTheme] (previews, isolated tests) still get the
- * default palette instead of crashing.
- */
 val LocalNoirColors: ProvidableCompositionLocal<NoirColors> =
-    compositionLocalOf { DesignTokens.noir }
+    compositionLocalOf { DesignTokens.dark }
 
-/** Active [AppTheme] so shared components can opt into translucent glass chrome. */
-val LocalAppTheme: ProvidableCompositionLocal<AppTheme> =
-    compositionLocalOf { AppTheme.Glass }
-
-/**
- * App theme entry point. Provides [LocalNoirColors] for UiKit/screens and a
- * Material3 color scheme, typography and shapes mapped from [DesignTokens],
- * so stock Material components match the token palette in every theme.
- */
 @Composable
 fun NoirTheme(
-    theme: AppTheme = AppTheme.Glass,
+    theme: AppTheme = AppTheme.System,
     content: @Composable () -> Unit
 ) {
-    val colors = DesignTokens.colorsFor(theme)
-    val colorScheme = if (theme == AppTheme.Light) {
+    val dark = theme.isDark(isSystemInDarkTheme())
+    val colors = DesignTokens.colors(dark)
+    val colorScheme = if (!dark) {
         lightColorScheme(
             primary = colors.accent, onPrimary = colors.canvas,
             primaryContainer = colors.surface, onPrimaryContainer = colors.textPrimary,
             secondary = colors.accent, onSecondary = colors.canvas,
-            secondaryContainer = colors.surface, onSecondaryContainer = colors.textPrimary,
+            secondaryContainer = colors.accent.copy(alpha = 0.22f), onSecondaryContainer = colors.accent,
             tertiary = colors.connected, onTertiary = colors.canvas,
             background = colors.canvas, onBackground = colors.textPrimary,
             surface = colors.card, onSurface = colors.textPrimary,
@@ -58,7 +46,7 @@ fun NoirTheme(
             primary = colors.accent, onPrimary = colors.canvas,
             primaryContainer = colors.surface, onPrimaryContainer = colors.textPrimary,
             secondary = colors.accent, onSecondary = colors.canvas,
-            secondaryContainer = colors.surface, onSecondaryContainer = colors.textPrimary,
+            secondaryContainer = colors.accent.copy(alpha = 0.22f), onSecondaryContainer = colors.accent,
             tertiary = colors.connected, onTertiary = colors.canvas,
             background = colors.canvas, onBackground = colors.textPrimary,
             surface = colors.card, onSurface = colors.textPrimary,
@@ -71,7 +59,7 @@ fun NoirTheme(
             scrim = DesignTokens.scrim
         )
     }
-    CompositionLocalProvider(LocalNoirColors provides colors, LocalAppTheme provides theme) {
+    CompositionLocalProvider(LocalNoirColors provides colors) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography(
@@ -114,7 +102,7 @@ fun NoirTheme(
                 extraSmall = RoundedCornerShape(DesignTokens.radius8),
                 small = RoundedCornerShape(DesignTokens.radius10),
                 medium = RoundedCornerShape(DesignTokens.radius14),
-                large = RoundedCornerShape(DesignTokens.radius18),
+                large = RoundedCornerShape(DesignTokens.radius16),
                 extraLarge = RoundedCornerShape(DesignTokens.radius24)
             ),
             content = content

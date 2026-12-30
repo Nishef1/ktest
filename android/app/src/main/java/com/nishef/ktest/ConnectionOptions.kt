@@ -35,9 +35,16 @@ internal data class ConnectionOptions(
     companion object {
         const val DEFAULT_DNS = "94.140.14.14:53"
 
-        fun read(context: Context): ConnectionOptions = from(
-            context.getSharedPreferences("ktest_android", Context.MODE_PRIVATE).all
+        fun read(context: Context, mode: String = "", method: String = ""): ConnectionOptions = forProtocol(
+            context.getSharedPreferences("ktest_android", Context.MODE_PRIVATE).all, mode, method
         )
+
+        internal fun forProtocol(values: Map<String, *>, mode: String, method: String): ConnectionOptions {
+            val shared = from(values)
+            if (mode != "aether" || sharedMethod(method)) return shared
+            val own = (values[protocolPrefKey(method)] as? String)?.let { ProtocolValues.parse(it) }
+            return shared.withProtocolValues((own ?: ProtocolValues.shared(shared)).supportedBy(method))
+        }
 
         internal fun from(values: Map<String, *>): ConnectionOptions {
             fun string(key: String, default: String) = values[key] as? String ?: default

@@ -1,5 +1,8 @@
 package com.nishef.ktest
 
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
 import android.Manifest
 import android.app.Activity
 import android.content.ClipData
@@ -19,17 +22,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,15 +38,12 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -60,8 +56,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nishef.ktest.ui.theme.AppTheme
-import com.nishef.ktest.ui.theme.DesignTokens
-import com.nishef.ktest.ui.theme.LocalAppTheme
 import com.nishef.ktest.ui.theme.LocalNoirColors
 import com.nishef.ktest.ui.theme.NoirTheme
 import kotlinx.coroutines.CancellationException
@@ -80,29 +74,21 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Theme is read before the first frame so edge-to-edge bars match
-        // the canvas (Noir by default) instead of flashing a scrim color.
         val themePrefs = getSharedPreferences("ktest_android", Context.MODE_PRIVATE)
         val initialTheme = AppTheme.fromPref(themePrefs.getString("app_theme", null))
-        val canvas = DesignTokens.colorsFor(initialTheme).canvas.toArgb()
-        if (initialTheme == AppTheme.Light) {
-            enableEdgeToEdge(
-                statusBarStyle = SystemBarStyle.light(canvas, canvas),
-                navigationBarStyle = SystemBarStyle.light(canvas, canvas)
-            )
-        } else {
-            enableEdgeToEdge(
-                statusBarStyle = SystemBarStyle.dark(canvas),
-                navigationBarStyle = SystemBarStyle.dark(canvas)
-            )
-        }
+        enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
         val appState = ViewModelProvider(this)[KTestActivityState::class.java]
         setContent {
-            // Hoisted theme state: the Settings switcher changes it live
-            // and persists AppTheme.prefValue under "app_theme".
             var appTheme by remember { mutableStateOf(initialTheme) }
+            val dark = appTheme.isDark(isSystemInDarkTheme())
+            DisposableEffect(dark) {
+                val clear = android.graphics.Color.TRANSPARENT
+                val style = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                onDispose {}
+            }
             NoirTheme(appTheme) {
                 KTestApp(appState, appTheme) { next ->
                     appTheme = next
@@ -117,8 +103,7 @@ internal class KTestActivityState(application: android.app.Application) : Androi
     val tools = ToolsState()
     val settings = SettingsState(application.getSharedPreferences("ktest_android", Context.MODE_PRIVATE))
     val routeTargets = RouteTargetsState()
-    // Pending UI commands survive Activity recreation, just like the service.
-    // These flags only describe command delivery, not actual tunnel health.
+    val protocols = ProtocolsState()
     var connecting by mutableStateOf(false)
     var disconnecting by mutableStateOf(false)
     var connectRequestedAt by mutableLongStateOf(0L)
@@ -129,11 +114,6 @@ internal class KTestActivityState(application: android.app.Application) : Androi
     var error by mutableStateOf<String?>(null)
 }
 
-
-// A saved native method can disappear after a core upgrade or a mode change.
-// Validate it against the same Go-owned method catalog used by the selector.
-// Falling back to Auto never switches the user to another backend: Go's
-// Aether/Psiphon/Tor mode policies enforce the actual permitted protocols.
 private fun validNativeMethod(mode: String, saved: String): String {
     if (mode == "sni-spoof") return saved.takeUnless { it == "auto" }.orEmpty()
     if (mode == "lantern" || mode == "mozilla") return saved.trim().uppercase().takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } } ?: "auto"
@@ -155,18 +135,16 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     val prefs = remember { context.getSharedPreferences("ktest_android", Context.MODE_PRIVATE) }
     val scope = appState.viewModelScope
     var tab by rememberSaveable { mutableIntStateOf(TAB_CONNECT) }
-    var routesSection by rememberSaveable { mutableStateOf(ROUTES_SECTION_PLAN) }
-    var settingsCategory by rememberSaveable { mutableIntStateOf(-1) }
-    var shapingEntry by rememberSaveable { mutableStateOf("sni") }
-    var fromConnectTuning by rememberSaveable { mutableStateOf(false) }
+    var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    var openProtocol by rememberSaveable { mutableStateOf("") }
     fun selectTab(next: Int) {
-        if (fromConnectTuning || (next == TAB_SETTINGS && tab == TAB_SETTINGS)) {
-            settingsCategory = -1
-            fromConnectTuning = false
-        }
+        if (next == tab && next == TAB_SETTINGS) settingsPage = null
+        if (next == tab && next == TAB_PROTOCOLS) openProtocol = ""
         tab = next
     }
     BackHandler(enabled = tab != TAB_CONNECT) { selectTab(TAB_CONNECT) }
+    BackHandler(enabled = tab == TAB_SETTINGS && settingsPage != null) { settingsPage = null }
+    BackHandler(enabled = tab == TAB_PROTOCOLS && openProtocol.isNotEmpty()) { openProtocol = "" }
     val scrolls = listOf(rememberScrollState(), rememberScrollState(), rememberScrollState(), rememberScrollState())
     val pageState = rememberSaveableStateHolder()
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -179,8 +157,6 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     }
     var upstream by remember { mutableStateOf(prefs.getString("upstream_$modeId", "") ?: "") }
     var nativeMethod by remember { mutableStateOf(validNativeMethod(modeId, prefs.getString("method_$modeId", "auto") ?: "auto")) }
-    // Never call Go/JNI status APIs synchronously during composition: the VPN
-    // capability check may inspect or recover native packet adapters.
     var status by remember { mutableStateOf(JSONObject()) }
     var connecting by appState::connecting
     var disconnecting by appState::disconnecting
@@ -206,30 +182,25 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     val tools = appState.tools
     val settings = appState.settings
     val routeTargets = appState.routeTargets
+    val protocols = appState.protocols
     val proxySnapshot by ProxyService.snapshot.collectAsStateWithLifecycle()
     val serviceConnectionState = proxySnapshot.connectionState
     val exitReport = proxySnapshot.verifiedExitReport
     val exitBusy = proxySnapshot.exitCheckInProgress
     val exitError = proxySnapshot.exitCheckError
     val serviceTransitioning = serviceConnectionState in setOf("connecting", "recovering", "verifying", "activating_vpn", "disconnecting")
-    // A listening Go SOCKS port is not a verified exit. The owning service
-    // distinguishes connected and limited after a real HTTPS IP preflight.
     val running = serviceConnectionState in setOf("connected", "limited")
-    // Active service inputs take precedence over editable persisted settings.
     val activeMode = modes.firstOrNull { it.id == (proxySnapshot.activeSettings?.mode ?: modeId) } ?: modes.first()
     val effectiveCoverage = proxySnapshot.activeSettings?.let {
         it.requestedCoverage
     } ?: coverage
     val scanBusy = tools.cdnMonitoring || tools.cdnStarting || tools.cdnStatus.optBoolean("running")
-    val offline = !settings.connectionTaskBusy && !tools.networkTaskBusy && !scanBusy && !routeTargets.busy && !running && !connecting && !disconnecting && !connectAfterConsent &&
+    val offline = !protocols.busy && !settings.connectionTaskBusy && !tools.networkTaskBusy && !scanBusy && !routeTargets.busy && !running && !connecting && !disconnecting && !connectAfterConsent &&
         !serviceTransitioning && canStartNativeSession(proxySnapshot, vpnSnapshot)
-    // Failure to read a diagnostic status must not make Fast unusable.
-    // Go independently checks whether an active scan is incompatible with startup.
-    val connectBlocked = routeTargets.busy || scanBusy || settings.connectionTaskBusy || tools.networkTaskBusy ||
+    val connectBlocked = protocols.busy || routeTargets.busy || scanBusy || settings.connectionTaskBusy || tools.networkTaskBusy ||
         proxySnapshot.cleanupPending || vpnSnapshot.cleanupPending
-    // Recheck actual state at invocation, not only a potentially stale enabled flag.
     val canStartOffline: () -> Boolean = {
-        !settings.connectionTaskBusy && !tools.networkTaskBusy && !tools.cdnStarting && !tools.cdnMonitoring &&
+        !protocols.busy && !settings.connectionTaskBusy && !tools.networkTaskBusy && !tools.cdnStarting && !tools.cdnMonitoring &&
             !tools.cdnStatus.optBoolean("running") && !routeTargets.busy &&
             !connecting && !disconnecting && !connectAfterConsent &&
             canStartNativeSession(ProxyService.snapshot.value, KTestVpnService.snapshot.value)
@@ -298,38 +269,32 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             .setPrimaryClip(ClipData.newPlainText("KTest", text))
     }
-    val selectProtocol: (String, String, String?) -> Unit = { pickedMode, pickedMethod, pickedSni ->
-        if (offline && !routeTargets.busy) {
-            modeId = pickedMode
-            upstream = prefs.getString("upstream_$pickedMode", "") ?: ""
-            val resolved = validNativeMethod(pickedMode, pickedMethod)
-            nativeMethod = resolved
+    val selectProtocol: (ProtocolItem) -> Unit = { item ->
+        if (offline) {
+            modeId = item.mode
+            upstream = prefs.getString("upstream_${item.mode}", "") ?: ""
+            val wanted = if (item.mode == "aether") item.method
+                else prefs.getString("method_${item.mode}", "auto") ?: "auto"
+            nativeMethod = validNativeMethod(item.mode, wanted)
             prefs.edit()
-                .putString("mode", pickedMode)
-                .putString("method_$pickedMode", resolved)
+                .putString("mode", item.mode)
+                .putString("method_${item.mode}", nativeMethod)
                 .apply()
-            settings.tls.quickError = ""
-            settings.tls.quickMessage = ""
             error = null
             ProxyService.lastError = null
-            if (pickedSni != null) {
-                settings.tls.quickSni = pickedSni
-                if (!settings.tls.saveQuickOptions(prefs, resolved)) {
-                    error = settings.tls.quickError
-                } else if (settings.tls.savedSni != pickedSni) {
-                    error = "Server name $pickedSni was not applied: shaping is off or ECH is required."
-                }
-                settings.tls.quickSni = null
-            }
-            selectTab(TAB_CONNECT)
         }
     }
+    val protocolList = remember {
+        protocolItems(modes, runCatching {
+            val methods = JSONObject(Mobilebridge.aetherProfileCatalog("aether", "auto")).getJSONArray("methods")
+            (0 until methods.length()).map { methods.getJSONObject(it).getString("id") }
+        }.getOrDefault(listOf("auto")))
+    }
+    val protocolScroll = remember(openProtocol) { androidx.compose.foundation.ScrollState(0) }
     val openUrl: (String) -> Unit = { url ->
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     }
 
-    // Local flags bridge asynchronous Android command delivery only.
-    // Service snapshots own actual connection state, not native diagnostic JSON.
     LaunchedEffect(serviceConnectionState, vpnState, proxySnapshot.lastError, vpnSnapshot.lastError) {
         val terminal = serviceConnectionState in setOf("disconnected", "failed")
         val vpnTerminal = vpnState in setOf("disconnected", "failed", "revoked")
@@ -343,7 +308,6 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                 }
             }
             connecting && connectRequestedAt > 0L && terminal && proxySnapshot.lastError == null -> {
-                // ACTION_CONNECT has not yet been acknowledged.
             }
             else -> {
                 connecting = false
@@ -358,7 +322,6 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
         }
     }
 
-    // One bounded timer per command, rather than repeating polls.
     LaunchedEffect(connectRequestedAt) {
         if (connectRequestedAt > 0L) {
             delay((15_000L - (android.os.SystemClock.elapsedRealtime() - connectRequestedAt)).coerceAtLeast(0L))
@@ -382,18 +345,6 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
         }
     }
 
-    // Settings gets one local report when opened or a session activates;
-    // no recurring network probe or Settings polling is introduced.
-    LaunchedEffect(tab, proxySnapshot.activeSettings) {
-        if (tab == TAB_SETTINGS && proxySnapshot.activeSettings != null) {
-            try { status = withContext(Dispatchers.IO) { JSONObject(Mobilebridge.proxyStatus()) } }
-            catch (e: CancellationException) { throw e }
-            catch (_: Exception) { status = JSONObject() }
-        }
-    }
-
-    // Native startup details and counters are display-only telemetry. The Go
-    // bridge exposes a pull API for them. Never sample while idle or off-screen.
     if (tab == TAB_CONNECT && (running || serviceTransitioning)) {
         WhileVisible {
             while (isActive) {
@@ -405,7 +356,6 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                     null
                 }
                 if (fresh != null && fresh.toString() != status.toString()) status = fresh
-                // Sample fast during startup transitions; ease off to 10s while connected to save battery.
                 delay(if (serviceTransitioning) 2_000L else 10_000L)
             }
         }
@@ -478,57 +428,6 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     }
 
     Box(Modifier.fillMaxSize().background(LocalNoirColors.current.canvas)) {
-        val isGlass = LocalAppTheme.current == AppTheme.Glass
-        val themeColors = LocalNoirColors.current
-        // Layered liquid-glass ambient backdrop gives frosted cards real depth.
-        val glow by animateColorAsState(
-            when (linkState) {
-                LinkState.Active -> themeColors.connected
-                LinkState.Connecting -> themeColors.accent
-                else -> if (isGlass) DesignTokens.glassAmbientTop else K.bgGlow
-            },
-            tween(280), label = "glow"
-        )
-        Box(Modifier.fillMaxWidth().height(500.dp).background(
-            Brush.verticalGradient(listOf(glow.copy(alpha = when {
-                linkState == LinkState.Active || linkState == LinkState.Connecting -> if (isGlass) .34f else .14f
-                isGlass -> .58f
-                else -> .9f
-            }), Color.Transparent))
-        ))
-        if (isGlass) {
-            // Rich layered chromatic lagoon orbs behind smoked translucent glass panes.
-            val orbColor = if (linkState == LinkState.Active) themeColors.connected else DesignTokens.glassAmbientTop
-            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                drawCircle(
-                    Brush.radialGradient(
-                        listOf(orbColor.copy(alpha = 0.44f), Color.Transparent),
-                        center = androidx.compose.ui.geometry.Offset(size.width * 0.18f, size.height * 0.14f),
-                        radius = size.maxDimension * 0.56f
-                    ),
-                    radius = size.maxDimension * 0.56f,
-                    center = androidx.compose.ui.geometry.Offset(size.width * 0.18f, size.height * 0.14f)
-                )
-                drawCircle(
-                    Brush.radialGradient(
-                        listOf(DesignTokens.glassAmbientMid.copy(alpha = 0.34f), Color.Transparent),
-                        center = androidx.compose.ui.geometry.Offset(size.width * 0.88f, size.height * 0.46f),
-                        radius = size.maxDimension * 0.50f
-                    ),
-                    radius = size.maxDimension * 0.50f,
-                    center = androidx.compose.ui.geometry.Offset(size.width * 0.88f, size.height * 0.46f)
-                )
-                drawCircle(
-                    Brush.radialGradient(
-                        listOf(themeColors.accent.copy(alpha = 0.24f), Color.Transparent),
-                        center = androidx.compose.ui.geometry.Offset(size.width * 0.32f, size.height * 0.90f),
-                        radius = size.maxDimension * 0.48f
-                    ),
-                    radius = size.maxDimension * 0.48f,
-                    center = androidx.compose.ui.geometry.Offset(size.width * 0.32f, size.height * 0.90f)
-                )
-            }
-        }
         Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
             if (wideNavigation) {
                 NavigationRail(
@@ -559,8 +458,9 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                 Column(
                     Modifier.widthIn(max = 720.dp).fillMaxSize().then(
                         if (page == TAB_SETTINGS) Modifier.padding(horizontal = gutter)
-                        else Modifier.verticalScroll(scrolls[page]).padding(horizontal = gutter)
-                            .padding(top = 8.dp, bottom = 24.dp)
+                        else Modifier.verticalScroll(
+                            if (page == TAB_PROTOCOLS && openProtocol.isNotEmpty()) protocolScroll else scrolls[page]
+                        ).padding(horizontal = gutter).padding(top = 8.dp, bottom = 24.dp)
                     )
                 ) {
                     when (page) {
@@ -568,55 +468,28 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                             activeMode = activeMode, state = linkState, status = status,
                             exitReport = exitReport, exitBusy = exitBusy, exitError = exitError,
                             servicePhase = serviceConnectionState, connectedAt = proxySnapshot.connectedAt,
-                            upstream = proxySnapshot.activeSettings?.requestedUpstream ?: connectionUpstream(activeMode.id, upstream),
-                            onUpstream = { if (offline) { upstream = it; prefs.edit().putString("upstream_$modeId", it).apply() } },
                             nativeMethod = proxySnapshot.activeSettings?.requestedMethod ?: nativeMethod,
-                            onNativeMethod = {
-                                if (offline) {
-                                    nativeMethod = it
-                                    prefs.edit().putString("method_$modeId", it).apply()
-                                    settings.tls.quickError = ""
-                                    settings.tls.quickMessage = ""
-                                }
-                            },
+                            upstream = proxySnapshot.activeSettings?.requestedUpstream ?: connectionUpstream(activeMode.id, upstream),
                             error = error, onDismissError = { error = null; ProxyService.lastError = null },
                             connectBlocked = connectBlocked, scanBusy = scanBusy,
                             routeReport = routeReport.takeIf { appState.routeReportSession == proxySnapshot.connectedAt && running }, checkingRoute = checkingRoute,
                             onCheckRoute = checkSites,
-                            onMode = {
-                                if (offline && !routeTargets.busy) {
-                                    modeId = it
-                                    upstream = prefs.getString("upstream_$it", "") ?: ""
-                                    nativeMethod = validNativeMethod(it, prefs.getString("method_$it", "auto") ?: "auto")
-                                    prefs.edit().putString("mode", it).apply()
-                                    error = null
-                                    ProxyService.lastError = null
-                                }
-                            },
                             coverage = effectiveCoverage, vpnActive = vpnState == "tun_running_unverified",
                             vpnReport = vpnCapability, ipv6RouteInstalled = vpnSnapshot.ipv6RouteInstalled,
-                            destinationFamily = proxySnapshot.activeSettings?.family ?: destinationFamily,
-                            onDestinationFamily = { value ->
-                                if (offline) {
-                                    destinationFamily = value
-                                    prefs.edit().putString("destination_family", value).apply()
-                                }
-                            },
                             onCoverage = {
                                 if (offline) {
                                     coverage = it
                                     prefs.edit().putString("coverage", it).apply()
                                 }
                             },
+                            destinationFamily = proxySnapshot.activeSettings?.family ?: destinationFamily,
                             onPower = {
                                 error = null
                                 when (linkState) {
                                     LinkState.Active, LinkState.Connecting -> {
                                         if (connectAfterConsent) {
-                                            // Ignore a late permission grant after canceling the request.
                                             connectAfterConsent = false
                                         } else {
-                                            // Animate immediately; service teardown runs asynchronously.
                                             disconnecting = true
                                             disconnectRequestedAt = android.os.SystemClock.elapsedRealtime()
                                             connecting = false
@@ -635,86 +508,78 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                                     LinkState.Disconnecting -> Unit
                                     LinkState.Idle, LinkState.Unavailable -> {
                                         if (activeMode.available && !connectBlocked && canStartOffline()) {
-                                            val saved = startWithSavedAetherOptions(
-                                                save = { activeMode.id != "aether" || settings.tls.saveQuickOptions(prefs, nativeMethod) },
-                                                start = {
-                                                    val consent = if (effectiveCoverage != "proxy") VpnService.prepare(context) else null
-                                                    if (consent != null) {
-                                                        connectAfterConsent = true
-                                                        vpnConsent.launch(consent)
-                                                    } else launchConnect()
-                                                }
-                                            )
-                                            if (!saved) error = settings.tls.quickError
+                                            val consent = if (effectiveCoverage != "proxy") VpnService.prepare(context) else null
+                                            if (consent != null) {
+                                                connectAfterConsent = true
+                                                vpnConsent.launch(consent)
+                                            } else launchConnect()
                                         } else if (connectBlocked) {
-                                            error = "Finish the current route task before connecting."
+                                            error = "Finish the current test or route task before connecting."
                                         }
                                     }
                                 }
                             },
                             onCopy = copy,
-                            shaping = settings.tls,
-                            onShaping = { axis ->
-                                shapingEntry = axis
-                                fromConnectTuning = true
-                                settingsCategory = 10
-                                tab = TAB_SETTINGS
-                            },
-                            onSaveAether = {
-                                if (canStartOffline()) settings.tls.saveQuickOptions(prefs, nativeMethod)
-                            },
-                            onOpenRoutes = { section ->
-                                routesSection = section
-                                selectTab(TAB_ROUTES)
-                            },
-                            onSelectProtocol = selectProtocol
+                            onOpenProtocol = {
+                                openProtocol = protocolList.firstOrNull {
+                                    it.mode == activeMode.id && (it.mode != "aether" || it.method == nativeMethod)
+                                }?.id.orEmpty()
+                                tab = TAB_PROTOCOLS
+                            }
                         )
-                        TAB_ROUTES -> RoutesScreen(
-                            section = routesSection,
-                            onSectionChange = { routesSection = it },
-                            routeTargets = routeTargets, scope = scope, privateDir = privateDir,
-                            targetsEditable = offline, canStart = canStartOffline,
-                            caFingerprint = settings.caReport?.optString("fingerprint").orEmpty(),
-                            preferences = prefs,
-                            activeMode = activeMode.id,
-                            activeMethod = proxySnapshot.activeSettings?.requestedMethod ?: nativeMethod,
-                            onSelectProtocol = selectProtocol
-                        )
+                        TAB_PROTOCOLS -> {
+                            val item = protocolList.firstOrNull { it.id == openProtocol }
+                            if (item == null) {
+                                ProtocolList(protocolList, modeId, nativeMethod, protocols, scope,
+                                    editable = offline || protocols.busy, onSelect = selectProtocol,
+                                    onOpen = { openProtocol = it.id })
+                            } else {
+                                key(item.id) {
+                                    ProtocolPage(
+                                        item = item,
+                                        selected = item.mode == modeId && (item.mode != "aether" || item.method == nativeMethod),
+                                        state = protocols, scope = scope, preferences = prefs,
+                                        editable = offline || protocols.busy, linkState = linkState,
+                                        methodSetting = if (item.mode == modeId) nativeMethod
+                                            else validNativeMethod(item.mode, prefs.getString("method_${item.mode}", "auto") ?: "auto"),
+                                        onMethodSetting = { value ->
+                                            if (offline) {
+                                                if (item.mode == modeId) nativeMethod = value
+                                                prefs.edit().putString("method_${item.mode}", value).apply()
+                                                protocols.revision++
+                                            }
+                                        },
+                                        upstream = upstream.takeIf { item.mode == modeId }
+                                            ?: prefs.getString("upstream_${item.mode}", "").orEmpty(),
+                                        onUpstream = { value ->
+                                            if (offline) {
+                                                if (item.mode == modeId) upstream = value
+                                                prefs.edit().putString("upstream_${item.mode}", value).apply()
+                                                protocols.revision++
+                                            }
+                                        },
+                                        onUse = { selectProtocol(item) },
+                                        onBack = { openProtocol = "" }
+                                    )
+                                }
+                            }
+                        }
                         TAB_TOOLS -> ToolsScreen(tools, scope, copy, offlineAllowed = offline,
                             scanAllowed = offline && !routeTargets.busy,
                             canStart = canStartOffline)
                         else -> SettingsScreen(
                             s = settings, scope = scope,
-                            routeTargets = routeTargets, targetsEditable = offline, canStart = canStartOffline,
                             nativeLibraryDir = context.applicationInfo.nativeLibraryDir,
-                            active = proxySnapshot.activeSettings, coreStatus = status,
-                            serviceState = serviceConnectionState,
-                            onRefreshCore = {
-                                scope.launch {
-                                    try {
-                                        status = withContext(Dispatchers.IO) { JSONObject(Mobilebridge.proxyStatus()) }
-                                    } catch (e: CancellationException) { throw e }
-                                    catch (_: Exception) { status = JSONObject() }
-                                }
-                            },
-                            vpn = vpnCapability, vpnServiceState = vpnState, ipv6RouteInstalled = vpnSnapshot.ipv6RouteInstalled,
-                            vpnError = vpnSnapshot.lastError,
+                            routeTargets = routeTargets, targetsEditable = offline, canStart = canStartOffline,
                             openUrl = openUrl,
-                            category = settingsCategory,
-                            shapingEntry = shapingEntry,
-                            fromConnectTuning = fromConnectTuning,
-                            onCategoryChange = { next ->
-                                if (next == -1 && fromConnectTuning) selectTab(TAB_CONNECT)
-                                else {
-                                    if (next == 10 && settingsCategory != 10) shapingEntry = "sni"
-                                    settingsCategory = next
+                            page = settingsPage, onPage = { settingsPage = it },
+                            theme = appTheme, onThemeChange = onThemeChange,
+                            destinationFamily = destinationFamily,
+                            onDestinationFamily = { value ->
+                                if (offline) {
+                                    destinationFamily = value
+                                    prefs.edit().putString("destination_family", value).apply()
                                 }
-                            },
-                            theme = appTheme,
-                            onThemeChange = onThemeChange,
-                            onOpenRoutes = { section ->
-                                routesSection = section
-                                selectTab(TAB_ROUTES)
                             }
                         )
                     }
@@ -722,8 +587,6 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                 }
                 }
             }
-            // Reserve the tab bar's actual measured height rather than overlaying
-            // scrollable controls. It can grow with accessibility font scaling.
             if (!wideNavigation && !keyboardVisible) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     BottomNav(tab, { selectTab(it) }, Modifier.widthIn(max = 720.dp))
@@ -759,78 +622,36 @@ private fun Header(state: LinkState, proxy: ProxyServiceSnapshot, vpn: VpnServic
 }
 
 private val navigationItems = appTabLabels.zip(
-    listOf(KIcons.Power, KIcons.Route, KIcons.Wrench, KIcons.Settings))
+    listOf(KIcons.Power, KIcons.Shield, KIcons.Wrench, KIcons.Settings))
 
 @Composable
 private fun BottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
     val colors = LocalNoirColors.current
-    val isGlass = LocalAppTheme.current == AppTheme.Glass
-    val shape = if (isGlass) CircleShape else RoundedCornerShape(26.dp)
-    val itemShape = if (isGlass) CircleShape else RoundedCornerShape(20.dp)
-    val containerMod = modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-        .padding(horizontal = 18.dp, vertical = 10.dp).fillMaxWidth()
-        .selectableGroup().clip(shape).background(if (isGlass) colors.surface else K.surface)
-    val rimMod = if (isGlass) {
-        containerMod
-            .background(DesignTokens.glassCardSheen)
-            .glassInnerLip(shape)
-            .border(DesignTokens.hairline, DesignTokens.glassRimBrush, shape)
-            .padding(5.dp)
-    } else {
-        containerMod.border(1.dp, colors.border, shape).padding(5.dp)
-    }
-    BoxWithConstraints(rimMod) {
-        val count = navigationItems.size.coerceAtLeast(1)
-        val slotWidth = maxWidth / count
-        val targetX = slotWidth * selected
-        // Dual-edge elastic droplet indicator: front edge leads, back edge trails and snaps!
-        val edgeA by androidx.compose.animation.core.animateDpAsState(
-            targetValue = targetX,
-            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 430f),
-            label = "navDropA"
-        )
-        val edgeB by androidx.compose.animation.core.animateDpAsState(
-            targetValue = targetX,
-            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 195f),
-            label = "navDropB"
-        )
-        val dropLeft = minOf(edgeA, edgeB)
-        val dropWidth = (maxOf(edgeA, edgeB) - dropLeft) + slotWidth
-        val isLight = LocalAppTheme.current == AppTheme.Light
-        val activePillBg = when {
-            isLight -> Color(0xFF14181E)
-            isGlass -> Color(0xF0FFFFFF)
-            else -> Color(0xFFF5F6FA)
-        }
-        // Elastic sliding capsule droplet behind the tab icons.
-        Box(
-            Modifier
-                .offset(x = dropLeft)
-                .width(dropWidth)
-                .height(54.dp)
-                .clip(itemShape)
-                .background(activePillBg)
-                .then(if (isGlass) Modifier.glassInnerLip(itemShape, Color(0x88FFFFFF)) else Modifier)
-        )
-        Row(Modifier.fillMaxWidth()) {
-            for ((index, item) in navigationItems.withIndex()) {
-                val active = index == selected
-                val interaction = remember { MutableInteractionSource() }
-                val activeFg = if (isLight) Color.White else Color(0xFF0A0D12)
-                val fg by animateColorAsState(if (active) activeFg else colors.textSecondary, label = "navFg")
-                Column(
-                    Modifier.weight(1f).pressSpring(interaction, 0.94f).heightIn(min = 54.dp).clip(itemShape)
-                        .selectable(selected = active, interactionSource = interaction, indication = null, role = Role.Tab) { onSelect(index) }
-                        .padding(horizontal = 2.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Icon(item.second, null, tint = fg, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.height(3.dp))
-                    Text(item.first, color = fg, fontSize = 11.sp,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
-                }
+    Row(
+        modifier.fillMaxWidth().background(colors.card)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .selectableGroup()
+    ) {
+        for ((index, item) in navigationItems.withIndex()) {
+            val active = index == selected
+            val tint = if (active) colors.accent else colors.textSecondary
+            Column(
+                Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp))
+                    .selectable(selected = active, role = Role.Tab) { onSelect(index) }
+                    .padding(horizontal = 2.dp, vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    Modifier.clip(CircleShape)
+                        .background(if (active) colors.accent.copy(alpha = 0.16f) else Color.Transparent)
+                        .padding(horizontal = 16.dp, vertical = 3.dp)
+                ) { Icon(item.second, null, tint = tint, modifier = Modifier.size(20.dp)) }
+                Spacer(Modifier.height(2.dp))
+                Text(item.first, color = tint, fontSize = 11.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
             }
         }
     }

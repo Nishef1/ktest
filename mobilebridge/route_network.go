@@ -42,7 +42,7 @@ func routeWorkActive() bool {
 	proxyMu.Lock()
 	active := activeProxy != nil || pendingProxy != nil
 	proxyMu.Unlock()
-	return active || nativeComparisonActive.Load() || manualTLSActive.Load() || manualIdentityActive.Load()
+	return active || nativeComparisonActive.Load() || manualIdentityActive.Load()
 }
 
 func routeProbeTLS(upstream smartproxy.Upstream, privateDir string) *tls.Config {

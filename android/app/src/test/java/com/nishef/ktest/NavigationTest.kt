@@ -1,35 +1,22 @@
 package com.nishef.ktest
 
-import com.nishef.ktest.ui.theme.AppTheme
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class NavigationTest {
     @Test
-    fun tabOrderAndLabelsAreConnectRoutesToolsSettings() {
-        assertEquals(listOf("Connect", "Routes", "Tools", "Settings"), appTabLabels)
+    fun tabOrderAndLabelsAreConnectProtocolsToolsSettings() {
+        assertEquals(listOf("Connect", "Protocols", "Tools", "Settings"), appTabLabels)
         assertEquals(0, TAB_CONNECT)
-        assertEquals(1, TAB_ROUTES)
+        assertEquals(1, TAB_PROTOCOLS)
         assertEquals(2, TAB_TOOLS)
         assertEquals(3, TAB_SETTINGS)
         assertEquals(appTabLabels.size, TAB_SETTINGS + 1)
     }
 
     @Test
-    fun routesSectionsCoverPlanTargetsAndSplitApps() {
-        assertEquals(
-            listOf("plan" to "Route plan", "targets" to "Targets", "split" to "Split apps"),
-            routesSections)
-    }
-
-    @Test
-    fun themePrefMappingDefaultsToGlassAndRoundTrips() {
-        assertEquals(AppTheme.Glass, AppTheme.fromPref(null))
-        assertEquals(AppTheme.Glass, AppTheme.fromPref(""))
-        assertEquals(AppTheme.Glass, AppTheme.fromPref("unknown"))
-        for (theme in AppTheme.values()) {
-            assertEquals(theme, AppTheme.fromPref(theme.prefValue))
-        }
+    fun settingsPagesHaveDistinctTitles() {
+        assertEquals(SettingsPage.entries.size, SettingsPage.entries.map { it.title }.toSet().size)
     }
 
     @Test

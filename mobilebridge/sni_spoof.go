@@ -7,10 +7,6 @@ import (
 	"github.com/Nishef1/ktest/internal/xraycfg"
 )
 
-func SNISpoofDefaultDomain() string {
-	return xraycfg.DefaultSNISpoofDomain
-}
-
 func StartAndroidSNISpoofProxy(domain, nativeDir, privateDir string) (string, error) {
 	if !realPrivateDirectory(privateDir) || !filepath.IsAbs(nativeDir) {
 		return "", errors.New("SNI Spoof requires app-private files and packaged native Xray")

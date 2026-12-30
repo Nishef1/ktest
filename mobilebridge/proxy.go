@@ -306,9 +306,6 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 	if nativeComparisonActive.Load() {
 		return "", errors.New("finish or cancel the Aether comparison before connecting")
 	}
-	if manualTLSActive.Load() {
-		return "", errors.New("finish the manual TLS measurement before connecting")
-	}
 	if manualIdentityActive.Load() {
 		return "", errors.New("finish Aether identity management before connecting")
 	}

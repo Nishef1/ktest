@@ -340,11 +340,11 @@ class ProxyService : Service() {
                 if (!automaticRecovery) automaticRecoveryAttempts = 0
                 val mode = intent.getStringExtra(EXTRA_MODE) ?: "aether"
                 if (mode == "serverless") return START_NOT_STICKY
+                val method = intent.getStringExtra(EXTRA_METHOD) ?: "auto"
                 val options = if (automaticRecovery) activeOptions ?: return START_NOT_STICKY
-                    else ConnectionOptions.read(this)
+                    else ConnectionOptions.read(this, mode, method)
                 activeOptions = options
                 val upstream = connectionUpstream(mode, intent.getStringExtra(EXTRA_UPSTREAM).orEmpty())
-                val method = intent.getStringExtra(EXTRA_METHOD) ?: "auto"
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: mode.replaceFirstChar { it.uppercase() }
                 val vpn = intent.getBooleanExtra(EXTRA_VPN, false)
                 val requestedCoverage = if (vpn) "vpn" else "proxy"
