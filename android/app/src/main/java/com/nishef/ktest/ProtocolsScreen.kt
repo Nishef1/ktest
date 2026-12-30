@@ -194,7 +194,7 @@ internal fun ProtocolPage(
 private fun OptimizeCard(state: ProtocolsState, editable: Boolean, onOptimize: () -> Unit) {
     Panel {
         Text("Optimize for this network", color = K.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Text("Tries real tunnels with different handshake settings, measures them and fills in the best values below. Takes a few minutes.",
+        Text("Tries real tunnels with different handshake settings, measures them and fills in the best values below. Takes a few minutes; Cancel keeps the best found so far.",
             color = K.muted, fontSize = 13.sp, lineHeight = 18.sp)
         if (state.optimizing.isNotBlank()) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = K.cyan, trackColor = K.surfaceHigh)

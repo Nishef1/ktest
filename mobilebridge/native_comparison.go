@@ -601,7 +601,9 @@ func compareAetherNativeRoute(nativeDir, privateDir, method string, deep bool) (
 		_, portText, _ := net.SplitHostPort(core.address)
 		port, _ := strconv.Atoi(portText)
 		var timings []time.Duration
-		for _, result := range quickcheck.Run(ctx, port, 5*time.Second) {
+		results := quickcheck.Run(ctx, port, 5*time.Second)
+		checkedFully := ctx.Err() == nil
+		for _, result := range results {
 			if !result.Skipped {
 				sample.attempts++
 			}
@@ -610,7 +612,7 @@ func compareAetherNativeRoute(nativeDir, privateDir, method string, deep bool) (
 				timings = append(timings, result.Took)
 			}
 		}
-		if len(timings) > 0 && ctx.Err() == nil {
+		if len(timings) > 0 {
 			sort.Slice(timings, func(i, j int) bool { return timings[i] < timings[j] })
 			sample.latency = timings[len(timings)/2]
 			sample.bytesPerSecond, sample.uploadPerSecond = egresscheck.SampleTransferBudget(ctx, core.address, deep, transferCandidates)
@@ -629,7 +631,7 @@ func compareAetherNativeRoute(nativeDir, privateDir, method string, deep bool) (
 				sample.gateway, sample.ring = core.gatewayMemory, ring
 			}
 		}
-		if ctx.Err() != nil {
+		if !checkedFully {
 			lines = append(lines, "NOT TESTED · "+comparisonLabel(p)+" (sampling incomplete)")
 			continue
 		}
@@ -648,24 +650,22 @@ func compareAetherNativeRoute(nativeDir, privateDir, method string, deep bool) (
 		if testingMTU && sample.transferMeasured() && best.transferMeasured() && sample.successes == best.successes && sample.attempts == best.attempts {
 			better = min(sample.bytesPerSecond, sample.uploadPerSecond) >= 1.15*min(best.bytesPerSecond, best.uploadPerSecond)
 		}
-		if sample.transferMeasured() && better {
+		if sample.successes > 0 && better {
 			best = sample
 		}
 	}
-	if parent.Err() != nil || nativeTLSHistoryKey(o) != key {
-		return strings.Join(lines, "\n") + "\nComparison cancelled or network changed; no winner saved.", nil, nil
+	if nativeTLSHistoryKey(o) != key {
+		return strings.Join(lines, "\n") + "\nNetwork or settings changed; no winner saved.", nil, nil
 	}
-	if ctx.Err() != nil {
-		lines = append(lines, "Time budget reached; only completed samples qualify.")
+	if parent.Err() != nil {
+		lines = append(lines, "Stopped early; only completed checks qualify.")
+	} else if ctx.Err() != nil {
+		lines = append(lines, "Time budget reached; only completed checks qualify.")
 	}
-	if !best.transferMeasured() {
-		return strings.Join(lines, "\n") + "\nNo complete bidirectional transfer sample; previous winner kept.", nil, nil
+	if best.successes == 0 {
+		return strings.Join(lines, "\n") + "\nNo candidate completed an HTTPS check; previous winner kept.", nil, nil
 	}
 	nativeCompareMu.Lock()
-	if parent.Err() != nil || nativeCompareStopping {
-		nativeCompareMu.Unlock()
-		return strings.Join(lines, "\n") + "\nComparison cancelled; previous winner kept.", nil, nil
-	}
 	nativeCompareStatus = "Saving measured route"
 	err = saveNativeTLSHistory(privateDir, nativeMeasuredKey(key, best.profile.Method()), measuredNativeProfile(best.profile))
 	if err == nil && best.gateway != nil {

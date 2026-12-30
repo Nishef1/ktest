@@ -316,3 +316,47 @@ func TestAssociateSurvivesUnreachablePorts(t *testing.T) {
 		t.Fatalf("payload %q", payload)
 	}
 }
+
+func TestStopClosesUpstreamThatNeverHangsUp(t *testing.T) {
+	upstream, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upstream.Close()
+	release := make(chan struct{})
+	defer close(release)
+	go func() {
+		c, err := upstream.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		<-release
+	}()
+	node, err := Start(context.Background(), "127.0.0.1:0", Mask{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := net.Dial("tcp", node.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	port := upstream.Addr().(*net.TCPAddr).Port
+	if _, err := client.Write([]byte{5, 1, 0, 5, cmdConnect, 0, 1, 127, 0, 0, 1, byte(port >> 8), byte(port)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(client, make([]byte, 12)); err != nil {
+		t.Fatal(err)
+	}
+	stopped := make(chan struct{})
+	go func() {
+		node.Stop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop waited for an upstream connection that never closes")
+	}
+}

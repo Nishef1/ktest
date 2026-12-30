@@ -172,6 +172,7 @@ internal class ProtocolsState {
 
     fun optimize(scope: CoroutineScope, context: Context, preferences: SharedPreferences, method: String) {
         if (busy) return
+        stopRequested = false
         optimizing = method
         optimizeProgress = "Preparing"
         message = ""
@@ -191,6 +192,7 @@ internal class ProtocolsState {
                 val outcome = withContext(Dispatchers.IO) {
                     ConnectionOptions.read(app).withProtocolValues(before.cleared(method)).applyToBridge("both")
                     ProxyService.prepareUnderlyingNetwork(app)
+                    if (stopRequested) throw CancellationException("Optimization stopped")
                     JSONObject(Mobilebridge.optimizeAetherProtocol(app.applicationInfo.nativeLibraryDir,
                         app.filesDir.canonicalPath, method, true))
                 }
@@ -205,10 +207,17 @@ internal class ProtocolsState {
                     mtuKey(method)?.let { next = next.with(it, values.optString("mtu")) }
                     saveProtocolValues(preferences, method, next)
                     revision++
-                    message = "Best on this network: ${outcome.optString("route")} · ${outcome.optLong("latencyMs")} ms · " +
-                        "${outcome.optInt("downKiBs")} KiB/s down, ${outcome.optInt("upKiBs")} KiB/s up. Values saved."
+                    val heading = if (stopRequested) "Stopped early. Best so far" else "Best on this network"
+                    val down = outcome.optInt("downKiBs")
+                    val up = outcome.optInt("upKiBs")
+                    val speed = if (down > 0 && up > 0) "$down KiB/s down, $up KiB/s up" else "speed not measured"
+                    val changed = listOf("sni", "fingerprint", "fragment", "opener").any { values.optString(it) != "auto" } ||
+                        values.optString("mtu").isNotBlank()
+                    val saved = if (changed) "Values saved." else "Default settings won, so the fields stay on auto."
+                    message = "$heading: ${outcome.optString("route")} · ${outcome.optLong("latencyMs")} ms · $speed. $saved"
                 } else {
-                    error = report.lines().lastOrNull { it.isNotBlank() } ?: "No setting passed on this network"
+                    error = if (stopRequested) "Stopped before any setting finished its check; previous values kept."
+                    else report.lines().lastOrNull { it.isNotBlank() } ?: "No setting passed on this network"
                 }
             } catch (e: CancellationException) {
                 throw e

@@ -108,6 +108,8 @@ func (s *Server) handle(c net.Conn) error {
 			return err
 		}
 		defer remote.Close()
+		stopRemote := context.AfterFunc(s.ctx, func() { remote.Close() })
+		defer stopRemote()
 		if _, err := c.Write(reply(0, remote.LocalAddr())); err != nil {
 			return err
 		}
