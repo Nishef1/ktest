@@ -64,7 +64,7 @@ func ParseServerList(raw []byte) ([]Country, error) {
 
 	ingest := func(obj map[string]any) {
 		cc := strings.ToLower(strings.TrimSpace(strOf(obj["code"])))
-		if cc == "" {
+		if !isCountryCode(cc) {
 			return
 		}
 		cName := strings.TrimSpace(strOf(obj["name"]))
@@ -192,6 +192,11 @@ func ParseServerList(raw []byte) ([]Country, error) {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 	return out, nil
+}
+
+// isCountryCode drops the server list's non-country entries (such as "REC").
+func isCountryCode(cc string) bool {
+	return len(cc) == 2 && cc[0] >= 'a' && cc[0] <= 'z' && cc[1] >= 'a' && cc[1] <= 'z'
 }
 
 func extractConnectPort(raw any, directPort int) int {

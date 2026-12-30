@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -176,7 +177,7 @@ func refreshMozillaProxyPass(ctx context.Context, privateDir string) (mozilla.To
 		}
 		refreshed, err := mozilla.Refresh(ctx, client, ep, st.RefreshToken)
 		if err != nil {
-			return st, "", err
+			return st, "", fmt.Errorf("Firefox session could not be refreshed (sign out and sign in again if this persists): %w", err)
 		}
 		st.AccessToken = refreshed.AccessToken
 		st.RefreshToken = refreshed.RefreshToken
@@ -252,7 +253,11 @@ func launchMozillaManaged(ctx context.Context, opts nativeOptions) (*nativeCore,
 		usesCarrier = true
 		logBuf.add("mozilla: dialing edge through local Fast anti-DPI carrier")
 	}
-	relay, err := mozilla.StartRelay(ctx, mozilla.RelayOptions{
+	// ctx only bounds startup. The relay lives until nativeCore.cancel runs.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	relay, err := mozilla.StartRelay(context.Background(), mozilla.RelayOptions{
 		Candidate:   cand,
 		ProxyPass:   jwt,
 		UseUTLS:     true,
@@ -270,7 +275,7 @@ func launchMozillaManaged(ctx context.Context, opts nativeOptions) (*nativeCore,
 	nc := &nativeCore{
 		address:             relay.Addr,
 		method:              "mozilla-" + strings.ToUpper(cand.CountryCode),
-		requestedCountry:    strings.ToUpper(cand.CountryCode),
+		requestedCountry:    wantCountry,
 		tlsSummary:          "Mozilla HTTPS CONNECT · uTLS Firefox",
 		cancel:              relay.Cancel,
 		done:                done,

@@ -197,23 +197,38 @@ func (r *Relay) handleSOCKS5(ctx context.Context, client net.Conn) {
 }
 
 func (r *Relay) openConnectWithRetry(ctx context.Context, target string) (net.Conn, *bufio.Reader, error) {
-	conn, br, code, err := r.openConnect(ctx, target, r.CurrentJWT())
+	used := r.CurrentJWT()
+	conn, br, code, err := r.openConnect(ctx, target, used)
 	if err == nil {
 		return conn, br, nil
 	}
 	if (code == http.StatusUnauthorized || code == http.StatusForbidden || code == http.StatusProxyAuthRequired) && r.onRefresh != nil {
-		r.refresh.Lock()
-		fresh, rerr := r.onRefresh(ctx)
-		if rerr == nil && strings.TrimSpace(fresh) != "" {
-			r.UpdateJWT(fresh)
-		}
-		r.refresh.Unlock()
-		if rerr == nil && strings.TrimSpace(fresh) != "" {
+		fresh, rerr := r.refreshJWT(ctx, used)
+		if rerr == nil {
 			conn, br, _, err = r.openConnect(ctx, target, fresh)
 			return conn, br, err
 		}
 	}
 	return nil, nil, err
+}
+
+// refreshJWT replaces the rejected token once: streams that failed with the
+// same token reuse the result instead of minting another ProxyPass each.
+func (r *Relay) refreshJWT(ctx context.Context, rejected string) (string, error) {
+	r.refresh.Lock()
+	defer r.refresh.Unlock()
+	if current := r.CurrentJWT(); current != rejected {
+		return current, nil
+	}
+	fresh, err := r.onRefresh(ctx)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(fresh) == "" {
+		return "", errors.New("mozilla: refresh returned no ProxyPass")
+	}
+	r.UpdateJWT(fresh)
+	return r.CurrentJWT(), nil
 }
 
 func (r *Relay) openConnect(ctx context.Context, target, jwt string) (net.Conn, *bufio.Reader, int, error) {
@@ -247,11 +262,11 @@ func (r *Relay) openConnect(ctx context.Context, target, jwt string) (net.Conn, 
 		}
 		tconn = tc
 	} else if r.useUTLS {
-		ucfg := &utls.Config{
-			ServerName: r.candidate.Hostname,
-			NextProtos: []string{"http/1.1"},
+		uc, err := firefoxClient(raw, r.candidate.Hostname)
+		if err != nil {
+			_ = raw.Close()
+			return nil, nil, 0, err
 		}
-		uc := utls.UClient(raw, ucfg, utls.HelloFirefox_Auto)
 		if err := uc.HandshakeContext(ctx); err != nil {
 			_ = raw.Close()
 			return nil, nil, 0, err
@@ -286,6 +301,26 @@ func (r *Relay) openConnect(ctx context.Context, target, jwt string) (net.Conn, 
 		return nil, nil, resp.StatusCode, fmt.Errorf("mozilla proxy CONNECT HTTP %d", resp.StatusCode)
 	}
 	return tconn, br, resp.StatusCode, nil
+}
+
+// firefoxClient mimics Firefox's ClientHello but offers only HTTP/1.1. The
+// preset carries its own ALPN list (h2 first), which utls.Config cannot
+// override, and the CONNECT request above is plain HTTP/1.1.
+func firefoxClient(raw net.Conn, serverName string) (*utls.UConn, error) {
+	spec, err := utls.UTLSIdToSpec(utls.HelloFirefox_Auto)
+	if err != nil {
+		return nil, err
+	}
+	for _, ext := range spec.Extensions {
+		if alpn, ok := ext.(*utls.ALPNExtension); ok {
+			alpn.AlpnProtocols = []string{"http/1.1"}
+		}
+	}
+	uc := utls.UClient(raw, &utls.Config{ServerName: serverName}, utls.HelloCustom)
+	if err := uc.ApplyPreset(&spec); err != nil {
+		return nil, err
+	}
+	return uc, nil
 }
 
 func readSOCKSAddr(r io.Reader, atyp byte) (string, error) {
