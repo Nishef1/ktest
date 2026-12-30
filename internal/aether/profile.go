@@ -374,16 +374,27 @@ func IndependentProfilesFirst(profiles []Profile) []Profile {
 		}
 		return "warp"
 	}
+	transport := func(p Profile) string {
+		switch name := p.Transport(); name {
+		case "masque-h2", "masque-h3", "wireguard":
+			return name
+		}
+		return "nested"
+	}
 	selected := make(map[int]bool)
 	selected[0] = true
 	out := []Profile{profiles[0]}
+	used := map[string]int{}
+	if family(profiles[0]) == "warp" {
+		used[transport(profiles[0])]++
+	}
 	appendNext := func(kind string) bool {
 		candidate := -1
 		for i, p := range profiles {
 			if selected[i] || family(p) != kind {
 				continue
 			}
-			if candidate == -1 {
+			if candidate == -1 || kind == "warp" && used[transport(p)] < used[transport(profiles[candidate])] {
 				candidate = i
 			}
 			if kind == "psiphon" && p.Method() == "psiphon-cdn" {
@@ -394,6 +405,9 @@ func IndependentProfilesFirst(profiles []Profile) []Profile {
 		if candidate >= 0 {
 			selected[candidate] = true
 			out = append(out, profiles[candidate])
+			if kind == "warp" {
+				used[transport(profiles[candidate])]++
+			}
 			return true
 		}
 		return false

@@ -327,3 +327,20 @@ func TestScanFailedMatchesModernModuleLogsAndWithoutQuickReconnect(t *testing.T)
 		t.Fatalf("WithoutQuickReconnect did not swap flag: %+v", p.Args)
 	}
 }
+
+func TestWarpCandidatesTakeTurnsByTransport(t *testing.T) {
+	var profiles []Profile
+	for _, line := range [][]string{
+		{"h2-a", "--masque", "--h2"}, {"h2-b", "--masque", "--h2"}, {"h2-c", "--masque", "--h2"},
+		{"h3-a", "--masque", "--h3"}, {"wg-a", "--wg"}, {"h3-b", "--masque", "--h3"},
+	} {
+		profiles = append(profiles, Profile{Label: line[0], Args: line[1:]})
+	}
+	var labels []string
+	for _, p := range IndependentProfilesFirst(profiles) {
+		labels = append(labels, p.Label)
+	}
+	if got := strings.Join(labels, " "); got != "h2-a h3-a wg-a h2-b h3-b h2-c" {
+		t.Fatalf("order = %s", got)
+	}
+}
