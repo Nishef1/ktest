@@ -42,6 +42,7 @@ type Upstream struct {
 	Late        bool
 	Takeover    func(ctx context.Context, host, port string, flight []byte) (Session, error)
 	Family      string
+	Via         string
 }
 
 type Session interface {
@@ -93,6 +94,8 @@ type Config struct {
 	ConnectTimeout   time.Duration
 	FirstByteTimeout time.Duration
 	StallTimeout     time.Duration
+	CutTimeout       time.Duration
+	ProbeEdge        func(context.Context, string) bool
 	// MemoryTTL bounds exact host:port history and initial sibling hints.
 	MemoryTTL time.Duration
 	// RecheckInterval lets live Balanced/Fast traffic occasionally try an
@@ -170,6 +173,12 @@ func (c *Config) defaults() {
 	if c.StallTimeout <= 0 {
 		c.StallTimeout = 4 * time.Second
 	}
+	if c.CutTimeout <= 0 {
+		c.CutTimeout = 5 * time.Second
+	}
+	if c.ProbeEdge == nil {
+		c.ProbeEdge = probeEdge
+	}
 	if c.MemoryTTL <= 0 {
 		c.MemoryTTL = 24 * time.Hour
 	}
@@ -205,6 +214,7 @@ type memo struct {
 }
 
 type Proxy struct {
+	edges           edgePool
 	cfg             Config
 	connections     chan struct{}
 	attemptSlots    chan struct{}
@@ -438,7 +448,7 @@ func (p *Proxy) dialLocalBypass(ctx context.Context, host, port string, report b
 	p.mu.Lock()
 	var candidates []*upstreamState
 	for _, u := range p.ups {
-		if !u.LocalBypass || !allowedLocalOnly(u.Upstream) || u.Addr == "" || (u.Match != nil && !u.Match(host)) {
+		if !u.LocalBypass || u.Via != "" || !allowedLocalOnly(u.Upstream) || u.Addr == "" || (u.Match != nil && !u.Match(host)) {
 			continue
 		}
 		candidates = append(candidates, u)
@@ -734,10 +744,22 @@ func (p *Proxy) handle(ctx context.Context, client net.Conn) {
 	if win.tls {
 		watch = &stallWatch{after: p.cfg.StallTimeout, onStall: func() { p.observeStall(ctx, host, port, win.path) }}
 	}
-	result := pipeWatch(client, win.conn, watch)
-	if win.tls && ctx.Err() == nil {
-		p.observeRelay(ctx, host, port, win.path, result)
+	server := win.conn
+	var records *recordWatch
+	if win.tls && p.localRoute(win.path) {
+		records = &recordWatch{Conn: win.conn, wait: p.cfg.CutTimeout}
+		records.track(win.first)
+		server = records
 	}
+	result := pipeWatch(client, server, watch)
+	if !win.tls || ctx.Err() != nil {
+		return
+	}
+	if records != nil && records.cut.Load() {
+		p.observeCut(ctx, host, port, win.path)
+		return
+	}
+	p.observeRelay(ctx, host, port, win.path, result)
 }
 
 // serveFixedExit retains routing, authorization and family checks without
@@ -1232,7 +1254,7 @@ func (p *Proxy) plainAttempt(ctx context.Context, host, port string) (winner, er
 			}
 			continue
 		}
-		if u.Takeover == nil && (u.Addr == "" || u.Exit) {
+		if u.Takeover == nil && u.Via == "" && (u.Addr == "" || u.Exit) {
 			cands = append(cands, u)
 		}
 	}
@@ -1407,8 +1429,12 @@ func (p *Proxy) dial(ctx context.Context, u *upstreamState, host, port string) (
 			return nil, err
 		}
 	}
+	name := host
 	if addr, ok := ctx.Value(dialAddrKey{}).(string); ok {
 		host = addr
+	}
+	if u.Via != "" {
+		host = u.Via
 	}
 	dctx, cancel := context.WithTimeout(ctx, p.cfg.ConnectTimeout)
 	defer cancel()
@@ -1440,10 +1466,13 @@ func (p *Proxy) dial(ctx context.Context, u *upstreamState, host, port string) (
 			return nil, errors.New("trusted DNS is required before connecting through a local anti-DPI proxy")
 		}
 		if resolver != nil {
-			ip, err := p.resolve(dctx, resolver, host)
+			ips, err := p.resolveAll(dctx, resolver, host)
 			switch {
 			case err == nil:
-				host = ip
+				host = ips[0]
+				if !u.Exit && u.Takeover == nil && u.Via == "" {
+					host = p.edgeFor(ctx, name, port, ips)
+				}
 			case u.LocalBypass:
 				// Never let ciadpi fall back to the ISP resolver if the
 				// trusted bootstrap DNS path failed. Its SOCKS listener
@@ -1572,16 +1601,24 @@ func DialVia(ctx context.Context, socksAddr, host, port string, timeout time.Dur
 }
 
 func (p *Proxy) resolve(ctx context.Context, resolver Resolver, host string) (string, error) {
+	ips, err := p.resolveAll(ctx, resolver, host)
+	if err != nil {
+		return "", err
+	}
+	return ips[0], nil
+}
+
+func (p *Proxy) resolveAll(ctx context.Context, resolver Resolver, host string) ([]string, error) {
 	rctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	ips, err := resolver(rctx, host)
 	if err == nil && len(ips) > 0 {
-		return ips[0], nil
+		return ips, nil
 	}
 	if err == nil {
 		err = errors.New("no address")
 	}
-	return "", err
+	return nil, err
 }
 
 type dialAddrKey struct{}

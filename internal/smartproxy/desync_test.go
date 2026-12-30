@@ -2,6 +2,7 @@ package smartproxy
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -258,5 +260,37 @@ func TestSendPacketDesyncSkipsLoopbackDestinations(t *testing.T) {
 	_ = raw.SetReadDeadline(time.Now().Add(2 * time.Second))
 	if _, err := io.ReadFull(raw, echo); err != nil || !bytes.Equal(echo, flight) {
 		t.Fatalf("plain flight not delivered err=%v", err)
+	}
+}
+
+func TestSiblingAddressMethodsDialTheNamedEdgeOnlyForTheirSites(t *testing.T) {
+	var asked, resolved atomic.Value
+	good := serve(t, func(c net.Conn) { _, _ = c.Write(serverHello); time.Sleep(200 * time.Millisecond) })
+	var sibling Upstream
+	for _, u := range DesyncUpstreams() {
+		if u.Via == "www.instagram.com" {
+			sibling = u
+		}
+	}
+	if sibling.Via == "" || sibling.Match("example.com") || !sibling.Match("scontent.cdninstagram.com") {
+		t.Fatalf("instagram edge method is wrong: %+v", sibling.Name)
+	}
+	sibling.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+		asked.Store(address)
+		return dialTo(good, nil)(ctx, network, address)
+	}
+	p, addr := startProxy(t, []Upstream{sibling})
+	p.cfg.Resolve = func(_ context.Context, host string) ([]string, error) {
+		resolved.Store(host)
+		return []string{"192.0.2.7"}, nil
+	}
+	if got := viaProxy(t, addr, "scontent.cdninstagram.com", "443", clientHello()); !bytes.Equal(got, serverHello) {
+		t.Fatalf("got %x", got)
+	}
+	if got, _ := asked.Load().(string); got != net.JoinHostPort("192.0.2.7", "443") {
+		t.Fatalf("dialled %q, want the resolved edge", got)
+	}
+	if got, _ := resolved.Load().(string); got != "www.instagram.com" {
+		t.Fatalf("resolved %q, want the sibling edge", got)
 	}
 }

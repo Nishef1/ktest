@@ -25,7 +25,7 @@ func (p *Proxy) WindscribeMethods() []WindscribeMethod {
 	defer p.mu.Unlock()
 	var candidates []*upstreamState
 	for _, u := range p.ups {
-		if allowedLocalOnly(u.Upstream) {
+		if u.Via == "" && allowedLocalOnly(u.Upstream) {
 			candidates = append(candidates, u)
 		}
 	}

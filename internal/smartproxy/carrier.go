@@ -9,7 +9,7 @@ func (p *Proxy) LocalCarrierConfig() Config {
 	cfg := Config{Stagger: p.cfg.Stagger, MaxParallel: 3, RejectExits: true, RecoverIPHostSNI: true,
 		ConnectTimeout: p.cfg.ConnectTimeout, FirstByteTimeout: p.cfg.FirstByteTimeout, MemoryTTL: p.cfg.MemoryTTL, Logf: p.cfg.Logf}
 	for _, u := range p.ups {
-		if !u.Exit && u.Takeover == nil && (u.LocalBypass || (u.Addr == "" && u.Dial == nil)) {
+		if !u.Exit && u.Takeover == nil && u.Via == "" && (u.LocalBypass || (u.Addr == "" && u.Dial == nil)) {
 			cfg.Upstreams = append(cfg.Upstreams, u.Upstream)
 		}
 	}

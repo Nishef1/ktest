@@ -6,6 +6,8 @@ import (
 	"errors"
 	"math/rand/v2"
 	"net"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/Nishef1/ktest/internal/packetdesync"
@@ -170,8 +172,46 @@ func DesyncUpstreams() []Upstream {
 		u.Network, u.Rank = "tcp6", 3
 		out = append(out, u)
 	}
+	out = append(out, recordVersionUpstreams()...)
 	out = append(out, packetDesyncUpstreams()...)
 	return out
+}
+
+func newerRecords(flight []byte, cuts []int) []byte {
+	records, err := splitRecords(flight, cuts)
+	if err != nil {
+		return flight
+	}
+	for _, record := range records {
+		record[2] = 4
+	}
+	return concat(records)
+}
+
+func sendNewerRecord(c net.Conn, f []byte) error {
+	_, err := c.Write(newerRecords(f, nil))
+	return err
+}
+
+func sendNewerSplitRecords(c net.Conn, f []byte) error {
+	_, err := c.Write(newerRecords(f, cutsInSNI(f, 1)))
+	return err
+}
+
+func recordVersionUpstreams() []Upstream {
+	siblings := func(name, edge string, domains ...string) Upstream {
+		return Upstream{Name: "self: " + name, LocalDNS: true, Family: FamilyRecVer, Via: edge,
+			Send: sendNewerSplitRecords, Match: func(host string) bool {
+				host = strings.ToLower(strings.TrimSuffix(host, "."))
+				return slices.ContainsFunc(domains, func(d string) bool { return host == d || strings.HasSuffix(host, "."+d) })
+			}}
+	}
+	return []Upstream{
+		{Name: "self: newer record version", LocalDNS: true, Rank: 1, Family: FamilyRecVer, Send: sendNewerRecord},
+		{Name: "self: newer record version, two records", LocalDNS: true, Rank: 1, Family: FamilyRecVer, Send: sendNewerSplitRecords},
+		siblings("Instagram server address", "www.instagram.com", "cdninstagram.com", "instagram.com"),
+		siblings("Facebook server address", "www.facebook.com", "fbcdn.net"),
+	}
 }
 
 // packetDesyncUpstreams adds the non-root Linux/Android packet families to

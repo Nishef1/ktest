@@ -25,6 +25,7 @@ type savedDestination struct {
 	Routes   map[string]savedScore `json:"routes"`
 	Kind     string                `json:"kind,omitempty"`
 	Credited string                `json:"credited,omitempty"`
+	Cuts     int                   `json:"cuts,omitempty"`
 }
 
 type savedPrior struct {
@@ -136,7 +137,7 @@ func (p *Proxy) SaveHistory() error {
 	}
 	for key, m := range p.mem {
 		s := savedDestination{Winner: m.winner, Updated: m.updated, Routes: map[string]savedScore{},
-			Kind: kindKeys[m.kind], Credited: m.credited}
+			Kind: kindKeys[m.kind], Credited: m.credited, Cuts: m.cuts}
 		for name, score := range m.routes {
 			if !score.rejected {
 				s.Routes[name] = savedScore{score.wins, score.fails, score.ewmaMS, kindKeys[score.kind]}

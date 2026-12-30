@@ -22,6 +22,9 @@
 # kilobytes, so it is last (and ktest only uses it when nothing else answers).
 # Other ISPs may differ.
 
+newer record version, two records | --tlsminor 4 --tlsrec 1+s
+out-of-band split, two records | --oob 1 --tlsrec 1+s
+reversed out-of-band and split | --disoob 1+s --split 3+s
 out-of-band byte | --oob 3+s
 disordered out-of-band | --disoob 3 --disorder 7
 fake packet, low TTL | --fake -1 --ttl 8

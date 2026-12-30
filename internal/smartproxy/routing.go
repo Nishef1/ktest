@@ -10,13 +10,16 @@ import (
 type routeScore struct {
 	wins, fails, failures, earlyFailures int
 	ewmaMS                               float64
-	coolUntil                            time.Time
+	coolUntil, cutUntil                  time.Time
 	rejected                             bool
 	kind                                 FailureKind
 }
 
 type destinationMemory struct {
 	winner, challenger string
+	cuts, edgeTurn     int
+	pooled             bool
+	edge               string
 	challengeWins      int
 	updated            time.Time
 	lastRecheck        time.Time // process-local; never a persisted permission or result
@@ -42,7 +45,7 @@ func (p *Proxy) memoryLocked(host, port string) *destinationMemory {
 			delete(p.saved, key)
 			if time.Since(saved.Updated) < p.cfg.MemoryTTL && time.Until(saved.Updated) < time.Minute {
 				m = &destinationMemory{winner: saved.Winner, updated: saved.Updated, routes: map[string]*routeScore{},
-					kind: kindFromKey(saved.Kind), credited: saved.Credited}
+					kind: kindFromKey(saved.Kind), credited: saved.Credited, cuts: saved.Cuts}
 				for name, s := range saved.Routes {
 					m.routes[name] = &routeScore{wins: s.Wins, fails: s.Fails, ewmaMS: s.LatencyMS, kind: kindFromKey(s.Kind)}
 				}
@@ -129,7 +132,10 @@ func (p *Proxy) order(host, port string) []*upstreamState {
 		}
 		return nil
 	}
-	cooling := func(u *upstreamState) bool { s := score(u); return s != nil && now.Before(s.coolUntil) }
+	cooling := func(u *upstreamState) bool {
+		s := score(u)
+		return s != nil && (now.Before(s.coolUntil) || now.Before(s.cutUntil))
+	}
 	blackholed := m.repeatedBlackhole() && p.priorsApplyLocked(host)
 	rate := func(u *upstreamState) float64 {
 		if s := score(u); s != nil {

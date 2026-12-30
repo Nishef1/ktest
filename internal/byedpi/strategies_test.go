@@ -61,7 +61,7 @@ func TestParseStrategiesPreservesExistingCatalogue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 9 {
+	if len(items) != 12 {
 		t.Fatalf("built-in ByeDPI strategies changed unexpectedly: %d", len(items))
 	}
 }

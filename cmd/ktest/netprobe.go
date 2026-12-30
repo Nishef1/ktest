@@ -151,7 +151,7 @@ func probeNetwork(ctx context.Context, step func(done int)) netReport {
 	}
 	families := []family{{"plain (uncut)", nil}}
 	for _, u := range smartproxy.DesyncUpstreams() {
-		if u.Network == "" {
+		if u.Network == "" && u.Via == "" {
 			families = append(families, family{strings.TrimPrefix(u.Name, "self: "), u.Send})
 		}
 	}
