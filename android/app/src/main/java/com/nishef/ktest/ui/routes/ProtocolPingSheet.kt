@@ -198,6 +198,7 @@ internal fun ProtocolPingSheet(
 ) {
     val context = LocalContext.current
     val privateDir = remember(context) { context.applicationContext.filesDir.canonicalPath }
+    val nativeLibDir = remember(context) { context.applicationInfo.nativeLibraryDir }
     val scope = rememberCoroutineScope()
     val colors = LocalNoirColors.current
     val isGlass = LocalAppTheme.current == AppTheme.Glass
@@ -205,6 +206,8 @@ internal fun ProtocolPingSheet(
     var catalog by remember { mutableStateOf<List<ProtocolPingRow>>(emptyList()) }
     var rows by remember { mutableStateOf<List<ProtocolPingRow>>(emptyList()) }
     var running by remember { mutableStateOf(false) }
+    var verifyingId by remember { mutableStateOf("") }
+    var verifyNote by remember { mutableStateOf("") }
     var doneCount by remember { mutableIntStateOf(0) }
     var totalCount by remember { mutableIntStateOf(0) }
     var pingError by remember { mutableStateOf("") }
@@ -243,6 +246,59 @@ internal fun ProtocolPingSheet(
 
     fun stopPingAll() {
         Mobilebridge.cancelProtocolPing()
+    }
+
+    fun verifyOne(row: ProtocolPingRow) {
+        if (running || verifyingId.isNotBlank() || !canPick) return
+        pingError = ""
+        verifyNote = "Testing real HTTPS through ${row.label}…"
+        verifyingId = row.id
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    Mobilebridge.verifyProtocolReal(row.id, nativeLibDir, privateDir)
+                }
+                val fresh = withContext(Dispatchers.IO) { Mobilebridge.protocolPingStatus() }
+                applyStatus(catalog, fresh)
+                verifyNote = "Verified ${row.label} with real HTTPS 204."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                pingError = e.message ?: "Real verification failed"
+                verifyNote = ""
+            } finally {
+                verifyingId = ""
+            }
+        }
+    }
+
+    fun verifyTop3() {
+        if (running || verifyingId.isNotBlank() || !canPick) return
+        val targets = sortProtocolRows(rows.filter { it.status == "reachable" || it.status == "degraded" }, "ping").take(3)
+        if (targets.isEmpty()) {
+            pingError = "Run Ping all first to find reachable candidates."
+            return
+        }
+        pingError = ""
+        scope.launch {
+            for ((idx, item) in targets.withIndex()) {
+                verifyingId = item.id
+                verifyNote = "Verifying ${idx + 1}/${targets.size}: ${item.label} (real HTTPS 204)…"
+                try {
+                    withContext(Dispatchers.IO) {
+                        Mobilebridge.verifyProtocolReal(item.id, nativeLibDir, privateDir)
+                    }
+                    val fresh = withContext(Dispatchers.IO) { Mobilebridge.protocolPingStatus() }
+                    applyStatus(catalog, fresh)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Continue to next candidate.
+                }
+            }
+            verifyingId = ""
+            verifyNote = "Real HTTPS verification finished for top ${targets.size}."
+        }
     }
 
     // Load full protocol catalog and any already-completed results once on open.
@@ -324,9 +380,10 @@ internal fun ProtocolPingSheet(
                         modifier = Modifier.semantics { heading() }
                     )
                     Text(
-                        if (running) "Pinging concurrently… $doneCount / $totalCount"
-                        else if (rows.any { it.status != "idle" }) "$reachableCount reachable" + (if (verifiedCount > 0) " · $verifiedCount verified" else "") + " · ${rows.size} total"
-                        else "All ${rows.size} protocols & variants together",
+                        if (verifyingId.isNotBlank()) verifyNote
+                        else if (running) "Pinging concurrently… $doneCount / $totalCount"
+                        else if (rows.any { it.status != "idle" }) "$reachableCount reachable" + (if (verifiedCount > 0) " · $verifiedCount verified" else "") + " · tap Verify for real HTTPS check"
+                        else "Ping = reachability · Verify = real HTTPS 204 through tunnel",
                         color = colors.textSecondary,
                         fontSize = 12.sp
                     )
@@ -363,9 +420,16 @@ internal fun ProtocolPingSheet(
                     )
                 } else {
                     PrimaryButton(
-                        text = if (rows.any { it.status != "idle" }) "Ping all again" else "Ping all",
+                        text = "Ping all",
                         onClick = { startPingAll() },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        enabled = verifyingId.isBlank()
+                    )
+                    SecondaryButton(
+                        text = if (verifyingId.isNotBlank()) "Verifying…" else "Verify top 3",
+                        onClick = { verifyTop3() },
+                        enabled = canPick && verifyingId.isBlank() && rows.any { it.status == "reachable" || it.status == "degraded" },
+                        busy = verifyingId.isNotBlank()
                     )
                 }
             }
@@ -424,8 +488,10 @@ internal fun ProtocolPingSheet(
                         ProtocolPingItemRow(
                             row = row,
                             isCurrent = isCurrent,
-                            enabled = canPick,
+                            enabled = canPick && verifyingId.isBlank(),
+                            isVerifying = verifyingId == row.id,
                             isGlass = isGlass,
+                            onVerify = { verifyOne(row) },
                             onClick = {
                                 if (running) stopPingAll()
                                 onPick(row.mode, row.method)
@@ -444,7 +510,9 @@ private fun ProtocolPingItemRow(
     row: ProtocolPingRow,
     isCurrent: Boolean,
     enabled: Boolean,
+    isVerifying: Boolean,
     isGlass: Boolean,
+    onVerify: () -> Unit,
     onClick: () -> Unit
 ) {
     val colors = LocalNoirColors.current
@@ -525,26 +593,44 @@ private fun ProtocolPingItemRow(
                 )
             }
         }
-        Spacer(Modifier.width(10.dp))
-        Box(
-            Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(statusColor.copy(alpha = 0.14f))
-                .padding(horizontal = 9.dp, vertical = 5.dp),
-            contentAlignment = Alignment.Center
+        Spacer(Modifier.width(8.dp))
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(
-                if (row.rttMs >= 0L) "${row.rttMs} ms" else when (row.status) {
-                    "idle" -> "—"
-                    "unavailable" -> "N/A"
-                    "unreachable" -> "Fail"
-                    else -> "…"
-                },
-                color = statusColor,
-                fontSize = 12.sp,
-                fontFamily = K.mono,
-                fontWeight = FontWeight.SemiBold
-            )
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(statusColor.copy(alpha = 0.14f))
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    if (isVerifying) "Testing…" else if (row.rttMs >= 0L) "${row.rttMs} ms" else when (row.status) {
+                        "idle" -> "—"
+                        "unavailable" -> "N/A"
+                        "unreachable" -> "Fail"
+                        else -> "…"
+                    },
+                    color = statusColor,
+                    fontSize = 11.sp,
+                    fontFamily = K.mono,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            if (row.status != "unavailable" && enabled) {
+                Text(
+                    "Verify",
+                    color = colors.accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.accent.copy(alpha = 0.14f))
+                        .clickable(role = Role.Button, onClick = onVerify)
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                )
+            }
         }
     }
 }

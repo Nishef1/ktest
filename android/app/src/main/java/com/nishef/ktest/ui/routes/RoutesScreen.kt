@@ -112,11 +112,25 @@ internal fun RoutesScreen(
                         SplitAppsPanel(saved, targetsEditable, canStart, preferences)
                     }
                     else -> {
-                        if (!planApplicable) {
-                            Note("Route tests run on Balanced/Fast with IPv4 + IPv6. Saved results remain below.")
+                        Panel {
+                            val colors = LocalNoirColors.current
+                            SectionLabel("Real protocol verification")
+                            Text(
+                                "The old Balanced/Fast-only route test has been replaced with Carbon-style real HTTPS 204 verification across every protocol.",
+                                color = colors.textSecondary,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
+                            )
+                            Note(
+                                if (targetsEditable) "Ping scans reachability quickly; Verify starts the real tunnel on a temp port and confirms HTTPS 204 with cert checks."
+                                else "Disconnect to run real HTTPS verification in isolation.",
+                                if (targetsEditable) Tone.Info else Tone.Warn
+                            )
+                            PrimaryButton(
+                                text = "Open real protocol tester",
+                                onClick = { allProtocolsOpen = true }
+                            )
                         }
-                        RoutePlanPanel(routePlan, connected, connecting,
-                            canTestRoutes, onTestRoutes, onCancelRouteTest)
                     }
                 }
             }

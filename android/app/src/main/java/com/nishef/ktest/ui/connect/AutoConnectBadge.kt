@@ -1,50 +1,37 @@
 package com.nishef.ktest
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nishef.ktest.ui.theme.AppTheme
 import com.nishef.ktest.ui.theme.DesignTokens
-import com.nishef.ktest.ui.theme.LocalAppTheme
 import com.nishef.ktest.ui.theme.LocalNoirColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mobilebridge.Mobilebridge
 import org.json.JSONObject
 
 /**
- * Compact theme-aware pill showing the live closed-loop Auto-Connect stage,
- * active winning technique (e.g. "masque-h3 · STUN"), and a one-tap
- * "Switch" glass capsule wired to [Mobilebridge.forceSwitchRoute].
+ * Compact read-only status strip showing the detected firewall profile and
+ * active transport selected by the connection launcher.
+ *
+ * Uses [WhileVisible] polling and backs off to 10s once stably connected so
+ * idle/backgrounded state causes zero battery drain.
  */
 @Composable
 internal fun AutoConnectBadge(active: Boolean) {
     val colors = LocalNoirColors.current
-    val isGlass = LocalAppTheme.current == AppTheme.Glass
-    val scope = rememberCoroutineScope()
     var snapshot by remember { mutableStateOf(JSONObject()) }
-    var switching by remember { mutableStateOf(false) }
-    var switchError by remember { mutableStateOf<String?>(null) }
 
-    // Battery-friendly: pause completely when backgrounded/screen off via
-    // WhileVisible, and slow down to 10s once stably connected.
     if (active) {
         WhileVisible {
             while (true) {
@@ -61,12 +48,17 @@ internal fun AutoConnectBadge(active: Boolean) {
     val winner = snapshot.optString("winner").trim()
     val stage = snapshot.optString("stage").trim()
     val firewall = snapshot.optString("firewall").trim()
+    if (winner.isBlank() && stage.isBlank() && firewall.isBlank()) return
+
     val badgeText = when {
         winner.isNotBlank() -> winner
         stage.isNotBlank() -> stage.replace('_', ' ')
-        else -> "Auto-Connect ready"
+        else -> firewall
     }
-    val switchInteraction = remember { MutableInteractionSource() }
+    val subtitle = listOfNotNull(
+        firewall.takeIf { it.isNotBlank() && it != badgeText },
+        snapshot.optString("message").takeIf { it.isNotBlank() && it != winner }
+    ).joinToString(" · ")
 
     Panel(padding = DesignTokens.space12) {
         Row(
@@ -84,10 +76,6 @@ internal fun AutoConnectBadge(active: Boolean) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                val subtitle = listOfNotNull(
-                    firewall.takeIf { it.isNotBlank() },
-                    snapshot.optString("message").takeIf { it.isNotBlank() && it != winner }
-                ).joinToString(" · ")
                 if (subtitle.isNotBlank()) {
                     Text(
                         subtitle,
@@ -99,51 +87,6 @@ internal fun AutoConnectBadge(active: Boolean) {
                     )
                 }
             }
-            Row(
-                Modifier.pressSpring(switchInteraction, 0.94f)
-                    .clip(CircleShape)
-                    .background(if (isGlass) colors.accent.copy(alpha = 0.16f) else colors.surface)
-                    .border(
-                        DesignTokens.hairline,
-                        if (isGlass) Color(0x40FFFFFF) else colors.border,
-                        CircleShape
-                    )
-                    .clickable(
-                        interactionSource = switchInteraction,
-                        indication = null,
-                        enabled = !switching,
-                        role = Role.Button
-                    ) {
-                        switching = true
-                        switchError = null
-                        scope.launch {
-                            try {
-                                withContext(Dispatchers.IO) { Mobilebridge.forceSwitchRoute() }
-                                snapshot = withContext(Dispatchers.IO) {
-                                    runCatching { JSONObject(Mobilebridge.autoConnectStatus()) }.getOrDefault(JSONObject())
-                                }
-                            } catch (e: Exception) {
-                                switchError = e.message ?: "Route switch failed"
-                            } finally {
-                                switching = false
-                            }
-                        }
-                    }
-                    .padding(horizontal = DesignTokens.space12, vertical = DesignTokens.space6),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (switching) {
-                    CircularProgressIndicator(Modifier.size(12.dp), color = colors.accent, strokeWidth = 1.5.dp)
-                }
-                Text(
-                    if (switching) "Switching…" else "Switch",
-                    color = colors.accent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
         }
-        switchError?.let { Note(it, Tone.Danger) }
     }
 }
