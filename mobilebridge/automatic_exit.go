@@ -32,6 +32,7 @@ type automaticExit struct {
 	changed    chan struct{}
 	waiters    atomic.Int32
 	grace      time.Duration
+	hedge      time.Duration
 	mode       string
 	options    nativeOptions
 	proxy      *smartproxy.Proxy
@@ -65,7 +66,7 @@ func mobileHistory(mode, dir string) (string, string) {
 func newAutomaticExit(mode, libraryDir, stateDir, key string) *automaticExit {
 	setAutoConnectStoreDir(stateDir)
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &automaticExit{ctx: ctx, cancel: cancel, done: make(chan struct{}), demand: make(chan struct{}, 1), changed: make(chan struct{}), mode: mode, historyKey: key, grace: foreignExitGrace,
+	a := &automaticExit{ctx: ctx, cancel: cancel, done: make(chan struct{}), demand: make(chan struct{}, 1), changed: make(chan struct{}), mode: mode, historyKey: key, grace: foreignExitGrace, hedge: hedgeDelay,
 		options: nativeOptions{libraryDir: libraryDir, stateDir: filepath.Join(stateDir, "aether"), privateDir: stateDir}}
 	a.attempt = func(ctx context.Context, p aether.Profile) (*nativeCore, observedExit, error) {
 		o, err := a.optionsForProfile(p)
@@ -99,6 +100,11 @@ func newAutomaticExit(mode, libraryDir, stateDir, key string) *automaticExit {
 }
 
 const foreignExitGrace = 30 * time.Second
+
+const (
+	hedgeWorkers = 2
+	hedgeDelay   = 30 * time.Second
+)
 
 func exitVerifyMode(mode, method string) string {
 	switch {
@@ -266,6 +272,20 @@ func (a *automaticExit) profiles() []aether.Profile {
 			profiles = orderProfilesForFirewall(profiles, fw)
 		}
 	}
+	if lastVerified.IsZero() {
+		profiles = coreDefaultsFirst(profiles)
+	}
+	return profiles
+}
+
+func coreDefaultsFirst(profiles []aether.Profile) []aether.Profile {
+	plain := func(p aether.Profile) bool {
+		transport := p.Transport()
+		return (transport == "masque-h2" || transport == "masque-h3") && p.ChainFlag() == "" &&
+			!p.Has("--masque-sni") && !p.Has("--upstream") && !p.Has("--ech") && !p.Has("-6") &&
+			!p.Has("--tls-ciphers") && !p.Has("--fragment")
+	}
+	sort.SliceStable(profiles, func(i, j int) bool { return plain(profiles[i]) && !plain(profiles[j]) })
 	return profiles
 }
 
@@ -287,10 +307,14 @@ func (a *automaticExit) discover(profiles []aether.Profile) *nativeResult {
 	if a.mode == "balanced" {
 		count = 3 // WARP, Psiphon and Tor must be able to bootstrap independently.
 	}
-	for worker := range count {
+	for worker := range count + hedgeWorkers {
 		workers.Go(func() {
 			if worker > 0 {
-				timer := time.NewTimer(time.Duration(worker) * 200 * time.Millisecond)
+				delay := time.Duration(worker) * 200 * time.Millisecond
+				if worker >= count {
+					delay = time.Duration(worker-count+1) * a.hedge
+				}
+				timer := time.NewTimer(delay)
 				defer timer.Stop()
 				select {
 				case <-ctx.Done():

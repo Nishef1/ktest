@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -95,6 +96,52 @@ func TestAutomaticDiscoveryHandlesAWarpExitPlacedInIran(t *testing.T) {
 	}
 	if got := exitVerifyMode("balanced", "psiphon-warp"); got != "balanced" {
 		t.Fatalf("Psiphon must still leave Iran: %q", got)
+	}
+}
+
+func TestAutomaticDiscoveryDoesNotWaitForStalledAttempts(t *testing.T) {
+	a := newAutomaticExit("fast", "", t.TempDir(), "test-network")
+	defer a.stop()
+	a.hedge = 50 * time.Millisecond
+	a.attempt = func(ctx context.Context, p aether.Profile) (*nativeCore, observedExit, error) {
+		if p.Label != "third" {
+			<-ctx.Done()
+			return nil, observedExit{}, ctx.Err()
+		}
+		n := &nativeCore{address: "127.0.0.1:12345", method: p.Method(), done: make(chan struct{})}
+		var once sync.Once
+		n.cancel = func() { once.Do(func() { close(n.done) }) }
+		return n, observedExit{Address: n.address, IP: "1.1.1.1", Region: "DE"}, nil
+	}
+	finished := make(chan *nativeResult, 1)
+	go func() {
+		finished <- a.discover([]aether.Profile{{Label: "first", Args: []string{"--wg"}}, {Label: "second", Args: []string{"--masque", "--h2"}}, {Label: "third", Args: []string{"--masque", "--h3"}}})
+	}()
+	select {
+	case r := <-finished:
+		if r == nil || r.profile.Label != "third" {
+			t.Fatalf("the stalled attempts were not overtaken: %v", r)
+		}
+		r.core.stop()
+	case <-time.After(2 * time.Second):
+		a.cancel()
+		<-finished
+		t.Fatal("two stalled attempts blocked the third candidate")
+	}
+}
+
+func TestCoreDefaultsGoFirst(t *testing.T) {
+	var labels []string
+	for _, p := range coreDefaultsFirst([]aether.Profile{
+		{Label: "wg", Args: []string{"--wg"}},
+		{Label: "named", Args: []string{"--masque", "--h2", "--masque-sni", "chess.com"}},
+		{Label: "h3", Args: []string{"--masque", "--h3"}},
+		{Label: "h2", Args: []string{"--masque", "--h2"}},
+	}) {
+		labels = append(labels, p.Label)
+	}
+	if got := strings.Join(labels, " "); got != "h3 h2 wg named" {
+		t.Fatalf("order = %s", got)
 	}
 }
 

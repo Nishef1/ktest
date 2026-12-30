@@ -384,7 +384,7 @@ func IndependentProfilesFirst(profiles []Profile) []Profile {
 	selected := make(map[int]bool)
 	selected[0] = true
 	out := []Profile{profiles[0]}
-	used := map[string]int{}
+	used := map[string]int{"nested": 1}
 	if family(profiles[0]) == "warp" {
 		used[transport(profiles[0])]++
 	}

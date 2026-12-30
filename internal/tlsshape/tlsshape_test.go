@@ -439,7 +439,7 @@ func TestModernTransportOptionsRespectProtocolAndCoreVersion(t *testing.T) {
 	}
 }
 
-func TestDefaultAutoModeEnablesSTUNOpenerOnModernH3Only(t *testing.T) {
+func TestAutomaticShapingKeepsTheCoreOpenerAndServerNames(t *testing.T) {
 	o, err := ParseOptions("auto", "auto", "auto")
 	if err != nil {
 		t.Fatal(err)
@@ -447,56 +447,23 @@ func TestDefaultAutoModeEnablesSTUNOpenerOnModernH3Only(t *testing.T) {
 	profiles := []aether.Profile{
 		{Label: "H2", Args: []string{"--masque", "--h2"}},
 		{Label: "H3", Args: []string{"--masque", "--h3"}},
-		{Label: "Gool H3", Args: []string{"--gool", "--h3"}},
 		{Label: "WG", Args: []string{"--wg"}},
 	}
-	modern := ApplyForCore(profiles, o, nil, "v2.5.4")
-	var h3Seen, goolH3Seen bool
-	for _, p := range modern {
-		switch p.Label {
-		case "H3":
-			h3Seen = true
-			if p.Value("--opener") != "stun" {
-				t.Fatalf("modern default H3 missing --opener stun: %+v", p)
-			}
-		case "Gool H3":
-			goolH3Seen = true
-			if p.Value("--opener") != "stun" {
-				t.Fatalf("modern default Gool H3 missing --opener stun: %+v", p)
-			}
-		default:
-			if p.Has("--opener") {
-				t.Fatalf("non-H3 transport received --opener: %+v", p)
-			}
+	shaped := ApplyForCore(profiles, o, nil, "v2.5.4")
+	if len(shaped) < 2 || shaped[0].Label != "H2" || shaped[1].Label != "H3" {
+		t.Fatalf("the core's own settings must be tried first: %+v", shaped)
+	}
+	for _, p := range shaped {
+		if p.Has("--opener") {
+			t.Fatalf("automatic mode must leave the opener to the core: %+v", p)
 		}
 	}
-	if !h3Seen || !goolH3Seen {
-		t.Fatalf("expected H3 profiles to be retained: %+v", modern)
+	listed := false
+	for _, p := range shaped {
+		listed = listed || p.Label == "H2, listed names" && p.Has("--masque-sni")
 	}
-	// Explicit "off" overrides the auto STUN default.
-	off := o
-	off.Transport, err = aether.ParseTransportOptions("off", "auto", "off")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range ApplyForCore(profiles, off, nil, "v2.5.4") {
-		if p.Label == "H3" && p.Value("--opener") != "off" {
-			t.Fatalf("explicit opener=off was overridden: %+v", p)
-		}
-	}
-	// Legacy v2.4.0 keeps H3 without emitting unsupported --opener.
-	legacy := ApplyForCore(profiles, o, nil, "v2.4.0")
-	var legacyH3 bool
-	for _, p := range legacy {
-		if p.Label == "H3" {
-			legacyH3 = true
-			if p.Has("--opener") {
-				t.Fatalf("legacy v2.4.0 H3 received --opener: %+v", p)
-			}
-		}
-	}
-	if !legacyH3 {
-		t.Fatalf("legacy v2.4.0 dropped H3 profile in auto mode: %+v", legacy)
+	if !listed {
+		t.Fatalf("the KTest name list is missing: %+v", shaped)
 	}
 }
 

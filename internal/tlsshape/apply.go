@@ -199,11 +199,7 @@ func applyTransportOptions(profiles []aether.Profile, o aether.TransportOptions,
 		exitLoc := p.ChainFlag() == "" && country != ""
 		// On Aether v2.5+ in automatic mode, explicitly enable the STUN opener
 		// for HTTP/3 transports unless the user or profile already chose one.
-		openerFlag := o.Opener
-		if modern && h3 && openerFlag == "" && o.Routes.AntiDPI == "" && !p.Has("--opener") {
-			openerFlag = "stun"
-		}
-		opener := h3 && openerFlag != ""
+		opener := h3 && o.Opener != ""
 		mtu := o.Routes.MTUForTransport(p.Transport())
 		if !modern && (handshake || nat64 || opener || mtu != "" || (gool && exitLoc)) {
 			continue
@@ -230,7 +226,7 @@ func applyTransportOptions(profiles []aether.Profile, o aether.TransportOptions,
 			p.Args = append(removeTLSFlags(p.Args, false, peerFlag, "--h2-peer"), peerFlag, peer)
 		}
 		if opener {
-			p.Args = append(removeTLSFlags(p.Args, false, "--opener"), "--opener", openerFlag)
+			p.Args = append(removeTLSFlags(p.Args, false, "--opener"), "--opener", o.Opener)
 		}
 		if mtu != "" {
 			p.MTU = mtu
@@ -283,6 +279,17 @@ func applyProfiles(profiles []aether.Profile, o Options, r *Result, multiSNI boo
 			out = append(out, p)
 		}
 	}
+	coreNames := func(p aether.Profile) bool {
+		return multiSNI && o.SNI == Auto && o.Fragment == Auto && o.Fingerprint == Auto &&
+			overMasque(p) && !p.Has("--ech") && !p.Has("--masque-sni")
+	}
+	for _, p := range profiles {
+		if coreNames(p) && p.Transport() == "masque-h2" && !p.Has("-6") {
+			emit(p)
+			break
+		}
+	}
+	var listed []aether.Profile
 	for _, p := range profiles {
 		if winner, ok := Winner(resultForProfile(r, p), o); ok {
 			if q, ok := measuredProfile(p, winner); ok {
@@ -291,8 +298,13 @@ func applyProfiles(profiles []aether.Profile, o Options, r *Result, multiSNI boo
 		}
 	}
 	for _, p := range profiles {
-		if !overMasque(p) {
+		send := emit
+		if coreNames(p) {
 			emit(p)
+			send = func(q aether.Profile) { listed = append(listed, q) }
+		}
+		if !overMasque(p) {
+			send(p)
 			continue
 		}
 		measured := resultForProfile(r, p)
@@ -304,6 +316,9 @@ func applyProfiles(profiles []aether.Profile, o Options, r *Result, multiSNI boo
 		altFP, _ := FingerprintByName(alt)
 		q := p
 		q.Args = append([]string(nil), p.Args...)
+		if coreNames(p) {
+			q.Label += ", listed names"
+		}
 		// ECH controls the visible outer name. A fixed SNI must not be
 		// silently replaced by an ECH fallback of the same MASQUE method.
 		if q.Has("--ech") && o.SNI != Auto {
@@ -340,26 +355,26 @@ func applyProfiles(profiles []aether.Profile, o Options, r *Result, multiSNI boo
 			q.Args = removeTLSFlags(q.Args, false, "--tls-ciphers")
 			q.Args = removeBooleanTLSFlag(q.Args, "--disable-grease")
 			q.Args = append(q.Args, fixed.Args()...)
-			emit(q)
+			send(q)
 			continue
 		}
 		if q.Has("--tls-ciphers") {
-			emit(q)
+			send(q)
 			continue
 		}
 		if q.Transport() != "masque-h2" || q.Has("--ech") || q.Has("--upstream") {
-			emit(q)
+			send(q)
 			continue
 		}
 		twin := q
 		twin.Label += ", F&F " + altFP.Name
 		twin.Args = append(append([]string(nil), q.Args...), altFP.Args()...)
 		if r != nil && predict(*r, q) == predictFail && predict(*r, twin) == predictPass {
-			emit(twin)
-			emit(q)
+			send(twin)
+			send(q)
 		} else {
-			emit(q)
-			emit(twin)
+			send(q)
+			send(twin)
 		}
 	}
 	if !multiSNI && o.SNI != Auto && strings.Contains(o.SNI, ",") {
@@ -388,6 +403,9 @@ func applyProfiles(profiles []aether.Profile, o Options, r *Result, multiSNI boo
 				emit(q)
 			}
 		}
+	}
+	for _, q := range listed {
+		emit(q)
 	}
 	return out
 }

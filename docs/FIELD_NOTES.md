@@ -4,6 +4,27 @@ Dated measurements. The filter changes often, so read each entry as true for
 its date and line, not as a property of the network. Add new entries at the top;
 do not edit old ones.
 
+## 2026-12-30 evening, the same line: WARP through Aether
+
+Each case ran the desktop core against the line with an existing WARP identity,
+then fetched YouTube, Google, Instagram, Telegram, Discord, X and a YouTube
+image through it and connected to a Telegram data centre. These replace the
+WARP results below, which came from an older core.
+
+| Case | Aether 2.4.0 | Aether 2.5.4 |
+| --- | --- | --- |
+| MASQUE H2, the core's own server names | Everything opened, up in 30 s (3 s through local anti-DPI) | Everything opened, up in 3 s |
+| MASQUE H2 as `chess.com` or `chatgpt.com` | Failed, or connected and carried nothing | Connected, then "broken pipe" and no data |
+| MASQUE H3, core default | Failed | Everything opened, up in 3 s |
+| MASQUE H3 with `--opener stun` | Not available | Connected, then carried nothing |
+| MASQUE H3 with `--handshake-via DE` | Not available | Exit reported DE, then carried nothing |
+| WireGuard | Failed | Failed |
+
+TikTok answered 451 through WARP. Every exit that worked was reported as `loc=IR`,
+which is why refusing such an exit left Fast with none. Automatic discovery
+reached a working exit in 5 s once it tried the core's defaults first; before
+that it took 164 s. Each result is a single run.
+
 ## 2026-12-30, one Iranian fixed line (ParsOnline / Parsan Lin, AS16322)
 
 How it was measured: a temporary harness on Windows with every socket bound to
