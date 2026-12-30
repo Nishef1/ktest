@@ -165,6 +165,30 @@ internal fun CarbonHero(
         else -> colors.textPrimary
     }
 
+    val stageTitle = when {
+        connected -> if (coverage == "proxy") "Connected" else "VPN active"
+        state == LinkState.Disconnecting -> "Stopping…"
+        verifying -> "Verifying exit…"
+        state == LinkState.Connecting -> when (servicePhase) {
+            "recovering" -> "Recovering…"
+            "verifying" -> "Verifying exit…"
+            "activating_vpn" -> "Activating VPN…"
+            else -> "Connecting…"
+        }
+        heroFailed -> "Connection failed"
+        state == LinkState.Unavailable -> "Not available"
+        manualTesting -> "Testing routes…"
+        connectBlocked -> "Paused"
+        aetherQuickDirty -> "Save & connect"
+        else -> "Ready"
+    }
+    val stageStep = when {
+        connected -> 3
+        verifying || servicePhase == "verifying" || servicePhase == "activating_vpn" -> 2
+        state == LinkState.Connecting -> 1
+        else -> 0
+    }
+
     var elapsedSeconds by remember(connectedAt) { mutableLongStateOf(0L) }
     if (connected && connectedAt > 0L) {
         WhileVisible {
@@ -184,13 +208,13 @@ internal fun CarbonHero(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Top-right signal & live RTT pill (real measured ms only).
+        // Minimal Carbon top status strip: mode label + signal/RTT pill.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 when {
-                    connected -> if (coverage == "proxy") "PROXY ACTIVE" else "TUNNEL ACTIVE"
-                    busy -> if (verifying) "VERIFYING EXIT" else "ESTABLISHING"
-                    heroFailed -> "CHECK ROUTE"
+                    connected -> if (coverage == "proxy") "PROXY" else "VPN"
+                    busy -> stageTitle.uppercase(Locale.US)
+                    heroFailed -> "FAILED"
                     else -> mode.title.uppercase(Locale.US)
                 },
                 color = when {
@@ -201,13 +225,13 @@ internal fun CarbonHero(
                 },
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.8.sp,
+                letterSpacing = 1.0.sp,
                 modifier = Modifier.weight(1f)
             )
             CarbonSignalPill(rttMs = rttMs, active = connected, busy = busy)
         }
 
-        // Centerpiece waving dot-matrix flag canvas.
+        // Centerpiece waving dot-matrix flag canvas (kept front & center).
         DotMatrixFlagStage(
             countryCode = countryCode,
             connected = connected,
@@ -217,25 +241,34 @@ internal fun CarbonHero(
             connectedColor = colors.connected,
             errorColor = colors.error,
             isLight = isLight,
-            modifier = Modifier.fillMaxWidth().height(168.dp)
+            modifier = Modifier.fillMaxWidth().height(186.dp)
         )
 
-        // Airport split-flap letter board for exit city/country or state.
+        // Compact split-flap board centered below the flag.
         SplitFlapBoard(
             text = boardText,
             tone = boardTone,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp)
         )
 
-        // Compact 1-row active protocol/server card opening the unified Ping & Sort sheet.
-        val rowShape = RoundedCornerShape(if (isGlass) 22.dp else 18.dp)
+        // Live 3-step connection progress indicator while connecting/verifying.
+        if (busy && state != LinkState.Disconnecting) {
+            CarbonStageSteps(
+                activeStep = stageStep,
+                label = stageTitle,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+            )
+        }
+
+        // Clean 1-row Carbon server/protocol selector opening All Protocols sheet.
+        val rowShape = RoundedCornerShape(20.dp)
         val rowInteraction = remember { MutableInteractionSource() }
         Row(
             Modifier
                 .fillMaxWidth()
                 .pressSpring(rowInteraction, 0.98f)
                 .clip(rowShape)
-                .background(if (isGlass) colors.card else colors.card)
+                .background(when { isGlass || isLight -> colors.card; else -> Color(0xFF0E0E10) })
                 .then(
                     if (isGlass) Modifier
                         .background(DesignTokens.glassCardSheen)
@@ -276,8 +309,8 @@ internal fun CarbonHero(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    if (connected && countryCode.isNotBlank()) "${flagOf(countryCode.uppercase(Locale.US))} ${countryLabel(countryCode)} · tap to compare all"
-                    else "Tap to ping & sort all protocols together",
+                    if (connected && countryCode.isNotBlank()) "${flagOf(countryCode.uppercase(Locale.US))} ${countryLabel(countryCode)} · tap to switch"
+                    else "Tap to ping & sort all protocols",
                     color = colors.textSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -287,7 +320,7 @@ internal fun CarbonHero(
             Icon(KIcons.ChevronRight, "All protocols", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
         }
 
-        // Signature morphing capsule Connect/Connected bar with rolling odometer timer.
+        // Always-readable full-width Carbon Connect / Stage + Cancel / Connected bar.
         CarbonConnectBar(
             state = state,
             connected = connected,
@@ -295,8 +328,57 @@ internal fun CarbonHero(
             failed = heroFailed,
             connectBlocked = connectBlocked,
             aetherQuickDirty = aetherQuickDirty,
+            stageTitle = stageTitle,
             elapsedSeconds = elapsedSeconds,
             onClick = onPower
+        )
+    }
+}
+
+@Composable
+private fun CarbonStageSteps(activeStep: Int, label: String, modifier: Modifier = Modifier) {
+    val colors = LocalNoirColors.current
+    val steps = listOf("Connect", "Verify", "Ready")
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            steps.forEachIndexed { idx, stepName ->
+                val done = activeStep > idx + 1
+                val current = activeStep == idx + 1
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    done -> colors.connected
+                                    current -> colors.accent
+                                    else -> colors.border
+                                }
+                            )
+                    )
+                    Text(
+                        stepName,
+                        color = when {
+                            done -> colors.connected
+                            current -> colors.textPrimary
+                            else -> colors.textSecondary
+                        },
+                        fontSize = 10.sp,
+                        fontWeight = if (current || done) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        Text(
+            label,
+            color = colors.textSecondary,
+            fontSize = 11.sp,
+            fontFamily = K.mono,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -851,14 +933,16 @@ internal fun CarbonConnectBar(
     failed: Boolean,
     connectBlocked: Boolean,
     aetherQuickDirty: Boolean,
+    stageTitle: String,
     elapsedSeconds: Long,
     onClick: () -> Unit
 ) {
     val colors = LocalNoirColors.current
     val isLight = LocalAppTheme.current == AppTheme.Light
     val pillHeight = 62.dp
-    val shrunk = state == LinkState.Connecting || state == LinkState.Disconnecting || verifying
-    val enabled = connected || state == LinkState.Connecting ||
+    val busy = state == LinkState.Connecting || state == LinkState.Disconnecting || verifying
+    val canCancel = state == LinkState.Connecting || verifying
+    val enabled = connected || canCancel ||
         (state != LinkState.Disconnecting && state != LinkState.Unavailable && !connectBlocked)
     val interaction = remember { MutableInteractionSource() }
 
@@ -866,113 +950,133 @@ internal fun CarbonConnectBar(
         when {
             failed -> colors.error
             connected -> if (isLight) Color(0xFF14181E) else Color(0xFFF5F6FA)
-            shrunk -> colors.surface
+            busy -> colors.surface
             else -> if (isLight) Color(0xFF14181E) else Color(0xFFF5F6FA)
         },
-        tween(380),
+        tween(280),
         label = "carbon-bar-bg"
     )
     val fg by animateColorAsState(
         when {
             failed -> Color.White
-            shrunk -> colors.textPrimary
+            busy -> colors.textPrimary
             isLight -> Color.White
             else -> Color(0xFF0B0D12)
         },
-        tween(380),
+        tween(280),
         label = "carbon-bar-fg"
     )
-
-    val idleAlpha by animateFloatAsState(if (!connected && !shrunk) 1f else 0f, tween(if (!connected && !shrunk) 260 else 120), label = "bar-idle")
-    val onAlpha by animateFloatAsState(if (connected && !shrunk) 1f else 0f, tween(if (connected && !shrunk) 280 else 120), label = "bar-on")
-    val busyAlpha by animateFloatAsState(if (shrunk) 1f else 0f, tween(if (shrunk) 200 else 110), label = "bar-busy")
+    val borderColor = if (busy) colors.accent.copy(alpha = 0.45f) else Color.Transparent
 
     val actionDesc = when {
         connected -> "Disconnect"
-        state == LinkState.Connecting || verifying -> "Cancel connection"
-        state == LinkState.Disconnecting -> "Disconnecting"
+        canCancel -> "Cancel connection"
+        state == LinkState.Disconnecting -> "Stopping"
         state == LinkState.Unavailable -> "Mode unavailable"
         else -> "Connect"
     }
 
-    BoxWithConstraints(Modifier.fillMaxWidth().height(pillHeight), contentAlignment = Alignment.Center) {
-        val fullWidth = maxWidth
-        val barWidth by animateDpAsState(
-            targetValue = if (shrunk) pillHeight else fullWidth,
-            animationSpec = if (shrunk) tween(380, easing = ShrinkEase) else spring(0.66f, 280f, Dp.VisibilityThreshold),
-            label = "carbon-bar-width"
-        )
-        Box(
-            Modifier
-                .width(barWidth)
-                .height(pillHeight)
-                .pressSpring(interaction, 0.97f)
-                .clip(CircleShape)
-                .background(bg)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    enabled = enabled,
-                    role = Role.Button,
-                    onClick = onClick
-                )
-                .semantics {
-                    contentDescription = actionDesc
-                    stateDescription = if (connected) "Connected" else actionDesc
-                    liveRegion = LiveRegionMode.Polite
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                Modifier
-                    .requiredWidth(fullWidth)
-                    .graphicsLayer { alpha = idleAlpha }
-                    .clearAndSetSemantics { },
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(KIcons.Power, null, tint = fg, modifier = Modifier.size(21.dp))
-                Text(
-                    when {
-                        failed -> "Retry"
-                        state == LinkState.Unavailable -> "Unavailable"
-                        connectBlocked -> "Wait…"
-                        aetherQuickDirty -> "Save & connect"
-                        else -> "Connect"
-                    },
-                    color = fg,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(pillHeight)
+            .pressSpring(interaction, 0.975f)
+            .clip(CircleShape)
+            .background(bg)
+            .border(DesignTokens.hairline, borderColor, CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .semantics {
+                contentDescription = actionDesc
+                stateDescription = stageTitle
+                liveRegion = LiveRegionMode.Polite
             }
-            Row(
-                Modifier
-                    .requiredWidth(fullWidth)
-                    .graphicsLayer { alpha = onAlpha }
-                    .clearAndSetSemantics { }
-                    .padding(horizontal = 24.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(colors.connected))
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    "Connected",
-                    color = fg,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                CarbonOdometer(formatDuration(elapsedSeconds), fg)
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            connected -> {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(9.dp).clip(CircleShape).background(colors.connected))
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        stageTitle,
+                        color = fg,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CarbonOdometer(formatDuration(elapsedSeconds), fg)
+                }
             }
-            if (shrunk || busyAlpha > 0.01f) {
-                Box(Modifier.graphicsLayer { alpha = busyAlpha }.clearAndSetSemantics { }) {
+            busy -> {
+                // Full-width readable stage label + unmistakable Cancel pill (never shrinks to blank circle).
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(30.dp),
+                        modifier = Modifier.size(22.dp),
                         color = colors.accent,
-                        strokeWidth = 2.6.dp
+                        strokeWidth = 2.4.dp
+                    )
+                    Text(
+                        stageTitle,
+                        color = fg,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (canCancel) {
+                        Box(
+                            Modifier
+                                .clip(CircleShape)
+                                .background(colors.error.copy(alpha = 0.16f))
+                                .border(DesignTokens.hairline, colors.error.copy(alpha = 0.45f), CircleShape)
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "Cancel",
+                                color = colors.error,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+            else -> {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(KIcons.Power, null, tint = fg, modifier = Modifier.size(21.dp))
+                    Text(
+                        when {
+                            failed -> "Retry"
+                            state == LinkState.Unavailable -> "Unavailable"
+                            connectBlocked -> "Wait…"
+                            aetherQuickDirty -> "Save & connect"
+                            else -> "Connect"
+                        },
+                        color = fg,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                 }
             }
