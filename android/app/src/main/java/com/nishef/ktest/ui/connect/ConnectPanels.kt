@@ -171,21 +171,23 @@ internal fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRef
         "ipv6" -> listOf("ipv6" to "v6")
         else -> listOf("ipv4" to "v4", "ipv6" to "v6")
     }
-    Panel {
+    Panel(padding = 12.dp) {
+        Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionLabel("IP & country")
             Spacer(Modifier.weight(1f))
-            if (busy) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            if (busy) Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(16.dp), color = K.mint, strokeWidth = 2.dp)
             }
-            else IconButton(onClick = { refresh++ }, enabled = canRefresh, modifier = Modifier.size(48.dp)) {
+            else IconButton(onClick = { refresh++ }, enabled = canRefresh, modifier = Modifier.size(40.dp)) {
                 Icon(KIcons.Refresh, "Check IP again", tint = K.muted, modifier = Modifier.size(20.dp))
             }
         }
         for ((key, shortName) in families) {
             val direct = before?.optJSONObject(key)
             val exit = checkedExit?.optJSONObject(key)
-            IpRow(if (connected) "Before $shortName" else "IP$shortName", direct, K.muted,
+            val missing = key == "ipv6" && families.size > 1 && direct?.optString("ip").isNullOrBlank()
+            if (!missing) IpRow(if (connected) "Before $shortName" else "IP$shortName", direct, K.muted,
                 placeholder = if (busyDirect) "Checking…" else if (before != null || !directError.isNullOrBlank())
                     "Not available" else "Not checked")
             if (connected) IpRow("Exit $shortName", exit, if (exit != null) K.mint else K.amber,
@@ -198,12 +200,10 @@ internal fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRef
                     color = K.amber, fontSize = 12.sp, lineHeight = 16.sp)
             }
         }
-        Text(if (connected) "IPv4 and IPv6 exits are checked separately."
-            else "Your public address before connecting.",
-            color = K.muted, fontSize = 12.sp, lineHeight = 16.sp)
         if (!error.isNullOrBlank()) {
             Text("The IP check did not finish. Tap refresh to try again.",
                 color = K.amber, fontSize = 12.sp, lineHeight = 16.sp)
+        }
         }
     }
 }
@@ -211,7 +211,7 @@ internal fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRef
 @Composable
 private fun IpRow(label: String, info: JSONObject?, tint: androidx.compose.ui.graphics.Color,
                   placeholder: String = "Checking…") {
-    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = K.muted, fontSize = 12.sp, modifier = Modifier.width(74.dp))
         Text(info?.optString("country")?.takeIf { it.length == 2 }?.let(::flagOf) ?: "🌐",
             fontSize = 19.sp, modifier = Modifier.width(30.dp))

@@ -137,9 +137,9 @@ internal fun ToolsScreen(s: ToolsState, scope: CoroutineScope, onCopy: (String) 
             subtitle = "Get the key")
     )
     val active = items.firstOrNull { it.id == s.expanded }
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (active != null) {
-            TextButton(onClick = { s.expanded = null }) {
+            TextButton(onClick = { s.expanded = null }, contentPadding = PaddingValues(end = 12.dp)) {
                 Icon(KIcons.ChevronRight, null, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = 180f })
                 Spacer(Modifier.width(4.dp))
                 Text("Tools")

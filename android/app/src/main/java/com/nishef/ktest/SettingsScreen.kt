@@ -102,7 +102,7 @@ internal fun SettingsScreen(
     key(page) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = bottomSpace),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (page == null) {
                 SettingsHome(saved, targetsEditable, theme, onThemeChange, destinationFamily, onDestinationFamily, onPage)

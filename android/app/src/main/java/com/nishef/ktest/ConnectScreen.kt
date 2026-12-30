@@ -68,7 +68,7 @@ internal fun ConnectScreen(
     val locked = state == LinkState.Active || state == LinkState.Connecting || state == LinkState.Disconnecting || connectBlocked
     val verifiedExit = remember(exitReport) { runCatching { JSONObject(exitReport) }.getOrNull() }
     val active = state == LinkState.Active
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ConnectHero(
             mode = activeMode,
             nativeMethod = nativeMethod,
@@ -97,15 +97,12 @@ internal fun ConnectScreen(
             Note("SNI Spoof keeps your ISP address. Only TCP is supported.", Tone.Warn)
         }
         if (!active) {
-            Panel {
-                Segmented(listOf("vpn" to "Whole device (VPN)", "proxy" to "Proxy only"),
-                    normalizeCoverage(coverage), onCoverage, enabled = !locked)
-                Text(
-                    if (normalizeCoverage(coverage) == "proxy")
-                        "Only apps you point at the KTest proxy address use it."
-                    else "Choose which apps use it in Settings, Split tunneling.",
-                    color = K.muted, fontSize = 12.sp, lineHeight = 16.sp
-                )
+            Segmented(listOf("vpn" to "Whole device (VPN)", "proxy" to "Proxy only"),
+                normalizeCoverage(coverage), onCoverage, enabled = !locked)
+            if (normalizeCoverage(coverage) == "proxy") {
+                Text("Only apps you point at the KTest proxy address use it.",
+                    color = K.muted, fontSize = 12.sp, lineHeight = 16.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp))
             }
         }
         PublicIpPanel(active, destinationFamily, !locked || active, verifiedExit, exitBusy, exitError)

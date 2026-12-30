@@ -43,7 +43,7 @@ internal fun ProtocolList(
     onSelect: (ProtocolItem) -> Unit, onOpen: (ProtocolItem) -> Unit
 ) {
     val context = LocalContext.current
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ScreenTitle("Protocols", "Tap one to use it. The sliders open its settings.")
         if (state.testingAll) {
             Panel {
@@ -131,8 +131,8 @@ internal fun ProtocolPage(
 ) {
     val context = LocalContext.current
     LaunchedEffect(item.id) { state.clearFeedback(item.id) }
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        TextButton(onClick = onBack) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        TextButton(onClick = onBack, contentPadding = PaddingValues(end = 12.dp)) {
             Icon(KIcons.ChevronRight, null, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = 180f })
             Spacer(Modifier.width(4.dp))
             Text("Protocols")
@@ -192,6 +192,12 @@ internal fun ProtocolPage(
 
 @Composable
 private fun OptimizeCard(state: ProtocolsState, editable: Boolean, onOptimize: () -> Unit) {
+    if (state.optimizing.isBlank() && state.message.isBlank() && state.error.isBlank() && state.report.isBlank()) {
+        PrimaryButton("Optimize for this network", onOptimize, enabled = editable && !state.busy)
+        Text("Finds the best settings here and fills them in. Takes a few minutes.",
+            color = K.muted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(horizontal = 4.dp))
+        return
+    }
     Panel {
         Text("Optimize for this network", color = K.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         Text("Finds the settings that work best here and fills them in. Takes a few minutes; Cancel keeps the best so far.",

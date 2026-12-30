@@ -614,7 +614,7 @@ private fun Header(state: LinkState, proxy: ProxyServiceSnapshot, vpn: VpnServic
     val colors = LocalNoirColors.current
     val quiet = state == LinkState.Idle && proxy.lastError == null && vpn.lastError == null
     if (!showStatus || quiet) {
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(8.dp))
         return
     }
     Row(

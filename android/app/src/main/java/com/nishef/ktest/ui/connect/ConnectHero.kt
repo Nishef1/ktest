@@ -163,7 +163,7 @@ internal fun ConnectHero(
     val effectiveMethod = activeMethod.ifBlank { nativeMethod }.ifBlank { "auto" }
     val code = countryCode.trim().uppercase(Locale.US)
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -186,8 +186,8 @@ internal fun ConnectHero(
             }
             Row(
                 Modifier
-                    .padding(top = 8.dp)
-                    .heightIn(min = 48.dp)
+                    .padding(top = 4.dp)
+                    .heightIn(min = 44.dp)
                     .glassCard(CircleShape)
                     .clickable(role = Role.Button, onClickLabel = "Choose protocol", onClick = onOpenProtocols)
                     .padding(start = 16.dp, end = 10.dp),
@@ -207,7 +207,8 @@ internal fun ConnectHero(
             }
         }
 
-        Box(Modifier.fillMaxWidth().height(156.dp).glassCard()) {
+        Column(Modifier.fillMaxWidth().glassCard().padding(bottom = 12.dp)) {
+        Box(Modifier.fillMaxWidth().height(156.dp)) {
             FlagStage(countryCode, connected, heroFailed, Modifier.matchParentSize().padding(10.dp))
             if (connected && code.isNotBlank()) {
                 HeroChip(
@@ -222,6 +223,7 @@ internal fun ConnectHero(
         }
 
         ConnectionPath(nodes = nodes, live = liveNode, broken = brokenNode, done = connected, note = pathNote)
+        }
 
         ConnectButton(
             state = state,
@@ -254,20 +256,20 @@ private fun ConnectionPath(
     } else null
 
     Column(
-        Modifier.fillMaxWidth().glassCard()
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 16.dp)
             .clearAndSetSemantics {
                 val at = (live ?: broken)?.label
                 contentDescription = "Connection path: " + (if (at != null) "$at. " else "") + note
             },
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             nodes.forEachIndexed { i, node ->
                 if (i > 0) {
                     val filled = finished(i)
                     val running = i == liveIndex
-                    Canvas(Modifier.weight(1f).height(30.dp).padding(horizontal = 6.dp)) {
+                    Canvas(Modifier.weight(1f).height(24.dp).padding(horizontal = 6.dp)) {
                         val y = size.height / 2f
                         val w = 3.dp.toPx()
                         drawLine(
@@ -292,14 +294,14 @@ private fun ConnectionPath(
                     i == liveIndex -> colors.accent
                     else -> colors.textSecondary.copy(alpha = 0.45f)
                 }
-                Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                     Box(
-                        Modifier.size(30.dp).clip(CircleShape).background(tone.copy(alpha = 0.16f))
+                        Modifier.size(24.dp).clip(CircleShape).background(tone.copy(alpha = 0.16f))
                     )
                     when {
                         i == brokenIndex -> Icon(KIcons.Close, null, tint = tone, modifier = Modifier.size(15.dp))
                         finished(i) -> Icon(KIcons.Check, null, tint = tone, modifier = Modifier.size(15.dp))
-                        i == liveIndex -> CircularProgressIndicator(Modifier.size(30.dp), color = tone, strokeWidth = 2.dp)
+                        i == liveIndex -> CircularProgressIndicator(Modifier.size(24.dp), color = tone, strokeWidth = 2.dp)
                         else -> Box(Modifier.size(7.dp).clip(CircleShape).background(tone))
                     }
                 }
