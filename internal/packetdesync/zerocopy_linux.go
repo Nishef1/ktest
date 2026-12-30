@@ -148,11 +148,6 @@ func drainErrQueue(raw syscall.RawConn, buf []byte, timeout time.Duration) {
 
 const oobJunk = 'a'
 
-// SendOOBSplit sends the first byte of real, one extra junk byte as TCP urgent
-// data, then the rest. A server with SO_OOBINLINE off (the default) removes the
-// urgent byte and reads real unchanged; an inspector that ignores the urgent
-// pointer sees a corrupted record header. Only the junk byte may be urgent: a
-// byte of real sent that way would never reach the server's stream.
 func SendOOBSplit(conn *net.TCPConn, real []byte) error {
 	if conn == nil {
 		return errors.New("nil TCP connection")
@@ -165,7 +160,6 @@ func SendOOBSplit(conn *net.TCPConn, real []byte) error {
 	if err != nil {
 		return err
 	}
-	// MSG_OOB marks the last byte of this send as the urgent one.
 	head := []byte{real[0], oobJunk}
 	var oobErr error
 	var sent int

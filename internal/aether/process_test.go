@@ -24,8 +24,6 @@ func TestManagedLoggingSurvivesInheritedRustFilter(t *testing.T) {
 	t.Setenv("AETHER_REPROVISION", "1")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	// The test executable accepts -test.run, rather than Aether's CLI. An
-	// argument after -- is still passed to the managed runner's logging policy.
 	var output bytes.Buffer
 	err := Run(ctx, os.Args[0], []string{"-test.run=^TestManagedAetherLogHelper$", "--", "--log-level", "info"}, &output)
 	if err != nil || !strings.Contains(output.String(), "filter= reprovision=0") {

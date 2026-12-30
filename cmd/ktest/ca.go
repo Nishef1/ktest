@@ -14,8 +14,6 @@ import (
 	"github.com/Nishef1/ktest/internal/systemtun"
 )
 
-// caDir is where the fronting CA lives (per user, never inside the portable
-// folder, so the private key is not zipped or shared by accident).
 func caDir() string {
 	d, err := front.DefaultDir()
 	if err != nil {
@@ -24,8 +22,6 @@ func caDir() string {
 	return d
 }
 
-// loadFrontCA returns the CA when it exists; the second result says whether the
-// operating system trusts it.
 func loadFrontCA() (*front.CA, bool) {
 	dir := caDir()
 	if dir == "" || !front.Exists(dir) {
@@ -48,7 +44,6 @@ const caUsage = `usage: ktest ca [-install | -uninstall | -delete]
   -delete     stop trusting it and delete the CA and its key
 `
 
-// runCA is `ktest ca`.
 func runCA(args []string) int {
 	fs := flag.NewFlagSet("ca", flag.ContinueOnError)
 	install := fs.Bool("install", false, "")
@@ -88,7 +83,6 @@ func runCA(args []string) int {
 	return 0
 }
 
-// caStatus prints where the CA stands and what the next step is.
 func caStatus(u *term) {
 	u.Heading("domain fronting", "A local, name-constrained CA lets ktest show a harmless name on the wire.")
 	dir := caDir()
@@ -123,7 +117,6 @@ func caStatus(u *term) {
 	}
 }
 
-// caInstall creates the CA when needed and trusts it for the current user.
 func caInstall(u *term) int {
 	dir := caDir()
 	if dir == "" {
@@ -167,7 +160,6 @@ func caInstall(u *term) int {
 	return 0
 }
 
-// caRemove stops trusting the CA, and with del also deletes its files.
 func caRemove(u *term, del bool) int {
 	dir := caDir()
 	_, certErr := os.Stat(filepath.Join(dir, front.CertFile))
@@ -205,7 +197,6 @@ func loadOrCreateCA(dir string) (*front.CA, error) {
 	return front.Create(dir, front.PermittedDomains(front.DefaultFamilies()))
 }
 
-// caMissing lists the domains this ktest can front that the CA may not sign.
 func caMissing(ca *front.CA) []string {
 	return front.Uncovered(front.DefaultFamilies(), ca.Permitted())
 }
@@ -225,8 +216,6 @@ func lastLines(s string, n int) string {
 	return strings.TrimSpace(strings.Join(lines, " | "))
 }
 
-// frontSetup returns to Setup on Enter; trust changes require an
-// explicit action here and remain subject to the operating system's approval.
 func (t *terminal) frontSetup(readLine func() (string, bool)) bool {
 	u := t.ui
 	for {
@@ -342,8 +331,6 @@ func (s certificateStatus) summary(u *term) string {
 // certState includes validity dates, supported domains and system trust.
 func certState() string { return inspectCertificate().state }
 
-// ensureCert leaves a trusted, up-to-date certificate behind, creating or
-// renewing it as needed. Windows asks the user to confirm the trust step.
 func ensureCert(u *term) bool {
 	switch certState() {
 	case "ok":

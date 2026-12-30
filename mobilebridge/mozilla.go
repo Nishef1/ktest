@@ -253,7 +253,6 @@ func launchMozillaManaged(ctx context.Context, opts nativeOptions) (*nativeCore,
 		usesCarrier = true
 		logBuf.add("mozilla: dialing edge through local Fast anti-DPI carrier")
 	}
-	// ctx only bounds startup. The relay lives until nativeCore.cancel runs.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

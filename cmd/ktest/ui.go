@@ -14,16 +14,12 @@ import (
 	xterm "golang.org/x/term"
 )
 
-// term renders ktest's output. On an interactive terminal it uses color,
-// box-drawing glyphs and a progress line that redraws in place; anywhere else
-// (a pipe, CI, a test, NO_COLOR, TERM=dumb) it degrades to plain ASCII lines
-// with no escape sequences, so logs and smoke tests stay readable.
 type term struct {
 	w            io.Writer
 	color        bool
 	unicode      bool
-	live         bool // may redraw the current line
-	columns      int  // explicit width for captured renders; zero uses the terminal
+	live         bool
+	columns      int // explicit width for captured renders; zero uses the terminal
 	file         *os.File
 	progressLine string
 	pinnedBox    string // final boxed frame, without its trailing newline
@@ -396,14 +392,10 @@ func (t *term) Printf(format string, args ...any) {
 	}
 }
 
-// asciiFallback replaces the few non-ASCII symbols used in messages when the
-// output is not an interactive terminal.
 var asciiFallback = strings.NewReplacer("→", "->", "←", "<-", "…", "...", "·", "-")
 
-// Println writes a line.
 func (t *term) Println(s string) { t.Printf("%s\n", s) }
 
-// Heading prints the program banner for a view.
 func (t *term) Heading(title, subtitle string) {
 	line := t.Bold(t.Cyan("ktest")) + t.Dim("  ·  ") + t.Bold(title)
 	if !t.unicode {
@@ -417,17 +409,14 @@ func (t *term) Heading(title, subtitle string) {
 	t.Printf("%s\n", t.Dim(t.rule(min(max(visibleLen(title)+10, 44), t.width()-1))))
 }
 
-// Line prints a status line with a colored glyph.
 func (t *term) Line(k tone, format string, args ...any) {
 	t.text("  "+t.tinted(k, t.glyph(k))+" ", "    ", fmt.Sprintf(format, args...))
 }
 
-// Note prints a dimmed continuation line under a status line.
 func (t *term) Note(format string, args ...any) {
 	t.text("    ", "    ", t.Dim(fmt.Sprintf(format, args...)))
 }
 
-// Bar renders a fixed-width bar for a fraction in [0,1].
 func (t *term) Bar(frac float64, width int, k tone) string {
 	if frac < 0 {
 		frac = 0
@@ -443,7 +432,6 @@ func (t *term) Bar(frac float64, width int, k tone) string {
 	return t.tinted(k, strings.Repeat(on, filled)) + t.Dim(strings.Repeat(off, width-filled))
 }
 
-// Box prints a bordered panel.
 func (t *term) Box(title string, k tone, lines []string) {
 	title = cleanTerminalText(title, t.color)
 	if !t.unicode {
@@ -486,7 +474,6 @@ func (t *term) Box(title string, k tone, lines []string) {
 	fmt.Fprintf(t.w, "%s\n", edge(bl+strings.Repeat(h, inner+2)+br))
 }
 
-// progress is one phase with a known number of units.
 type progress struct {
 	t       *term
 	label   string
@@ -502,8 +489,6 @@ func (t *term) Progress(label string, total int) *progress {
 	return p
 }
 
-// Set redraws the line in place on a terminal; elsewhere it prints at most
-// every 25 percent so logs stay short.
 func (p *progress) Set(done int, detail string) {
 	detail = cleanTerminalText(detail, p.t.color)
 	frac := min(max(float64(done)/float64(p.total), 0), 1)
@@ -536,7 +521,6 @@ func (p *progress) Set(done int, detail string) {
 	t.mu.Unlock()
 }
 
-// Finish replaces the progress line by its final state.
 func (p *progress) Finish(k tone, summary string) {
 	t := p.t
 	if t.live && p.drawn {

@@ -8,14 +8,6 @@ import (
 	"time"
 )
 
-// An Encrypted Client Hello hides the real server name: the outer SNI is only
-// the provider's public name. When the SOCKS request carries just an address
-// (Android HEV), neither the request nor the ClientHello says whether the
-// connection belongs to a protected (ExitOnly) service. The answer comes from
-// names this proxy itself resolved to that address (a shared CDN address is
-// protected if any protected name used it), and an address with no known name
-// fails closed onto the foreign exit rather than a local or ISP route.
-
 const (
 	hiddenNameTTL    = 10 * time.Minute
 	hiddenNameLimit  = 4096
@@ -25,7 +17,7 @@ const (
 type resolvedNames struct {
 	mu     sync.Mutex
 	byIP   map[string]resolvedEntry
-	hidden map[string]time.Time // addresses currently routed as protected
+	hidden map[string]time.Time
 }
 
 type resolvedEntry struct {
@@ -49,7 +41,6 @@ func (r *resolvedNames) learn(name string, ips []net.IP, now time.Time) {
 				delete(r.byIP, ip)
 			}
 		}
-		// Forgetting a mapping is safe: an unknown address fails closed.
 		for ip := range r.byIP {
 			if len(r.byIP) < hiddenNameLimit/2 {
 				break
@@ -78,7 +69,6 @@ func (r *resolvedNames) learn(name string, ips []net.IP, now time.Time) {
 	}
 }
 
-// names returns the live names resolved to ip.
 func (r *resolvedNames) names(ip string, now time.Time) []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -112,8 +102,6 @@ func (r *resolvedNames) isHidden(ip string, now time.Time) bool {
 	return ok && now.Before(until)
 }
 
-// exitOnly is the protected-destination test every routing decision uses:
-// the configured names, plus addresses whose hidden (ECH) target may be one.
 func (p *Proxy) exitOnly(host string) bool {
 	if p.cfg.ExitOnly == nil {
 		return false
@@ -124,9 +112,6 @@ func (p *Proxy) exitOnly(host string) bool {
 	return net.ParseIP(host) != nil && p.resolved.isHidden(host, time.Now())
 }
 
-// hiddenTargetProtected decides an address-only ECH connection. Known names
-// decide it (any protected name wins); with none, it is protected only where
-// a foreign exit may carry it, since a local-only mode would just break it.
 func (p *Proxy) hiddenTargetProtected(ip string) bool {
 	if p.cfg.ExitOnly == nil {
 		return false
@@ -140,7 +125,6 @@ func (p *Proxy) hiddenTargetProtected(ip string) bool {
 	return len(names) == 0 && !p.cfg.LocalOnly && !p.cfg.RejectExits
 }
 
-// learnDNS records the A/AAAA answers of a DNS response under its question.
 func (p *Proxy) learnDNS(response []byte) {
 	if p.cfg.ExitOnly == nil {
 		return
@@ -150,8 +134,6 @@ func (p *Proxy) learnDNS(response []byte) {
 	}
 }
 
-// dnsAddressAnswers parses a one-question response; anything malformed yields
-// nothing, which leaves the address unknown (and so protected).
 func dnsAddressAnswers(m []byte) (string, []net.IP) {
 	if len(m) < 12 || m[2]&0x80 == 0 || m[3]&0x0f != 0 {
 		return "", nil
@@ -168,7 +150,6 @@ func dnsAddressAnswers(m []byte) (string, []net.IP) {
 	var ips []net.IP
 	o := end
 	for i := 0; i < answers; i++ {
-		// Owner name: labels, possibly ending in a compression pointer.
 		for {
 			if o >= len(m) {
 				return "", nil

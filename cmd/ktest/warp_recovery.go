@@ -22,9 +22,6 @@ func (m *warpManager) discoveryProfile(p aetherProfile) aetherProfile {
 	return aether.QuickScanProfile(p)
 }
 
-// Preserve measured winners, but give independent unmeasured methods a turn
-// before trying many variants of the same blocked transport. Psiphon CDN is
-// independent of WARP enrollment/gateways; mode filtering happens beforehand.
 func recoveryProfilesFirst(profiles []aetherProfile, history networkProfile, mode ConnectionMode) []aetherProfile {
 	ranked := measuredProfilesFirst(profiles, history, mode)
 	var proven, unknown, failed []aetherProfile
@@ -62,9 +59,6 @@ func recoveryProfilesFirst(profiles []aetherProfile, history networkProfile, mod
 	return append(append(append(proven, diverse...), variants...), failed...)
 }
 
-// The session ledger guarantees progress even when persistent cache writes
-// fail. A cancelled attempt is not retried until every remaining profile has
-// had a turn. Only the manager accesses the ledger outside compare's workers.
 func (m *warpManager) remainingProfiles() []int {
 	var indices []int
 	for i, p := range m.profs {
@@ -91,8 +85,6 @@ func (m *warpManager) recoveryDelay() time.Duration {
 	}
 }
 
-// A verified exit starts a fresh outage: the profile that just worked must be
-// the first one retried when it dies, not excluded as already attempted.
 func (m *warpManager) resetRecovery() {
 	m.attempted = nil
 	m.failedSweeps = 0

@@ -21,15 +21,13 @@ func TestPsiphonModeRejectsUnidentifiedExternalExit(t *testing.T) {
 	}
 }
 
-// No site is singled out: AI and TikTok route like the rest in every mode.
-// Only Psiphon and Tor keep every site on their exit.
 func TestConnectionModes(t *testing.T) {
 	for _, c := range []struct {
 		mode     string
 		exitOnly bool
 	}{
 		{"balanced", false}, {"fast", false}, {"windscribe", false}, {"windscribe-aether", false},
-		{"aether", false}, // these two: every site rides an exit of any location, see ExitRequired
+		{"aether", false},
 		{"psiphon", true}, {"tor", true},
 	} {
 		mode, err := parseConnectionMode(c.mode)

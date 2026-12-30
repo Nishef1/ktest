@@ -48,7 +48,6 @@ func TestInteractiveTermColorsBoxesAndRedrawsProgress(t *testing.T) {
 			t.Fatalf("missing %q in %q", want, text)
 		}
 	}
-	// Every boxed line has the same visible width, whatever the colors are.
 	var widths []int
 	for _, l := range strings.Split(text, "\n") {
 		if strings.ContainsAny(l, "╭│╰") {

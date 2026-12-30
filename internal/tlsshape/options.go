@@ -10,7 +10,6 @@ import (
 	"github.com/Nishef1/ktest/internal/aether"
 )
 
-// Auto lets the measurement decide.
 const Auto = "auto"
 
 // DefaultSNI is the preferred IPv4 whitelisted --masque-sni default for Dec 2026
@@ -30,29 +29,22 @@ func PreferredFingerprint(method string, ipv6 bool) string {
 	return Chrome
 }
 
-// DefaultFragment is the core's own --fragment-size/--fragment-delay.
 const DefaultFragment = "8-16/2-10"
 
 var SNICandidates = []string{DefaultSNI, "www.chess.com", "cloudflareinsights.com", "chat.openai.com", "grok.com", "chess.com", "static.cloudflareinsights.com", "microsoft.com", "cdnjs.cloudflare.com", "imagedelivery.net", "speed.cloudflare.com", "developers.cloudflare.com", "github.com", "speedtest.net", "npmjs.com", "sourceforge.net", "ilovepdf.com", "hcaptcha.com", "cloudflare.com", "consumer-masque.cloudflareclient.com"}
 
 var DiagnosticSNIs = append(append([]string(nil), SNICandidates...), "www.cloudflare.com", "blog.cloudflare.com", "dash.cloudflare.com", "www.microsoft.com", "www.github.com", "www.wikipedia.org", "www.apple.com", "www.google.com", "www.bing.com", "www.amazon.com", "www.mozilla.org", "www.reddit.com")
 
-// FragmentCandidates are Aether --fragment ranges, "size/delay" in bytes and
-// milliseconds, tried when the range is left to the measurement.
 var FragmentCandidates = []string{DefaultFragment, "1-3/1-3", "3-8/5-15", "16-32/2-10", "40-80/10-30", "100-200/0-5"}
 
-// Options are the user's choices. Each is Auto unless the user set it.
 type Options struct {
 	// Fingerprint: auto, none, chrome, firefox, semi-python or go.
 	Fingerprint string
-	// SNI: auto, a server name, or comma-separated names to measure among.
-	SNI string
-	// Fragment: auto, off, or "size/delay" such as 8-16/2-10.
-	Fragment  string
-	Transport aether.TransportOptions
+	SNI         string
+	Fragment    string
+	Transport   aether.TransportOptions
 }
 
-// ParseOptions validates and normalizes the three choices; "" means auto.
 func ParseOptions(fingerprint, sni, fragment string) (Options, error) {
 	o := Options{Fingerprint: norm(fingerprint), SNI: norm(sni), Fragment: norm(fragment)}
 	if o.Fingerprint != Auto {
@@ -85,8 +77,6 @@ func norm(s string) string {
 	return s
 }
 
-// ParseSNIs reads a comma-separated list of server names. Aether refuses an
-// IP address or a malformed name at start, so they are refused here first.
 func ParseSNIs(text string) ([]string, error) {
 	var names []string
 	seen := map[string]bool{}
@@ -129,7 +119,6 @@ func validName(name string) bool {
 	return true
 }
 
-// Range is an inclusive "n" or "a-b".
 type Range struct{ Min, Max int }
 
 func (r Range) String() string {
@@ -157,8 +146,6 @@ func parseRange(text string, low, high int) (Range, error) {
 	return Range{min, max}, nil
 }
 
-// ParseFragment reads "size/delay": a chunk size of 1-1000 bytes and a delay
-// of 0-1000 ms between chunks, each "n" or "a-b".
 func ParseFragment(text string) (size, delay Range, err error) {
 	s, d, ok := strings.Cut(text, "/")
 	if !ok {
@@ -173,7 +160,6 @@ func ParseFragment(text string) (size, delay Range, err error) {
 	return size, delay, nil
 }
 
-// Key identifies the choices a calibration was made for.
 func (o Options) AutomaticShaping() bool { return o.Transport.Routes.AntiDPI == "" }
 
 func (o Options) Key() string {
@@ -184,7 +170,6 @@ func (o Options) Key() string {
 	return key
 }
 
-// Summary is a short human description.
 func (o Options) Summary() string {
 	return "fingerprint " + o.Fingerprint + " · MASQUE SNI " + o.SNI + " · fragment " + o.Fragment
 }

@@ -33,7 +33,6 @@ func TestVerifiedEdgesArePerProviderAndNetwork(t *testing.T) {
 			t.Fatalf("%s/%q leaked %v", c.provider, c.network, got)
 		}
 	}
-	// Android's network-independent cache keeps its file name.
 	if err := SaveVerified(dir, VerifiedCache{Provider: "fastly", Source: "test", Results: results}); err != nil {
 		t.Fatal(err)
 	}

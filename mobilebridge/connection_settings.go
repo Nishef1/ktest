@@ -53,9 +53,6 @@ func ValidateSplitBlock(domains, cidrs string, lan bool, blockedDomains, blocked
 	return err
 }
 
-// ConfigureConnectionRouting validates the whole next-session snapshot before
-// publishing any field, using the offline admission lock. A rejected value
-// cannot leave a half-applied combination of DNS, TLS and listener ports.
 func ConfigureConnectionRouting(family, dns, fingerprint, sni, fragment, region string, viaAether bool, socks, http int, domains, cidrs string, lan bool, handshakeVia, nat64, opener, goolExitLoc, routeOptions, blockedDomains, blockedCIDRs string) error {
 	if _, err := smartproxy.NewSplitPolicyWithBlock(domains, cidrs, lan, blockedDomains, blockedCIDRs); err != nil {
 		return err

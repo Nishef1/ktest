@@ -335,7 +335,6 @@ func TestParseWindscribeStatusNewCLILayout(t *testing.T) {
 	if got := parseWindscribeVPNIP(raw); got != "152.233.50.181" {
 		t.Fatalf("vpn ip=%q", got)
 	}
-	// A bare IP without the (VPN) marker is the real address, never the exit.
 	if got := parseWindscribeVPNIP("Login: Logged in\nIP: 8.8.4.4\n"); got != "" {
 		t.Fatalf("bare IP mapped to VPN IP: %q", got)
 	}
@@ -369,7 +368,7 @@ func TestAutoVerifyOnceDedupesPerIP(t *testing.T) {
 	m := &windscribeMonitor{verifiedIP: "1.2.3.4"}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	m.autoVerifyOnce(ctx, "1.2.3.4") // already verified: must not change anything
+	m.autoVerifyOnce(ctx, "1.2.3.4")
 	if m.verifiedIP != "1.2.3.4" {
 		t.Fatalf("verifiedIP=%q", m.verifiedIP)
 	}

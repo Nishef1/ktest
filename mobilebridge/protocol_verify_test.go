@@ -183,7 +183,6 @@ func TestVerifyRunsTheVariantItsRowNames(t *testing.T) {
 			t.Errorf("%s picked %q %v", id, p.Label, p.Args)
 		}
 	}
-	// Every Aether row must resolve to a profile on an IPv4 network.
 	for _, entry := range allProtocolEntries() {
 		if entry.Mode != "aether" || entry.IPVersion == "v6" {
 			continue

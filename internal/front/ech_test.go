@@ -10,11 +10,6 @@ import (
 	"time"
 )
 
-// A server that does not speak ECH must see the dummy configuration as a
-// well-formed one it cannot use: the client falls back to the public name,
-// verifies the certificate for it and reports an ECH rejection. That is the
-// first half of the bootstrap; the retry and acceptance half is in
-// ech_retry_test.go, and the real Cloudflare edge is exercised live.
 func TestDummyECHConfigIsWellFormedAndRejectedCleanly(t *testing.T) {
 	e := startEdge(t, CloudflareECH)
 	f := New(Config{Roots: e.roots})
@@ -64,7 +59,6 @@ func TestCloudflareFamilyCoversXAndKnowsItsOwnDomainsAreConstrained(t *testing.T
 	if len(LookupAll(fams, "notx.com")) != 0 {
 		t.Fatal("look-alike matched")
 	}
-	// A CA made before the Cloudflare family existed lacks its domains.
 	old := []string{"google.com", "youtube.com"}
 	missing := Uncovered(fams, old)
 	found := false

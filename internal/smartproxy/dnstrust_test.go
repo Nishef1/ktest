@@ -46,7 +46,6 @@ func TestTrustedUsesCleanSystemAnswerWithoutEncryptedDNS(t *testing.T) {
 
 func TestTrustedDiscardsPoisonedAnswerAndAsksEncryptedDNS(t *testing.T) {
 	sys := systemWith(map[string][]string{"www.example.org": {"10.10.34.35"}})
-	// 198.18.0.0/15 is benchmarking space, not covered by Bogus: it stands in for a real answer.
 	doh := func(context.Context, string) ([]string, error) { return []string{"198.18.0.5"}, nil }
 	r := NewTrusted(TrustedOptions{System: sys, DoH: doh})
 	ips, err := r(context.Background(), "www.example.org")
@@ -66,7 +65,6 @@ func TestTrustedFallsBackToGoogleFrontEndForGoogleNames(t *testing.T) {
 	if err != nil || len(ips) != 1 || ips[0] != "142.250.185.100" {
 		t.Fatalf("ips=%v err=%v", ips, err)
 	}
-	// A non-Google poisoned name must not get a Google address.
 	sys2 := systemWith(map[string][]string{"blocked.example": {"10.10.34.37"}, "www.google.com": {"142.250.185.100"}})
 	r2 := NewTrusted(TrustedOptions{System: sys2, DoH: broken})
 	if _, err := r2(context.Background(), "blocked.example"); !errors.Is(err, ErrPoisoned) {
@@ -98,7 +96,7 @@ func TestTrustedReopensEncryptedDNSWhenANewTransportAppears(t *testing.T) {
 	if calls.Load() != 3 {
 		t.Fatalf("circuit did not open: %d calls", calls.Load())
 	}
-	generation.Store(1) // a tunnel came up
+	generation.Store(1)
 	_, _ = r(context.Background(), "f.example")
 	if calls.Load() != 4 {
 		t.Fatalf("new transport did not reopen encrypted DNS: %d calls", calls.Load())

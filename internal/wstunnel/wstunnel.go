@@ -1,11 +1,3 @@
-// Package wstunnel speaks the client side of Windscribe's WStunnel transport:
-// an HTTP/1.1 WebSocket upgrade to /tcp/127.0.0.1/<port> on a Windscribe
-// server, after which binary WebSocket messages carry the OpenVPN TCP stream.
-// The wire format matches https://github.com/Windscribe/wstunnel (cli package).
-//
-// The TLS layer uses a browser ClientHello and lets the caller choose the SNI,
-// so the same stream can go straight to a Windscribe server or through a CDN
-// hostname the user controls whose origin is a Windscribe WStunnel server.
 package wstunnel
 
 import (
@@ -30,24 +22,13 @@ import (
 	utls "github.com/refraction-networking/utls"
 )
 
-// DefaultPath is the path Windscribe's desktop client requests: its WStunnel
-// server forwards the stream to the node's local OpenVPN TCP server.
 const DefaultPath = "/tcp/127.0.0.1/1194"
 
-// Config describes one WStunnel attempt.
 type Config struct {
-	// Addr is the TCP destination host:port: a Windscribe server or a CDN edge.
-	Addr string
-	// SNI is the TLS server name; empty sends none (as the official client
-	// does for an IP address).
-	SNI string
-	// Host is the HTTP Host header: the server IP in direct mode, the user's
-	// CDN hostname in CDN mode.
-	Host string
-	// Path is the WebSocket request path; empty means DefaultPath.
-	Path string
-	// Verify checks the certificate chain against SNI (CDN mode). Without it,
-	// VerifyPeer, when set, still decides whether to accept the peer.
+	Addr       string
+	SNI        string
+	Host       string
+	Path       string
 	Verify     bool
 	VerifyPeer func(certs []*x509.Certificate) error
 	// OfficialHello selects a Windscribe-style randomized uTLS ClientHello
@@ -59,10 +40,8 @@ type Config struct {
 	// handshake. The older Chrome/randomized uTLS choices remain available
 	// for controlled comparisons on the same node and outer SNI.
 	NativeGoTLS bool
-	// Dial opens the TCP leg (directly or through a local anti-DPI core).
-	Dial func(ctx context.Context, addr string) (net.Conn, error)
-	// Timeout bounds TCP, TLS and the upgrade together; 0 means 12 s.
-	Timeout time.Duration
+	Dial        func(ctx context.Context, addr string) (net.Conn, error)
+	Timeout     time.Duration
 }
 
 const wsGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -84,9 +63,6 @@ func stageError(stage string, err error) error {
 	return &StageError{Stage: stage, Err: err}
 }
 
-// Dial opens the TCP leg, completes TLS and the WebSocket upgrade, and
-// returns a stream whose Read/Write carry the raw tunneled bytes. HTTP 101
-// proves a WStunnel server answered; it does not prove the VPN handshake.
 func Dial(ctx context.Context, c Config) (net.Conn, error) {
 	if c.Dial == nil || c.Addr == "" || c.Host == "" {
 		return nil, errors.New("wstunnel: Addr, Host and Dial are required")
@@ -124,8 +100,6 @@ func Dial(ctx context.Context, c Config) (net.Conn, error) {
 	return &Conn{c: conn, r: br}, nil
 }
 
-// DialStealth opens Windscribe's Stealth transport (stunnel): TLS, then the
-// raw OpenVPN TCP stream. Path and Host are not used.
 func DialStealth(ctx context.Context, c Config) (net.Conn, error) {
 	if c.Dial == nil || c.Addr == "" {
 		return nil, errors.New("stealth: Addr and Dial are required")
@@ -340,7 +314,6 @@ func headerContainsToken(lines []string, wanted string) bool {
 	return false
 }
 
-// onlyHTTP11 offers exactly http/1.1: a WebSocket upgrade cannot use h2.
 func onlyHTTP11(u *utls.UConn) {
 	exts := u.Extensions[:0]
 	for _, e := range u.Extensions {
@@ -360,12 +333,11 @@ func acceptKey(key string) string {
 	return base64.StdEncoding.EncodeToString(h[:])
 }
 
-// Conn carries a byte stream in binary WebSocket messages (client side).
 type Conn struct {
 	c          net.Conn
 	r          *bufio.Reader
 	wmu        sync.Mutex
-	remaining  int64 // unread payload of the current data frame
+	remaining  int64
 	mask       [4]byte
 	masked     bool
 	maskPos    int
@@ -425,8 +397,6 @@ func (w *Conn) writeFrame(op byte, payload []byte) error {
 	return nil
 }
 
-// Write sends p as one or more binary messages, like the official client
-// which sends each TCP read as its own message.
 func (w *Conn) Write(p []byte) (int, error) {
 	written := 0
 	for len(p) > 0 {
@@ -440,7 +410,6 @@ func (w *Conn) Write(p []byte) (int, error) {
 	return written, nil
 }
 
-// Read returns tunneled bytes, answering pings and ending at a close frame.
 func (w *Conn) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
@@ -552,7 +521,6 @@ func (w *Conn) nextFrame() error {
 	return fmt.Errorf("wstunnel: unknown opcode %d", op)
 }
 
-// Close sends a close frame (best effort) and closes the TCP leg.
 func (w *Conn) Close() error {
 	// Bound the wait before acquiring wmu: a stalled frame writer holds it.
 	// Setting the deadline afterwards would leave cancellation stuck forever.

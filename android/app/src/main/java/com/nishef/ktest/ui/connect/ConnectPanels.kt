@@ -69,8 +69,6 @@ internal fun PublicIpPanel(connected: Boolean, destinationFamily: String, canRef
     var directError by remember(displayFamily, connected) { mutableStateOf<String?>(null) }
     var refresh by remember(displayFamily, connected) { mutableIntStateOf(0) }
     var handledRefresh by remember(displayFamily, connected) { mutableIntStateOf(0) }
-    // Bumped whenever the real (non-VPN) default network changes, so the
-    // "Before" address follows Wi-Fi/cellular switches without restarting the app.
     var networkKey by remember { mutableIntStateOf(0) }
     LifecycleStartEffect(cm) {
         val current = cm.activeNetwork
@@ -230,7 +228,6 @@ private fun IpRow(label: String, info: JSONObject?, tint: androidx.compose.ui.gr
     }
 }
 
-/** Survives tab switches/recomposition within the process. */
 private data class DirectIpSnapshot(val networkHandle: Long, val family: String, val report: JSONObject)
 private var lastDirectIp: DirectIpSnapshot? = null
 private val initialDirectIpCheck = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -284,18 +281,15 @@ internal fun EndpointsPanel(status: JSONObject, onCopy: (String) -> Unit) {
             val lastFailure = status.optString("last_failure")
             if (lastFailure.isNotBlank()) Note("Last classified failure: $lastFailure", Tone.Warn)
         }
-        // Learned per network: which kind of filtering appears here and which
-        // method family beats it. Evidence from past connections, not a guarantee.
         val filtering = status.optString("filtering")
         if (filtering.isNotBlank()) Note("Filtering on this network: $filtering")
     }
 }
 
-/** The sites a connected session tried on itself, with whole downloads. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SiteCheckPanel(
-    report: JSONObject?, checking: Boolean, automaticExit: Boolean, onCheck: () -> Unit
+    report: JSONObject?, checking: Boolean, exitNames: String?, onCheck: () -> Unit
 ) {
     val targets = report?.optJSONArray("targets")
     val rows = (0 until (targets?.length() ?: 0)).mapNotNull { targets?.optJSONObject(it) }
@@ -343,8 +337,8 @@ internal fun SiteCheckPanel(
                     }
                 }
             }
-            if (open < rows.size && automaticExit) {
-                Note("A site no direct route opens is retried through a WARP, Psiphon or Tor exit, which can take a minute. Check again after that.")
+            if (open < rows.size && exitNames != null) {
+                Note("A site no direct route opens is retried through a $exitNames exit, which can take a few minutes. Check again after that.")
             }
         }
         if (details) rows.forEach { row ->

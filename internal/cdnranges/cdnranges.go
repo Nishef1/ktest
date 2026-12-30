@@ -1,15 +1,3 @@
-// Package cdnranges keeps the complete address inventory of the CDNs ktest
-// scans and fronts through: Cloudflare, Fastly, Google, Akamai, Meta,
-// CloudFront and Gcore.
-//
-// Three layers, newest wins per provider: the snapshot embedded at build time,
-// an app-private cache refreshed from the providers' own lists, and nothing
-// else. A refresh that looks truncated or poisoned (far fewer prefixes than
-// the snapshot, bogon prefixes) is refused, so a filtered network cannot
-// shrink the inventory. Providers without an official list (Akamai, Meta) are
-// read from RIPEstat's announced prefixes of ASNs whose registered holder is
-// that provider; official lists blocked from Iran (Fastly's API) fall back to
-// the same ASN source.
 package cdnranges
 
 import (
@@ -32,7 +20,6 @@ import (
 	"time"
 )
 
-// Range is one provider's inventory.
 type Range struct {
 	V4      []string  `json:"v4"`
 	V6      []string  `json:"v6,omitempty"`
@@ -40,16 +27,13 @@ type Range struct {
 	Source  string    `json:"source"`
 }
 
-// Set is every provider's inventory.
 type Set struct {
 	Version   int               `json:"version"`
 	Providers map[string]*Range `json:"providers"`
 }
 
-// Providers is the stable provider order shown to users.
 var Providers = []string{"cloudflare", "fastly", "google", "akamai", "meta", "cloudfront", "gcore"}
 
-// Known reports whether name is a provider with an inventory.
 func Known(name string) bool {
 	for _, p := range Providers {
 		if p == name {
@@ -61,7 +45,6 @@ func Known(name string) bool {
 
 const cacheName = "cdn-ranges.json"
 
-// MaxAge is how old the newest inventory may be before a refresh is due.
 const MaxAge = 3 * 24 * time.Hour
 
 //go:embed snapshot.json
@@ -78,8 +61,6 @@ func snapshot() *Set {
 	return &s
 }
 
-// Current is the inventory in use: the embedded snapshot until Use or Load
-// installs a newer one.
 func Current() *Set {
 	loadOnce.Do(func() {
 		if current.Load() == nil {
@@ -89,14 +70,11 @@ func Current() *Set {
 	return current.Load()
 }
 
-// Use installs s as the current inventory.
 func Use(s *Set) {
 	loadOnce.Do(func() {})
 	current.Store(s)
 }
 
-// Load merges the cache in dir over the embedded snapshot, installs and
-// returns the result. A missing or invalid cache leaves the snapshot.
 func Load(dir string) *Set {
 	merged := merge(snapshot(), readCache(dir))
 	Use(merged)
@@ -120,7 +98,6 @@ func readCache(dir string) *Set {
 	return &s
 }
 
-// merge keeps, per provider, the newer valid inventory.
 func merge(base, over *Set) *Set {
 	out := &Set{Version: 1, Providers: map[string]*Range{}}
 	for _, s := range []*Set{base, over} {
@@ -149,7 +126,6 @@ func merge(base, over *Set) *Set {
 	return out
 }
 
-// Oldest is the update time of the stalest provider (zero when empty).
 func (s *Set) Oldest() time.Time {
 	var t time.Time
 	for _, r := range s.Providers {
@@ -160,12 +136,10 @@ func (s *Set) Oldest() time.Time {
 	return t
 }
 
-// Stale reports whether a refresh is due.
 func (s *Set) Stale() bool {
 	return len(s.Providers) < len(Providers) || time.Since(s.Oldest()) > MaxAge
 }
 
-// Prefixes returns a provider's IPv4 prefixes.
 func (s *Set) Prefixes(provider string) []netip.Prefix {
 	r := s.Providers[provider]
 	if r == nil {
@@ -180,7 +154,6 @@ func (s *Set) Prefixes(provider string) []netip.Prefix {
 	return out
 }
 
-// Contains reports whether ip belongs to provider's inventory.
 func (s *Set) Contains(provider, ip string) bool {
 	addr, err := netip.ParseAddr(ip)
 	if err != nil {
@@ -201,7 +174,6 @@ func (s *Set) Contains(provider, ip string) bool {
 	return false
 }
 
-// Size is the number of usable host addresses in a provider's IPv4 inventory.
 func (s *Set) Size(provider string) int {
 	n := 0
 	for _, p := range s.Prefixes(provider) {
@@ -218,10 +190,6 @@ func (s *Set) Size(provider string) int {
 	return n
 }
 
-// Iterator emits unique host addresses (never .0/.255) of a provider. It
-// visits prefixes round-robin in a shuffled order, so even a short scan
-// spreads over the whole inventory instead of one block. It is consumed by
-// one goroutine. Budget zero means the whole inventory.
 func (s *Set) Iterator(provider string, budget int, seed uint64) func(context.Context) (string, bool, error) {
 	type block struct {
 		base         uint32
@@ -249,7 +217,6 @@ func (s *Set) Iterator(provider string, budget int, seed uint64) func(context.Co
 			for b.cursor < b.size {
 				offset := b.cursor
 				b.cursor++
-				// Within each /24 skip the network and broadcast octets.
 				if b.size >= 4 && (offset%256 == 0 || offset%256 == 255) {
 					continue
 				}
@@ -361,7 +328,6 @@ func (s *Set) IteratorIPv6(provider string, budget int, seed uint64) func(contex
 	}
 }
 
-// Sample returns up to n addresses spread over a provider's inventory.
 func (s *Set) Sample(provider string, n int) []string {
 	if n <= 0 {
 		return nil
@@ -377,7 +343,6 @@ func (s *Set) Sample(provider string, n int) []string {
 	}
 }
 
-// Save writes s atomically to the cache in dir.
 func Save(dir string, s *Set) error {
 	if dir == "" {
 		return errors.New("no cache directory")
@@ -406,7 +371,6 @@ func Save(dir string, s *Set) error {
 	return os.Rename(f.Name(), filepath.Join(dir, cacheName))
 }
 
-// Report is the outcome of one refresh, per provider.
 type Report struct {
 	Provider string
 	Prefixes int
@@ -459,10 +423,6 @@ func (r Report) String() string {
 	return fmt.Sprintf("%s: %d prefixes from %s", r.Provider, r.Prefixes, r.Source)
 }
 
-// Refresh fetches every provider through client (which may route through a
-// local proxy), merges what passed validation over the current inventory,
-// saves it to dir and installs it. Providers that fail keep their previous
-// inventory. It returns an error only when nothing could be refreshed.
 func Refresh(ctx context.Context, client *http.Client, dir string) ([]Report, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
@@ -504,8 +464,6 @@ func Refresh(ctx context.Context, client *http.Client, dir string) ([]Report, er
 	return reports, nil
 }
 
-// plausible refuses a refresh that lost most of the known inventory: a block
-// page, a truncated download or a filtered mirror must not shrink it.
 func plausible(r, old *Range) error {
 	if r == nil || len(r.V4) == 0 {
 		return errors.New("no IPv4 prefixes")
@@ -540,8 +498,6 @@ func specialUse(p netip.Prefix) bool {
 	return false
 }
 
-// usable keeps public unicast prefixes no broader than /8 and aggregates
-// duplicates and nested prefixes.
 func usable(raw []string) (v4, v6 []string) {
 	var ps []netip.Prefix
 	for _, s := range raw {

@@ -23,20 +23,15 @@ import (
 	"github.com/Nishef1/ktest/internal/systemtun"
 )
 
-// launcher runs one proxy core until ctx ends. dns is the preflight the caller
-// already measured, so the core does not repeat a multi-second DNS wait.
 type launcher func(ctx context.Context, dns *dnscheck.Result) error
 
-// terminal is the interactive menu. Every action runs in the foreground; Enter
-// ends a connection or scan and returns to the menu. Ctrl+C quits the program
-// from anywhere, after the running job has cleaned up.
 type terminal struct {
 	ui *term
 
 	mu             sync.Mutex
-	cancel         context.CancelFunc // the running connection or scan
+	cancel         context.CancelFunc
 	mainMenuActive bool
-	quitting       bool // Ctrl+C: the running job ends and the program quits
+	quitting       bool
 
 	settings     userSettings
 	settingsFile string
@@ -47,11 +42,10 @@ type terminal struct {
 
 func (t *terminal) print(format string, args ...any) { t.ui.Printf(format, args...) }
 
-// menuItem is one line of the main menu.
 type menuItem struct {
 	key, name, desc string
-	mode            ConnectionMode                                 // for connect items
-	action          func(t *terminal, base string, in *input) bool // false: stdin closed
+	mode            ConnectionMode
+	action          func(t *terminal, base string, in *input) bool
 }
 
 func connectItem(key, name, desc string, mode ConnectionMode) menuItem {
@@ -60,7 +54,6 @@ func connectItem(key, name, desc string, mode ConnectionMode) menuItem {
 	}}
 }
 
-// menuSections is the whole menu: connection modes first, tools after.
 var menuSections = []struct {
 	title string
 	items []menuItem
@@ -219,16 +212,12 @@ func findItem(key string) (menuItem, bool) {
 	return menuItem{}, false
 }
 
-// input owns stdin, so a running connection can wait for Enter without
-// swallowing the next menu choice. quit closes on Ctrl+C.
 type input struct {
 	lines   <-chan string
-	request func() // asks the reader for the next line; nil in tests
+	request func()
 	quit    <-chan struct{}
 }
 
-// enter asks for a line and returns the channel it arrives on. A job waits on
-// it for the Enter that stops it.
 func (in *input) enter() <-chan string {
 	if in.request != nil {
 		in.request()
@@ -236,9 +225,6 @@ func (in *input) enter() <-chan string {
 	return in.lines
 }
 
-// asciiDigits maps Persian (U+06F0..), Arabic-Indic (U+0660..) and full-width
-// digits to ASCII, so menu numbers typed on a Persian or Arabic keyboard
-// layout select the same option.
 func asciiDigits(s string) string {
 	return strings.Map(func(r rune) rune {
 		switch {
@@ -249,7 +235,7 @@ func asciiDigits(s string) string {
 		case r >= 0xFF10 && r <= 0xFF19:
 			return '0' + (r - 0xFF10)
 		case r == 0x200C || r == 0x200E || r == 0x200F || r == 0xFEFF:
-			return -1 // zero-width marks that Persian layouts and pasted text add
+			return -1
 		}
 		return r
 	}, s)
@@ -267,15 +253,11 @@ func (in *input) read() (string, bool) {
 	}
 }
 
-// foreground runs job until it ends, Enter is pressed (when lines is not nil)
-// or Ctrl+C. It reports false when stdin closed while waiting.
 func (t *terminal) foreground(job func(ctx context.Context), lines ...<-chan string) bool {
 	alive, _ := t.run(job, lines...)
 	return alive
 }
 
-// drainLines drops input typed while a job ran, so a stray Enter cannot answer
-// the next menu prompt.
 func drainLines(lines <-chan string) {
 	for {
 		select {
@@ -289,9 +271,6 @@ func drainLines(lines <-chan string) {
 	}
 }
 
-// run is foreground that also reports whether the job ended by itself rather
-// than being cancelled by Enter. After Ctrl+C it reports alive=false, so every
-// menu unwinds and the program quits.
 func (t *terminal) run(job func(ctx context.Context), lines ...<-chan string) (alive, finished bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.mu.Lock()
@@ -309,7 +288,7 @@ func (t *terminal) run(job func(ctx context.Context), lines ...<-chan string) (a
 		finished = true
 	case _, ok := <-enter:
 		alive = ok
-	case <-ctx.Done(): // Ctrl+C
+	case <-ctx.Done():
 	}
 	cancel()
 	<-done
@@ -325,9 +304,6 @@ func (t *terminal) run(job func(ctx context.Context), lines ...<-chan string) (a
 	return alive, finished
 }
 
-// tool runs a finite job (diagnostics, scan, connection). When it ends by
-// itself on a menu screen the menu would redraw over its output, so wait for
-// Enter first. It reports false only when stdin closed.
 func (t *terminal) tool(in *input, job func(ctx context.Context)) bool {
 	alive, finished := t.run(job, in.enter())
 	if !alive {
@@ -348,10 +324,6 @@ func (t *terminal) holdResult(in *input) bool {
 	return ok
 }
 
-// handleInterrupt quits the program on the first Ctrl+C, wherever it is
-// pressed. It is never a Back key (Enter and 0 are): a running job is
-// cancelled so it can restore the system proxy, TUN routes and helper
-// processes, and every prompt then reports closed input.
 func (t *terminal) handleInterrupt(quit chan struct{}) {
 	t.mu.Lock()
 	t.quitting = true
@@ -363,44 +335,28 @@ func (t *terminal) handleInterrupt(quit chan struct{}) {
 	close(quit)
 }
 
-// A second Ctrl+C, or cleanup that outlasts forceQuitAfter, ends the process
-// at once. Variables so tests never exit the test binary.
 var (
 	forceQuitAfter = 10 * time.Second
 	forceQuit      = func() { reapTracked(); os.Exit(130) }
 )
 
-// lineSource hands out stdin one line at a time, and only when asked.
-//
-// A console read that is already pending when the menu switches between the
-// alternate and the main screen buffer is bound to the buffer that was active
-// when it started. Leaving the alternate screen destroys that buffer, and the
-// pending read then fails with ERROR_NO_DATA on the next keypress, which looked
-// like end of input and closed the program. Reading on demand means no read is
-// pending while a menu is drawn or left.
 type lineSource struct {
 	lines   chan string
 	want    chan struct{}
 	errors  chan error
-	pending atomic.Bool // a read has been requested and not yet delivered or cancelled
+	pending atomic.Bool
 }
 
 func newLineSource() *lineSource {
 	return &lineSource{lines: make(chan string), want: make(chan struct{}, 1), errors: make(chan error, 1)}
 }
 
-// request starts one read unless one is already outstanding.
 func (s *lineSource) request() {
 	if s.pending.CompareAndSwap(false, true) {
 		s.want <- struct{}{}
 	}
 }
 
-// Windows ReadConsole can return a transient EOF just before delivering
-// Ctrl+C, which cancels the pending read. Wait briefly for that notification
-// before closing the input; a genuine EOF still exits, and redirected input
-// never retries. After a cancelled read nothing is outstanding: the next
-// request starts a new one.
 func scanMenuInput(reader io.Reader, src *lineSource, finished <-chan struct{}, readInterrupts <-chan struct{}, retryConsoleEOF bool) {
 	defer close(src.lines)
 	scanner := bufio.NewScanner(reader)
@@ -453,8 +409,6 @@ func scanMenuInput(reader io.Reader, src *lineSource, finished <-chan struct{}, 
 	}
 }
 
-// runInteractive is the menu. It never changes Windows routing or DNS itself;
-// only Whole PC does, after asking for Administrator.
 func runInteractive(in io.Reader, out io.Writer, base string) int {
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt)
@@ -462,9 +416,8 @@ func runInteractive(in io.Reader, out io.Writer, base string) int {
 	return runInteractiveWith(in, out, base, interrupts)
 }
 
-// runInteractiveWith takes the Ctrl+C source so tests can inject interrupts.
 func runInteractiveWith(in io.Reader, out io.Writer, base string, interrupts <-chan os.Signal) int {
-	defer reapTracked() // whatever a session left behind ends with the menu
+	defer reapTracked()
 	settings, path, options, err := loadPreferences(base)
 	t := &terminal{ui: newTerm(out), settings: settings, settingsFile: path, options: options}
 	defer t.ui.leaveMenu()
@@ -490,7 +443,7 @@ func runInteractiveWith(in io.Reader, out io.Writer, base string, interrupts <-c
 				case readInterrupts <- struct{}{}:
 				default:
 				}
-				if deadline != nil { // second Ctrl+C
+				if deadline != nil {
 					forceQuit()
 					return
 				}
@@ -559,8 +512,6 @@ func (t *terminal) connectLastSelection(base string, in *input) bool {
 	return t.connectFromMenu(base, in, t.options.mode)
 }
 
-// connectFromMenu offers the certificate first when domain fronting would need
-// it, and Administrator for Whole PC. It reports false when stdin closed.
 func (t *terminal) connectFromMenu(base string, in *input, mode ConnectionMode) bool {
 	t.ui.leaveMenu()
 	t.options.mode = mode
@@ -638,7 +589,6 @@ func (t *terminal) connectWithOptions(in *input, o connectOptions) bool {
 	})
 }
 
-// sessionPorts are the loopback ports a connection may open.
 func sessionPorts(o connectOptions) []int {
 	ports := []int{xrayPort}
 	for _, addr := range []string{o.listen, o.httpListen} {
@@ -667,12 +617,8 @@ func busyPorts(ports []int) map[int]bool {
 	return busy
 }
 
-// portReleaseWait is how long a stopped session may take to free its ports.
 var portReleaseWait = 3 * time.Second
 
-// confirmPortsReleased checks that every port this session opened is free
-// again. Ports that were already taken before it started belong to someone
-// else and are ignored. Leftover cores are ended rather than reported.
 func (t *terminal) confirmPortsReleased(ports []int, wasBusy map[int]bool) {
 	held := func() []int {
 		var out []int

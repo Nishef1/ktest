@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// Coverage belongs to the requested TCP IP:port, not its country, entry IP or
-// API hostname. A canceled contender remains available for a real later trial.
 type wsCarrierProgress struct {
 	method, entry, last  string
 	failureStage         string
@@ -241,7 +239,6 @@ func (b *wsBridge) progressSnapshot(key string) wsProgressSnapshot {
 			}
 		}
 	}
-	// Missing provider mapping is incomplete discovery, not exhausted coverage.
 	s.incomplete = b.opts.direct && b.opts.serverIP == "" && (b.catalog == nil || len(b.catalog.endpoints(wsProgressHost(key))) == 0)
 	if s.incomplete {
 		if b.catalog == nil {

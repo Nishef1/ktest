@@ -179,7 +179,7 @@ func attachAndroidXrayProfile(ctx context.Context, set *localCoreSet, nativeDir,
 		return errors.New("official Xray did not provide a working local SOCKS endpoint")
 	}
 	set.cores = append(set.cores, core)
-	family := smartproxy.FamilyTLSRec // Xray's "tlshello" fragment cuts TLS records
+	family := smartproxy.FamilyTLSRec
 	if spoof != "" {
 		family = ""
 	}

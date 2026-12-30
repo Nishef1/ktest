@@ -57,7 +57,6 @@ func TestCARefusesToReplaceAndLoads(t *testing.T) {
 
 func TestCAIsNameConstrained(t *testing.T) {
 	ca := testCA(t)
-	// A browser verifying a leaf for a fronted site accepts it.
 	l, err := ca.Leaf("www.youtube.com")
 	if err != nil {
 		t.Fatal(err)
@@ -66,12 +65,9 @@ func TestCAIsNameConstrained(t *testing.T) {
 	if _, err := cert.Verify(x509.VerifyOptions{DNSName: "www.youtube.com", Roots: ca.Pool()}); err != nil {
 		t.Fatalf("leaf for a fronted site rejected: %v", err)
 	}
-	// ktest itself refuses to issue outside the list.
 	if _, err := ca.Leaf("bank.example"); err == nil {
 		t.Fatal("issued outside the constraints")
 	}
-	// And a stolen key could not do better: a certificate for another name,
-	// signed with the CA key, fails verification because of the constraints.
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "bank.example"}, DNSNames: []string{"bank.example"},
@@ -149,8 +145,6 @@ func TestChooseALPN(t *testing.T) {
 	}
 }
 
-// edge is a stand-in for a CDN edge: it answers with a certificate chain a
-// "public" CA signed, whatever the SNI is, and echoes what it saw.
 type edge struct {
 	ln       net.Listener
 	roots    *x509.CertPool
@@ -239,7 +233,6 @@ func (p *testPublicCA) issue(t *testing.T, names ...string) tls.Certificate {
 
 func publicResolver(context.Context, string) ([]string, error) { return []string{"93.184.216.34"}, nil }
 
-// socksVia opens a TLS connection to host through the proxy, trusting pool.
 func socksVia(t *testing.T, proxy, host string, pool *x509.CertPool) (*tls.Conn, error) {
 	return socksViaProtos(t, proxy, host, pool, []string{"http/1.1"})
 }
@@ -258,7 +251,7 @@ func startProxy(t *testing.T, f *Fronter, events chan<- smartproxy.Event) string
 	t.Helper()
 	p, err := smartproxy.New(smartproxy.Config{
 		Upstreams: []smartproxy.Upstream{
-			{Name: "dead", Addr: "127.0.0.1:1"}, // a path that always fails to connect
+			{Name: "dead", Addr: "127.0.0.1:1"},
 			f.Upstream(),
 		},
 		Stagger: 50 * time.Millisecond,
@@ -395,7 +388,7 @@ func TestFrontRejectsNoALPNWhenHTTP2WasOffered(t *testing.T) {
 
 func TestFrontRejectsAnEdgeWithAnUntrustedCertificate(t *testing.T) {
 	ca := testCA(t)
-	e := startEdge(t, "attacker.example") // valid chain, but not for the site or its family
+	e := startEdge(t, "attacker.example")
 	f := New(Config{
 		CA: ca, Roots: e.roots, Resolve: publicResolver, HedgeDelay: 50 * time.Millisecond,
 		dial: func(ctx context.Context, _ string) (net.Conn, error) {
@@ -440,7 +433,7 @@ func TestFrontFallsBackToTheNextFront(t *testing.T) {
 	f := New(Config{
 		CA: ca, Roots: e.roots, HedgeDelay: 30 * time.Millisecond,
 		Resolve: func(_ context.Context, name string) ([]string, error) {
-			if name == "www.youtube.com" { // the first front uses the site's own address: poisoned
+			if name == "www.youtube.com" {
 				return []string{"10.10.34.35"}, nil
 			}
 			return []string{"93.184.216.34"}, nil
@@ -523,7 +516,6 @@ func TestFrontUsesEdgeHintsWhenNoTrustedAddressExists(t *testing.T) {
 	var dialed atomic.Value
 	f := New(Config{
 		CA: ca, Roots: e.roots, HedgeDelay: 30 * time.Millisecond,
-		// Every name resolves to a block-page address: DNS is poisoned and DoH is dead.
 		Resolve: func(context.Context, string) ([]string, error) { return []string{"10.10.34.36"}, nil },
 		dial: func(ctx context.Context, addr string) (net.Conn, error) {
 			dialed.Store(addr)
@@ -552,7 +544,6 @@ func byName(fams []Family, name string) Family {
 
 func TestEdgeDefaultCertificateOfTheFamilyIsAccepted(t *testing.T) {
 	ca := testCA(t)
-	// A cache that answers www.google.com with its own default certificate.
 	e := startEdge(t, "*.c.docs.google.com")
 	f := New(Config{
 		CA: ca, Roots: e.roots, HedgeDelay: 30 * time.Millisecond,
@@ -568,7 +559,6 @@ func TestEdgeDefaultCertificateOfTheFamilyIsAccepted(t *testing.T) {
 	}
 	conn.Close()
 
-	// A valid certificate for somebody else's name is still refused.
 	other := startEdge(t, "*.attacker.example")
 	f2 := New(Config{
 		CA: ca, Roots: other.roots, HedgeDelay: 30 * time.Millisecond, Resolve: publicResolver,
@@ -596,7 +586,7 @@ func TestMediaFrontingPausesAfterRepeatedEmptyResponses(t *testing.T) {
 	if f.mediaPaused(fam, host) {
 		t.Fatal("paused before the failure limit")
 	}
-	f.noteMedia(fam, host, true) // a good response resets the run
+	f.noteMedia(fam, host, true)
 	for i := 0; i < mediaFailLimit; i++ {
 		f.noteMedia(fam, host, false)
 	}
@@ -726,7 +716,6 @@ func TestFrontRelayWriteErrorReleasesReverseCopy(t *testing.T) {
 	}
 }
 
-// Pool returns a certificate pool holding only this CA (for tests and checks).
 func (c *CA) Pool() *x509.CertPool {
 	p := x509.NewCertPool()
 	p.AddCert(c.cert)

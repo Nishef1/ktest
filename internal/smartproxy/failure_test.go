@@ -80,7 +80,6 @@ func TestMethodFamilies(t *testing.T) {
 	}
 }
 
-// serve answers every accepted connection with fn after reading the ClientHello.
 func serve(t *testing.T, fn func(net.Conn)) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -170,17 +169,13 @@ func TestStallWatchFiresOnlyForSilentYoungFlows(t *testing.T) {
 		_ = upServer.Close()
 		return fired.Load(), <-done
 	}
-	// Handshake allowed, then nothing: the client's first flight is never answered.
 	fired, r := run(func(net.Conn) {}, func(c net.Conn) { _, _ = c.Write(make([]byte, 64)) })
 	if !fired || !r.stalled || r.recovered {
 		t.Fatalf("blackhole not detected: fired=%t %+v", fired, r)
 	}
-	// Nothing at all after the ServerHello while the client waits.
 	if fired, _ := run(func(net.Conn) {}, func(net.Conn) {}); !fired {
 		t.Fatal("silent server flight not detected")
 	}
-	// A server that answers the client's first flight is healthy, even if it
-	// then stays quiet for long (an idle keep-alive connection).
 	echo := func(c net.Conn) {
 		_, _ = c.Write([]byte("server flight"))
 		buf := make([]byte, 64)
@@ -191,7 +186,6 @@ func TestStallWatchFiresOnlyForSilentYoungFlows(t *testing.T) {
 	if fired, _ := run(echo, func(c net.Conn) { _, _ = c.Write(make([]byte, 64)) }); fired {
 		t.Fatal("healthy flow reported as stalled")
 	}
-	// Slow, not dead: data after the stall marks the result recovered.
 	slow := func(c net.Conn) {
 		buf := make([]byte, 64)
 		_, _ = c.Read(buf)
@@ -204,7 +198,6 @@ func TestStallWatchFiresOnlyForSilentYoungFlows(t *testing.T) {
 }
 
 func TestStalledRelayScoresTheRouteWhileTheConnectionStaysOpen(t *testing.T) {
-	// The handshake is allowed through, then the flow is blackholed.
 	server := serve(t, func(c net.Conn) {
 		_, _ = c.Write(serverHello)
 		time.Sleep(3 * time.Second)
@@ -224,7 +217,7 @@ func TestStalledRelayScoresTheRouteWhileTheConnectionStaysOpen(t *testing.T) {
 	if _, err := io.ReadFull(c, make([]byte, len(serverHello))); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = c.Write(make([]byte, 80)) // Finished and the first request
+	_, _ = c.Write(make([]byte, 80))
 	deadline := time.After(2 * time.Second)
 	for {
 		select {
@@ -242,7 +235,6 @@ func TestStalledRelayScoresTheRouteWhileTheConnectionStaysOpen(t *testing.T) {
 			if s.earlyFailures != 1 || s.kind != KindBlackhole || m.kind != KindBlackhole {
 				t.Fatalf("score %+v kind %s", *s, m.kind)
 			}
-			// The client connection was not closed by the proxy.
 			_ = c.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
 			if _, err := c.Read(make([]byte, 1)); !isTimeout(err) {
 				t.Fatalf("connection should stay open: %v", err)
@@ -288,8 +280,6 @@ func priorProxy(t *testing.T, cfg Config) *Proxy {
 	return p
 }
 
-// teach records, on n destinations, that the plain route failed with kind and
-// that winner then worked.
 func teach(p *Proxy, prefix string, n int, kind FailureKind, losers []int, winner int) {
 	for i := range n {
 		host := fmt.Sprintf("%s%d.example", prefix, i)
@@ -297,7 +287,7 @@ func teach(p *Proxy, prefix string, n int, kind FailureKind, losers []int, winne
 			p.recordOutcome(p.ups[l], host, "443", kind, time.Second)
 		}
 		p.record(p.ups[winner], host, "443", true, 40*time.Millisecond)
-		p.record(p.ups[winner], host, "443", true, 40*time.Millisecond) // one destination, one vote
+		p.record(p.ups[winner], host, "443", true, 40*time.Millisecond)
 	}
 }
 
@@ -326,7 +316,6 @@ func TestNetworkPriorsLearnPerFailureKindAndSummarize(t *testing.T) {
 			t.Fatalf("summary %q lacks %q", summary, want)
 		}
 	}
-	// Two wins are not yet a lesson; neither is a tie.
 	q := priorProxy(t, Config{})
 	teach(q, "a", 2, KindReset, []int{0}, 2)
 	if got := q.priorFamily("new.example", "443", KindReset); got != "" {
@@ -398,7 +387,6 @@ func TestPriorsPersistInTheNetworkHistoryFile(t *testing.T) {
 	if got, want := HistorySummary(file, "net-a/balanced"), p.FilteringSummary(); got != want || got == "" {
 		t.Fatalf("history summary %q, live %q", got, want)
 	}
-	// A reloaded destination does not vote twice.
 	q.record(q.ups[2], "sni0.example", "443", true, time.Millisecond)
 	if got := q.priors[KindReset].wins[FamilyFake]; got != 3 {
 		t.Fatalf("restored destination re-credited: %d", got)

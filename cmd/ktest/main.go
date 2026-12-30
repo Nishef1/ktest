@@ -33,7 +33,7 @@ func main() {
 	killChildrenOnExit()
 	exitWithGoRun()
 	code := run(os.Args[1:])
-	reapTracked() // the kill-on-close job is not guaranteed; never leave a core behind
+	reapTracked()
 	os.Exit(code)
 }
 
@@ -427,7 +427,6 @@ func runQuickScanContext(parent context.Context, args []string) int {
 		u := newTerm(os.Stdout)
 		u.Note("Own CDN route: TLS certificate + WebSocket 101 for %s; no OpenVPN credentials/authentication test", *cdnHost)
 		b := newWSBridge(opts, nil, nil, u.Note)
-		// Cloudflare edges a provider scan verified here go first.
 		b.scanCDNEdges(ctx, withSavedCloudflareEdges(network, ips))
 		b.mu.Lock()
 		found := append([]string(nil), b.edges...)

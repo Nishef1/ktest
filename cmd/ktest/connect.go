@@ -38,19 +38,17 @@ const (
 	connectHTTPDefault   = "127.0.0.1:10801"
 	connectPort          = 10800
 	connectHTTPPort      = 10801
-	connectXrayBPort     = xrayPort // 10808
+	connectXrayBPort     = xrayPort
 	connectXrayAPort     = 10811
 	connectByeDPIBase    = 10812
 )
 
-// pathCore is one upstream core run side by side with the others.
 type pathCore struct {
-	name   string
-	port   int
-	launch launcher
-	run    *runningCore
-	logs   *tailBuffer
-	// localDNS: the core resolves names with the system resolver.
+	name        string
+	port        int
+	launch      launcher
+	run         *runningCore
+	logs        *tailBuffer
 	localDNS    bool
 	localBypass bool // explicit ktest-managed, IP-preserving packet shaping
 }
@@ -69,8 +67,6 @@ func localXrayLauncher(base, variant string, port int, out io.Writer) (launcher,
 	}, nil
 }
 
-// connectOptions configures one connect session (CLI or menu). The defaults are
-// the product; every field is for experiments.
 type connectOptions struct {
 	destinationFamily   string
 	bypassApps          string
@@ -114,9 +110,7 @@ type connectOptions struct {
 	aetherOpener        string
 	aetherGoolExitLoc   string
 	aetherRouteOptions  string
-	// carrierSource holds the anti-DPI routes that carry a Psiphon or Tor
-	// core; the exit-only proxy of those modes has none of its own.
-	carrierSource *smartproxy.Proxy
+	carrierSource       *smartproxy.Proxy
 }
 
 // A local MITM CA powers optional website fronting, not WARP/Aether tunnels.
@@ -288,7 +282,6 @@ func validateConnectOptions(o connectOptions) error {
 	return nil
 }
 
-// runConnect is `ktest connect`: connect now, with the defaults.
 func runConnect(args []string) int {
 	// An elevated handoff supplies every effective option. Do not read or
 	// overwrite a different administrator's preferences in that child process.
@@ -352,14 +345,12 @@ func runConnect(args []string) int {
 
 var errAnotherSession = errors.New("another ktest connection is already running; disconnect it first (two sessions fight over the same ports, WARP keys and system proxy)")
 
-// siteEvents prints the live feed: one line per site when its winning path is
-// first known or changes, and at most one failure line per site every 20 s.
 type siteEvents struct {
 	t                *term
 	last             map[string]string
 	failedAt         map[string]time.Time
 	ok, fail         atomic.Int64
-	blocked          atomic.Int64 // refused by policy, not by the network
+	blocked          atomic.Int64
 	tcpOnly          atomic.Int64
 	latencyOK        atomic.Int64
 	latencyFail      atomic.Int64
@@ -375,10 +366,8 @@ type siteEvents struct {
 	fronts           *hostAggregate
 	verbose          bool
 	windscribeReport func()
-	// filtering describes the failure kinds and winning method families
-	// learned on this network; lastFiltering is the last one printed.
-	filtering     func() string
-	lastFiltering string
+	filtering        func() string
+	lastFiltering    string
 }
 
 type routeSelection struct {
@@ -473,7 +462,7 @@ func (s *siteEvents) print(e smartproxy.Event) {
 		if isWindscribeCarrier(e.Path) {
 			if s.windscribe {
 				return
-			} // target panels own carrier reporting
+			}
 			path := e.Path
 			if strings.HasPrefix(path, "raw OpenVPN") {
 				path += " entry=" + e.Host
@@ -533,7 +522,6 @@ func (s *siteEvents) print(e smartproxy.Event) {
 		return
 	}
 	if e.Blocked {
-		// Deliberate and the same every time: say it once per host.
 		s.blocked.Add(1)
 		if s.last[key] != "blocked" {
 			s.last[key] = "blocked"
@@ -572,10 +560,8 @@ func (s *siteEvents) detail(reason string) {
 	}
 }
 
-// connectSession runs until ctx ends. preflight may carry a Google DNS check
-// the caller already measured.
 func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.Result, t *term) int {
-	sessionStarted := time.Now() // the status panel counts the search from here
+	sessionStarted := time.Now()
 	t.Heading("connect", "Routing mode: "+string(o.mode))
 	t.Note("Coverage: %s", connectionCoverage(o))
 	t.Note("Managed destination IP family: %s", familyLabel(o.destinationFamily))
@@ -631,8 +617,6 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 			t.Line(toneOK, "Aether %s installed; missing identities will register via the available anti-DPI/Psiphon bootstrap routes.", aetherVersion)
 		}
 	}
-	// Options are valid: from here this session owns ports, keys and the
-	// system proxy, which a second session would fight over.
 	release, err := claimSession()
 	if err != nil {
 		t.Line(toneFail, "%v", err)
@@ -705,8 +689,6 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		return 0
 	}
 
-	// The listen address is needed at the end; find out now, not after the cores
-	// have been started.
 	if chosen, changed, err := recoverSessionListen(o.mode, o.listen, connectListenDefault); err != nil {
 		t.Println("")
 		t.Box("CANNOT LISTEN", toneFail, []string{err.Error(), "An explicit -listen port is never changed without your request."})
@@ -729,16 +711,12 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		}
 	}
 
-	// 2. The cores that carry the external paths.
-	// Psiphon and Tor dial out through Aether; their local carrier needs the
-	// same anti-DPI cores even though the exit-only proxy never uses them.
 	carried := (o.mode == ModePsiphon || o.mode == ModeTor) && o.exitSocks == "" && !o.noWarp
 	var cores []*pathCore
 	var skipped []string
 	add := func(name string, port int, localDNS, localBypass bool, mk func(io.Writer) (launcher, error)) {
 		c := &pathCore{name: name, port: port, logs: &tailBuffer{max: 4096}, localDNS: localDNS, localBypass: localBypass}
 		if o.verbose {
-			// Through the term so live progress and pinned boxes stay intact.
 			c.logs.tee = &termLines{t: t}
 		}
 		l, err := mk(c.logs)
@@ -793,7 +771,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		live = append(live, c)
 	}
 	defer func() {
-		for _, c := range live { // ask all to end first, then wait: stops in parallel
+		for _, c := range live {
 			c.run.cancel()
 		}
 		for _, c := range live {
@@ -861,14 +839,11 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 	}
 	sort.Slice(up, func(i, j int) bool { return up[i].port < up[j].port })
 
-	// 3. Assemble the race. Initial order is the initial head start: the uncut
-	// baseline first, so unblocked sites never pay for a cut ClientHello.
 	var ups, carrierUps []smartproxy.Upstream
 	if !o.noDirect && (!o.mode.exitOnly() || o.mode == ModeAether) && o.mode != ModeWindscribe {
 		ups = append(ups, smartproxy.PlainUpstreams()...)
 	}
 	if carried {
-		// Only the carrier gets these; the exit-only proxy stays fail-closed.
 		if !o.noDirect {
 			carrierUps = append(carrierUps, smartproxy.PlainUpstreams()...)
 		}
@@ -1003,15 +978,11 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		dial := func(ctx context.Context, _, addr string) (net.Conn, error) {
 			if p := liveProxy.Load(); p != nil {
 				if exits, _ := p.ExitCarriers(); len(exits) > 0 {
-					// A bare TCP acknowledgement on a filtered direct route
-					// must not beat the newly working tunnel and fail at TLS.
 					return raceDialPaths(ctx, exits, addr, false)
 				}
 			}
 			return raceDial(ctx, carriers, addr)
 		}
-		// The public resolvers are filtered by address on many networks; the ECH
-		// route to Cloudflare's resolver is not, and needs neither DNS nor a path.
 		endpoints := append(append([]smartproxy.DoHEndpoint(nil), smartproxy.DefaultDoH...), echDoHEndpoint())
 		wireDial := dial
 		if o.mode.exitOnly() {
@@ -1060,8 +1031,6 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 	resolverOptions.DoH, resolverOptions.IPv6 = dohAAAA, true
 	cfg.Resolve6 = smartproxy.NewTrusted(resolverOptions)
 
-	// Domain fronting is a takeover path: it needs the application to trust the
-	// ktest CA, so it is only added when the system says it does.
 	var fronter *front.Fronter
 	frontHistory := &hostAggregate{rows: map[string]*hostRow{}}
 	frontNote := ""
@@ -1131,7 +1100,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 				bridge.onProgress = func(key string, force bool) {
 					select {
 					case progressEvents <- wsProgressEvent{key: key, force: force}:
-					default: // the tracker retains all outcomes; a later snapshot includes them
+					default:
 					}
 				}
 				bridge.carrierLocal = proxy.DialWindscribeCarrier
@@ -1160,7 +1129,6 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 				bridge.note = func(f string, a ...any) { t.Line(toneInfo, f, a...) }
 				if o.ws.cdnHost != "" && o.ws.cdnEdges == "" {
 					if ips, err := edges.CloudflareCandidates(300); err == nil {
-						// Cloudflare edges verified by `ktest scan` here go first.
 						ips = withSavedCloudflareEdges(networkSignature(ctx), ips)
 						t.Line(toneInfo, "Scanning %d Cloudflare IPs for edges that reach %s", len(ips), o.ws.cdnHost)
 						go bridge.scanCDNEdges(ctx, ips)
@@ -1255,7 +1223,6 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 				t.Note("Whole-PC tunnel failed its first check; will retry inside this session without restarting ktest.")
 			}
 		} else {
-			// Whole-PC routing waits for the exit instead of being dropped.
 			tunPending = true
 			t.Note("Whole-PC TUN will start automatically once connected.")
 		}
@@ -1274,10 +1241,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 	}
 	startIranRefresh()
 
-	// 5. The result.
 	title := map[tone]string{toneInfo: "PROXY LISTENING", toneOK: "TUN TCP VERIFIED", toneWarn: "COVERAGE NOT VERIFIED", toneFail: "WAITING FOR VERIFIED EXIT"}[verdict]
-	// Except for local-only Windscribe, the live panel answers "connected?";
-	// this box only lists how to reach the proxy, so it never goes stale.
 	liveStatus := o.mode != ModeWindscribe
 	if liveStatus {
 		title, verdict = "CONNECTION DETAILS", toneInfo
@@ -1286,8 +1250,6 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		title = "WINDSCRIBE BRIDGE DETAILS"
 	}
 	if o.mode == ModeWindscribe {
-		// Drawn once, before Windscribe connects: it must not claim either
-		// way. The live lines below report Windscribe's state as it changes.
 		title, verdict = "WINDSCRIBE BRIDGE READY · CONNECT IN WINDSCRIBE", toneInfo
 		if !proxy.HasLocalBypass() && !o.ws.enabled() {
 			title = "NO LOCAL ANTI-DPI PATH AVAILABLE"
@@ -1367,8 +1329,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		t.Note("System route follows the current OS network, including any existing VPN. Exit IP samples are reported separately; per-site public IP is not inferred.")
 	}
 
-	// 6. Live feed until the user disconnects.
-	for len(events) > 0 { // self-test traffic is already reported above
+	for len(events) > 0 {
 		<-events
 	}
 	dropped.Store(0)
@@ -1471,8 +1432,6 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 	}
 }
 
-// routeHistory is where Balanced/Fast keep route learning and the network's
-// filtering priors; the key isolates networks and modes.
 func routeHistory(network string, mode ConnectionMode) (file, key string) {
 	return filepath.Join(warpDir(), "routes-"+network+"-"+string(mode)+".json"), network + "/" + string(mode)
 }
@@ -1485,7 +1444,6 @@ func trimDetail(s string) string {
 	return s
 }
 
-// summarize prints what happened during the session.
 func summarize(t *term, feed *siteEvents, fronter *front.Fronter) {
 	if feed.windscribeReport != nil {
 		feed.windscribeReport()
@@ -1562,8 +1520,6 @@ func summarize(t *term, feed *siteEvents, fronter *front.Fronter) {
 	t.Println("")
 }
 
-// raceDial connects to host:port (an IP literal, so no DNS) through every
-// SOCKS carrier and directly at the same time, and keeps the first connection.
 func raceDial(ctx context.Context, carriers []string, addr string) (net.Conn, error) {
 	return raceDialPaths(ctx, carriers, addr, true)
 }
@@ -1627,8 +1583,6 @@ func plural(n int, one, many string) string {
 	return many
 }
 
-// newFronter builds the domain-fronting path when it is wanted and usable, and
-// returns a one-line explanation of its state for the result box.
 func newFronter(o connectOptions, resolve smartproxy.Resolver, t *term, logf func(string, ...any), history *hostAggregate) (*front.Fronter, string) {
 	if o.noFront {
 		return nil, "off (-no-front)"
@@ -1650,7 +1604,6 @@ func newFronter(o connectOptions, resolve smartproxy.Resolver, t *term, logf fun
 	}
 	f := front.New(front.Config{
 		CA: ca, Families: fams, Resolve: resolve, Logf: logf,
-		// Edges `ktest scan` verified on this network are tried first.
 		PreferredEdges: frontPreferredEdges(context.Background()),
 		OnTrouble:      func(msg string) { t.Line(toneWarn, "%s", msg) },
 		OnSession: func(si front.SessionInfo) {
@@ -1674,19 +1627,13 @@ func tunRetryDelay(attempt int) time.Duration {
 	return 30 * time.Second
 }
 
-// exitReady is when an exit-only mode carries traffic: Aether takes any
-// working WARP (an Iran-located one serves ordinary sites, never AI); the
-// other exit-only modes still need a verified foreign exit.
 func exitReady(mode ConnectionMode, p *smartproxy.Proxy) bool {
-	// Aether and Windscribe-through-Aether need a working WARP carrier; its
-	// location only matters for AI, which the policy gates per host.
 	if mode == ModeAether || mode == ModeWindscribeAether {
 		return p.HasWorkingExit()
 	}
 	return p.HasVerifiedExit()
 }
 
-// exitReadyNote says what kind of exit exitReady found.
 func exitReadyNote(mode ConnectionMode, p *smartproxy.Proxy) string {
 	if p.HasVerifiedExit() {
 		return "exit outside Iran available"

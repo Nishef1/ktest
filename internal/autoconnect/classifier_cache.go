@@ -7,12 +7,8 @@ import (
 	"github.com/Nishef1/ktest/internal/pathdiag"
 )
 
-// DefaultClassifierCacheTTL keeps firewall classifications fresh without
-// re-probing on every quick reconnect.
 const DefaultClassifierCacheTTL = 15 * time.Minute
 
-// ClassifierCache memoizes FirewallProfile per network fingerprint with a
-// short TTL.
 type ClassifierCache struct {
 	mu      sync.Mutex
 	maxAge  time.Duration
@@ -25,7 +21,6 @@ type cachedProfile struct {
 	at      time.Time
 }
 
-// NewClassifierCache creates an in-memory firewall profile cache.
 func NewClassifierCache(maxAge time.Duration) *ClassifierCache {
 	if maxAge <= 0 {
 		maxAge = DefaultClassifierCacheTTL
@@ -37,7 +32,6 @@ func NewClassifierCache(maxAge time.Duration) *ClassifierCache {
 	}
 }
 
-// Get returns a fresh cached profile for networkKey.
 func (c *ClassifierCache) Get(networkKey string) (pathdiag.FirewallProfile, bool) {
 	if c == nil || networkKey == "" {
 		return pathdiag.FirewallProfile{}, false
@@ -55,7 +49,6 @@ func (c *ClassifierCache) Get(networkKey string) (pathdiag.FirewallProfile, bool
 	return e.profile, true
 }
 
-// Set stores a firewall profile for networkKey.
 func (c *ClassifierCache) Set(networkKey string, p pathdiag.FirewallProfile) {
 	if c == nil || networkKey == "" {
 		return

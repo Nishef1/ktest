@@ -28,7 +28,6 @@ func localTLSServer(t *testing.T) string {
 		t.Fatal(err)
 	}
 	l, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, NextProtos: []string{"h2"},
-		// Like WARP's gateway: a client certificate is demanded.
 		ClientAuth: tls.RequireAnyClientCert})
 	if err != nil {
 		t.Fatal(err)
@@ -46,8 +45,6 @@ func localTLSServer(t *testing.T) string {
 	return l.Addr().String()
 }
 
-// Every fingerprint and fragment form completes a real handshake, so a
-// timeout on a live network is the network, not the hello.
 func TestProbeShapesHandshake(t *testing.T) {
 	addr := localTLSServer(t)
 	for _, f := range Fingerprints {
@@ -78,7 +75,6 @@ func TestOptions(t *testing.T) {
 	}
 }
 
-// PattNG's AetherFingerprint arguments, exactly.
 func TestFingerprintArgs(t *testing.T) {
 	sp, _ := FingerprintByName(SemiPython)
 	if got := strings.Join(sp.Args(), " "); !strings.HasPrefix(got, "--tls-ciphers ECDHE-ECDSA-AES256-GCM-SHA384:") || !strings.HasSuffix(got, " --disable-grease") {
@@ -111,14 +107,12 @@ func TestCalibrateChoosesWhatPasses(t *testing.T) {
 	if r.SNI == "" || r.SNI == DefaultSNI || r.Fingerprint != Chrome || r.AltFingerprint != SemiPython || r.Fragment == DefaultFragment || r.Fragment == "" {
 		t.Fatalf("%+v", r)
 	}
-	// Only the cut hello passes: the names are measured again with the mask.
 	r = Calibrate(context.Background(), o, Config{Gateways: []string{"g1"}, Probe: fakeProbe(func(s Shape) bool {
 		return s.Fragment == ExitNodeMask
 	})})
 	if r.SNI != DefaultSNI || !r.Reached() {
 		t.Fatalf("name not found through the mask: %+v", r)
 	}
-	// Fixed choices are measured, not replaced.
 	o, _ = ParseOptions("go", "a.example.com", "off")
 	r = Calibrate(context.Background(), o, Config{Gateways: []string{"g1"}, Probe: fakeProbe(func(Shape) bool { return true })})
 	for _, tr := range r.Trials {
@@ -167,14 +161,12 @@ func TestApplyAndOrder(t *testing.T) {
 	if fragmented == nil || fragmented.Value("--fragment-size") != "100-200" || fragmented.Value("--fragment-delay") != "0-5" {
 		t.Fatalf("measured fragment range not applied: %+v", fragmented)
 	}
-	// Exit-node twins drop Aether's own fragment ranges with the flag.
 	for _, p := range aether.WithExitNodesOptions(shaped, false) {
 		if p.ExitNode() != "" && (p.Has("--fragment") || p.Has("--fragment-size") || p.Has("--fragment-delay")) {
 			t.Fatalf("%s keeps Aether fragmentation under the exit-node mask", p.Label)
 		}
 	}
 
-	// Measured: Chrome's whole hello fails, the F&F twin passes.
 	r.Trials = []Trial{
 		{Shape: Shape{"speed.cloudflare.com", Chrome, NoFragment}, Attempts: 2},
 		{Shape: Shape{"speed.cloudflare.com", Go, NoFragment}, Attempts: 2, OK: 2, MS: 90},
@@ -187,14 +179,10 @@ func TestApplyAndOrder(t *testing.T) {
 	for i, p := range ordered {
 		at[p.Label] = i
 	}
-	// MASQUE and MASQUE-in-MASQUE H2 send the same failing hello: both go
-	// after the profiles the calibration does not model, such as HTTP/3.
 	if at["WARP, MASQUE over HTTP/2"] < at["WARP, MASQUE over HTTP/3"] || at["WARP, MASQUE-in-MASQUE H2"] < at["WARP, MASQUE over HTTP/3"] {
 		t.Fatalf("failing hello not after unmeasured profiles: %v", at)
 	}
 
-	// A fixed fingerprint applies to every MASQUE profile, H3 too, and adds
-	// no twin; fragment off removes Aether's fragmentation.
 	fixed, _ := ParseOptions("semi-python", "x.example.com", "off")
 	for _, p := range Apply(profiles, fixed, nil) {
 		if strings.Contains(p.Label, "F&F") || p.Has("--fragment") {
@@ -209,8 +197,6 @@ func TestApplyAndOrder(t *testing.T) {
 	}
 }
 
-// The tuned name and fragment ranges do not change a profile's identity, so
-// its per-network history survives a new calibration.
 func TestTunedValuesKeepProfileID(t *testing.T) {
 	a := aether.Profile{Label: "x", Args: []string{"--masque", "--h2", "--fragment", "--masque-sni", "a.example.com", "--fragment-size", "1-3", "--fragment-delay", "0-1"}}
 	b := aether.Profile{Label: "x", Args: []string{"--masque", "--h2", "--fragment", "--masque-sni", "b.example.com", "--fragment-size", "100-200", "--fragment-delay", "0-5"}}
@@ -690,7 +676,6 @@ func TestOptionalH3HelperPreservesDirectAndManualPolicy(t *testing.T) {
 	}
 }
 
-// Prediction describes what the calibration says of a profile, for these tests.
 func Prediction(r *Result, p aether.Profile) string {
 	if r == nil {
 		return ""

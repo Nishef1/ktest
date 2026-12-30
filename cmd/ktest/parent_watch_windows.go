@@ -10,10 +10,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// `go run` ends immediately on Ctrl+C and leaves the program it started
-// running in the same console: the shell prompt comes back while ktest still
-// owns the keyboard and the alternate screen. When the parent is go.exe and it
-// goes away, restore the terminal, stop the cores and exit.
 func exitWithGoRun() {
 	parent := parentProcess()
 	if parent == nil {

@@ -13,7 +13,6 @@ import (
 	"github.com/Nishef1/ktest/internal/smartproxy"
 )
 
-// frontCheck is one family tried through its fronts.
 type frontCheck struct {
 	family  string
 	site    string
@@ -30,14 +29,12 @@ func (c frontCheck) working() int {
 	return n
 }
 
-// probeFronts asks every family, through each of its fronts, for one page. It
-// needs no certificate on this machine: the probe speaks to the edge directly.
 func probeFronts(ctx context.Context) []frontCheck {
 	resolve := smartproxy.NewTrusted(smartproxy.TrustedOptions{DoH: smartproxy.NewDoH([]smartproxy.DoHEndpoint{echDoHEndpoint()}, nil, nil)})
 	f := front.New(front.Config{Resolve: resolve, DialTimeout: 6 * time.Second})
 	sites := []struct{ site, path string }{
 		{"www.youtube.com", "/generate_204"},
-		{"redirector.googlevideo.com", "/generate_204"}, // video servers: their own addresses only
+		{"redirector.googlevideo.com", "/generate_204"},
 		{"www.instagram.com", "/"},
 		{"www.reddit.com", "/"},
 		{"x.com", "/"},
@@ -60,7 +57,6 @@ func probeFronts(ctx context.Context) []frontCheck {
 	return out
 }
 
-// printFronts renders the probe and the state of the local CA.
 func printFronts(u *term, checks []frontCheck) {
 	u.Println("")
 	u.Println("  " + u.Bold("Domain fronting") + u.Dim(" → the page is requested under a different server name; no certificate needed to test"))
@@ -99,8 +95,6 @@ func printFronts(u *term, checks []frontCheck) {
 	}
 }
 
-// frontErr names the stage that failed, which is what tells a blocked address
-// (tcp), a filtered server name (handshake) and poisoned DNS (address) apart.
 func frontErr(err error) string {
 	msg := err.Error()
 	stage := ""
@@ -115,14 +109,10 @@ func frontErr(err error) string {
 	return stage + shortErr(err)
 }
 
-// echDoHEndpoint is Cloudflare's DNS-over-HTTPS service reached through
-// Encrypted Client Hello from ktest itself.
 func echDoHEndpoint() smartproxy.DoHEndpoint {
 	return connectiondns.ECHEndpoint()
 }
 
-// printECHDoH shows whether encrypted DNS works through ECH where the plain
-// resolvers are filtered, which is what gives every path real addresses.
 func printECHDoH(ctx context.Context, u *term) {
 	cctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
@@ -147,8 +137,6 @@ type hostAggregate struct {
 	rows map[string]*hostRow
 }
 
-// add records one finished connection and reports whether a warning for the
-// host should be printed now (silent connection, at most once per 30 seconds).
 func (h *hostAggregate) add(si front.SessionInfo) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -171,7 +159,6 @@ func (h *hostAggregate) add(si front.SessionInfo) bool {
 	return false
 }
 
-// problems lists hosts that had silent connections, worst first.
 func (h *hostAggregate) problems() []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()

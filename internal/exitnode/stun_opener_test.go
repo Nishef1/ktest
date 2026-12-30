@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-// VerifySTUNFingerprint checks, for these tests, the RFC 8489 magic cookie and trailing
-// FINGERPRINT (CRC32 XOR 0x5354554e) attribute on a STUN packet.
 func VerifySTUNFingerprint(b []byte) bool {
 	if len(b) < stunHeaderLen+8 {
 		return false
@@ -70,7 +68,6 @@ func TestBuildAndVerifySTUNBindingRequest(t *testing.T) {
 }
 
 func TestSTUNOpenerAndSilentServerDemux(t *testing.T) {
-	// Capture packets sent by SendSTUNOpener through wrapUDP.
 	peer, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatalf("listen peer: %v", err)
@@ -157,8 +154,6 @@ func TestSTUNOpenerAndSilentServerDemux(t *testing.T) {
 		t.Fatalf("peer read from server: %v", err)
 	}
 
-	// Only real STUN is demultiplexed away. A WireGuard handshake response
-	// also starts with two zero bits and must reach the client.
 	stun, _ := BuildSTUNBindingRequest("test")
 	wireguard := make([]byte, 92)
 	wireguard[0] = 2

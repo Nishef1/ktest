@@ -161,9 +161,8 @@ func (f fakeTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestRefreshKeepsGoodProvidersAndRefusesShrinking(t *testing.T) {
 	dir := t.TempDir()
 	responses := fakeTransport{
-		"https://www.cloudflare.com/ips-v4": "104.16.0.0/13\n104.24.0.0/14\n108.162.192.0/18\n141.101.64.0/18\n162.158.0.0/15\n172.64.0.0/13\n188.114.96.0/20\n198.41.128.0/17\n",
-		"https://www.cloudflare.com/ips-v6": "2606:4700::/32\n",
-		// Fastly's API is geo-blocked: the ASN fallback must answer instead.
+		"https://www.cloudflare.com/ips-v4":                                        "104.16.0.0/13\n104.24.0.0/14\n108.162.192.0/18\n141.101.64.0/18\n162.158.0.0/15\n172.64.0.0/13\n188.114.96.0/20\n198.41.128.0/17\n",
+		"https://www.cloudflare.com/ips-v6":                                        "2606:4700::/32\n",
 		"https://stat.ripe.net/data/as-overview/data.json?resource=AS54113":        `{"data":{"holder":"FASTLY - Fastly, Inc."}}`,
 		"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS54113": `{"data":{"prefixes":[{"prefix":"151.101.0.0/16"},{"prefix":"146.75.0.0/17"}]}}`,
 	}
@@ -176,8 +175,6 @@ func TestRefreshKeepsGoodProvidersAndRefusesShrinking(t *testing.T) {
 	for _, r := range reports {
 		byName[r.Provider] = r
 	}
-	// Cloudflare's tiny official list is plausible; Fastly's two prefixes are
-	// far fewer than the embedded inventory and must be refused.
 	if byName["cloudflare"].Err != nil || byName["fastly"].Err == nil || !strings.Contains(byName["fastly"].Err.Error(), "shrink") {
 		t.Fatalf("reports %v", reports)
 	}
@@ -193,7 +190,6 @@ func TestRefreshKeepsGoodProvidersAndRefusesShrinking(t *testing.T) {
 	}
 }
 
-// ProviderOf names the provider an address belongs to, or "".
 func (s *Set) ProviderOf(ip string) string {
 	for _, p := range Providers {
 		if s.Contains(p, ip) {

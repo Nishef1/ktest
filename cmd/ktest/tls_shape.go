@@ -15,8 +15,6 @@ import (
 	"github.com/Nishef1/ktest/internal/tlsshape"
 )
 
-// tlsShape is F&F and the MASQUE server name for one session: the user's
-// choices and, for what was left to auto, this network's calibration.
 type tlsShape struct {
 	opts   tlsshape.Options
 	result *tlsshape.Result
@@ -47,8 +45,6 @@ func aetherTLSOptions(o connectOptions) (tlsshape.Options, error) {
 	return opts, err
 }
 
-// tlsCalibrationBudget bounds the measurement before the first connection on
-// a network; a network that answers takes a few seconds.
 const tlsCalibrationBudget = 15 * time.Second
 
 // sessionNeedsTLSCalibration reports whether this connection can use the
@@ -62,9 +58,6 @@ func sessionNeedsTLSCalibration(o connectOptions) bool {
 	return method == "" || method == "auto" || (aether.UsesMASQUE(method) && strings.HasSuffix(method, "-h2"))
 }
 
-// sessionTLSShape returns the shape for a connection, calibrating this network
-// when its saved calibration is missing or stale. Explicit non-MASQUE methods
-// bypass calibration; saved MASQUE settings cannot improve a WireGuard handshake.
 func sessionTLSShape(ctx context.Context, o connectOptions, network string, u *term) tlsShape {
 	opts, err := aetherTLSOptions(o)
 	if err != nil {
@@ -134,7 +127,6 @@ func printTLSCalibration(u *term, r tlsshape.Result) {
 	u.Note("A passed hello means WARP's gateway answered it; a live tunnel still decides which Aether profile wins.")
 }
 
-// runTLSCalibration measures afresh, prints every trial and saves the result.
 func runTLSCalibration(ctx context.Context, u *term, opts tlsshape.Options) int {
 	u.Line(toneInfo, "MASQUE hello calibration · %s", opts.Summary())
 	u.Note("Direct TLS handshakes with WARP's HTTP/2 gateways; no tunnel, a few KB.")
@@ -188,8 +180,6 @@ func runTLSCalibrate(args []string) int {
 	return runTLSCalibration(ctx, newTerm(os.Stdout), opts)
 }
 
-// tlsCalibrationConfig measures against the HTTP/2 gateways the core last
-// connected through, then the built-in spread.
 func tlsCalibrationConfig() tlsshape.Config {
 	return tlsshape.Config{Candidates: tlsshape.CandidatesFrom(filepath.Join(warpDir(), "masque-lastconn.toml"))}
 }

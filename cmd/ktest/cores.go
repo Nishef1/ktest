@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// tailBuffer keeps only the last bytes a core wrote, so a failed core can
-// explain itself without flooding the terminal with every log line.
 type tailBuffer struct {
 	mu   sync.Mutex
 	data []byte
@@ -32,7 +30,6 @@ func (b *tailBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// lastLine is the most recent non-empty line a core wrote.
 func (b *tailBuffer) lastLine() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -43,14 +40,12 @@ func (b *tailBuffer) lastLine() string {
 	return strings.TrimSpace(text)
 }
 
-// runningCore is one proxy core started by ktest.
 type runningCore struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	err    error
 }
 
-// stop asks the core to end and waits until it has.
 func (c *runningCore) stop() bool {
 	c.cancel()
 	select {
@@ -61,7 +56,6 @@ func (c *runningCore) stop() bool {
 	}
 }
 
-// lastLines returns up to n of the most recent non-empty lines.
 func (b *tailBuffer) lastLines(n int) []string {
 	b.mu.Lock()
 	text := string(b.data)
@@ -78,8 +72,6 @@ func (b *tailBuffer) lastLines(n int) []string {
 	return out
 }
 
-// termLines forwards complete lines of core output through term.Printf, which
-// clears and repaints progress lines and pinned boxes around each write.
 type termLines struct {
 	t       *term
 	mu      sync.Mutex

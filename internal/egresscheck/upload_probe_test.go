@@ -103,8 +103,6 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// Socket buffers can swallow the whole body at once; the wait for the server's
-// answer while they drain over a slow link is not a mid-transfer stall.
 func TestProbeUploadWaitsForTheAnswerAfterTheBodyIsBuffered(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

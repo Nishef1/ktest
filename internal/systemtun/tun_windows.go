@@ -20,9 +20,6 @@ import (
 
 func IsAdmin() bool { return windows.GetCurrentProcessToken().IsElevated() }
 
-// PhysicalNetwork finds the real default network interface and the DNS servers
-// configured on it. It must run BEFORE the tunnel installs its routes and DNS,
-// and it rejects VPN and virtual interfaces rather than guessing through them.
 func PhysicalNetwork(ctx context.Context) (nic string, dns []string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
@@ -32,7 +29,6 @@ func PhysicalNetwork(ctx context.Context) (nic string, dns []string, err error) 
 	if err != nil {
 		return "", nil, errors.New("cannot safely identify a physical default network interface")
 	}
-	// Interface aliases may contain spaces, so the first line is taken whole.
 	text := strings.Split(strings.ReplaceAll(strings.TrimSpace(string(out)), "\r", ""), "\n")
 	if len(text) == 0 || strings.TrimSpace(text[0]) == "" {
 		return "", nil, errors.New("cannot safely identify a physical default network interface")
@@ -46,12 +42,6 @@ func PhysicalNetwork(ctx context.Context) (nic string, dns []string, err error) 
 	return nic, dns, nil
 }
 
-// Elevate starts this program again with the given arguments in a new window,
-// asking Windows for Administrator rights (the user sees the UAC prompt and
-// decides). It prefers Windows Terminal, so the elevated window keeps the
-// modern console instead of the legacy host a plain elevated console gets,
-// and falls back to a direct launch when Windows Terminal is not installed.
-// It returns once the request was handed to Windows.
 func Elevate(args []string) error {
 	exe, err := os.Executable()
 	if err != nil {
@@ -62,17 +52,12 @@ func Elevate(args []string) error {
 	for i, a := range args {
 		quoted[i] = syscall.EscapeArg(a)
 	}
-	// Windows Terminal reads ';' as a command separator; keep such arguments
-	// on the direct path rather than let them be split.
 	if wt, lookErr := exec.LookPath("wt.exe"); lookErr == nil && !strings.Contains(strings.Join(args, ""), ";") {
 		params := strings.Join(append([]string{"-d", syscall.EscapeArg(dir), syscall.EscapeArg(exe)}, quoted...), " ")
 		ret, callErr := shellExecuteRunAs(wt, params, dir)
 		if ret > 32 {
 			return nil
 		}
-		// 2/3 mean the file or path is missing and 31 no association: only
-		// then try the plain launch. Any other refusal (for example a
-		// declined UAC prompt) must not trigger a second prompt.
 		if ret != 2 && ret != 3 && ret != 31 {
 			return fmt.Errorf("Windows did not start the elevated window (%v)", callErr)
 		}
@@ -94,8 +79,6 @@ func shellExecuteRunAs(file, params, dir string) (uintptr, error) {
 	return ret, callErr
 }
 
-// StartSystem runs the system-wide tunnel described by o until ctx ends.
-// o.PhysicalNIC must come from PhysicalNetwork.
 func StartSystem(ctx context.Context, coreDir string, o Options, output io.Writer) error {
 	if !IsAdmin() {
 		return errors.New("the system-wide tunnel requires Administrator")

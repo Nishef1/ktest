@@ -150,11 +150,15 @@ internal fun ConnectScreen(
         }
         if (scanBusy) Note("A CDN scan is running. Stop it in Tools before connecting or testing routes.", Tone.Warn)
         val active = state == LinkState.Active
-        // The connection card sits right under the hero, ahead of the settings.
         PublicIpPanel(active, destinationFamily, !locked || active, verifiedExit, exitBusy, exitError)
         if (active) {
-            SiteCheckPanel(routeReport, checkingRoute,
-                activeMode.id in setOf("fast", "balanced") && upstream.isBlank(), onCheckRoute)
+            val exitNames = when {
+                upstream.isNotBlank() -> null
+                activeMode.id == "fast" -> "WARP"
+                activeMode.id == "balanced" -> "WARP, Psiphon or Tor"
+                else -> null
+            }
+            SiteCheckPanel(routeReport, checkingRoute, exitNames, onCheckRoute)
         }
         var connectionOptionsOpen by rememberSaveable { mutableStateOf(false) }
         var nativeDetailsOpen by rememberSaveable(activeMode.id) { mutableStateOf(false) }
@@ -429,7 +433,6 @@ private fun CoverageCard(coverage: String, onCoverage: (String) -> Unit, enabled
     )
 }
 
-/** Regional-indicator emoji for an ISO country code, e.g. "GB" -> 🇬🇧. */
 internal fun flagOf(country: String): String =
     if (country.length != 2 || !country.all { it in 'A'..'Z' }) "🌐"
     else String(Character.toChars(0x1F1E6 + (country[0] - 'A'))) + String(Character.toChars(0x1F1E6 + (country[1] - 'A')))

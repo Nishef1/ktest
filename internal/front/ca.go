@@ -21,16 +21,12 @@ import (
 	"time"
 )
 
-// File names inside the CA directory.
 const (
 	CertFile = "ktest-ca.crt"
 	KeyFile  = "ktest-ca.key"
 	caName   = "ktest local CA (limited to fronted sites)"
 )
 
-// DefaultDir is where the CA lives: the per-user configuration directory, not
-// the program folder, so that the private key is never zipped or copied along
-// with the portable package. KTEST_CA_DIR overrides it.
 func DefaultDir() (string, error) {
 	if d := os.Getenv("KTEST_CA_DIR"); d != "" {
 		return d, nil
@@ -42,14 +38,6 @@ func DefaultDir() (string, error) {
 	return filepath.Join(base, "ktest", "ca"), nil
 }
 
-// CA is ktest's own certificate authority. It exists only so that an
-// application can talk TLS to ktest while ktest talks to the real site with a
-// different server name (domain fronting needs to read the request).
-//
-// It is deliberately weak as an attack tool: it is name-constrained (X.509
-// name constraints, marked critical) to the sites ktest can front, so even a
-// leaked key cannot impersonate a bank or a mail provider that is not on the
-// list, in any browser or operating system that honors constraints.
 type CA struct {
 	Dir  string
 	cert *x509.Certificate
@@ -65,16 +53,12 @@ type leaf struct {
 	expires time.Time
 }
 
-// Exists reports whether a CA was created in dir.
 func Exists(dir string) bool {
 	_, err1 := os.Stat(filepath.Join(dir, CertFile))
 	_, err2 := os.Stat(filepath.Join(dir, KeyFile))
 	return err1 == nil && err2 == nil
 }
 
-// Create makes a new CA constrained to permitted (each entry covers the domain
-// and its subdomains) and writes it to dir. It refuses to replace an existing
-// CA: that would silently invalidate the one the user already trusts.
 func Create(dir string, permitted []string) (*CA, error) {
 	if Exists(dir) {
 		return nil, fmt.Errorf("a CA already exists in %s", dir)
@@ -124,7 +108,6 @@ func Create(dir string, permitted []string) (*CA, error) {
 	return Load(dir)
 }
 
-// Load reads the CA from dir.
 func Load(dir string) (*CA, error) {
 	certPEM, err := os.ReadFile(filepath.Join(dir, CertFile))
 	if err != nil {
@@ -157,20 +140,15 @@ func Load(dir string) (*CA, error) {
 	return &CA{Dir: dir, cert: cert, der: cb.Bytes, key: key, leaves: map[string]*leaf{}}, nil
 }
 
-// CertPath is the file the user imports into a trust store.
 func (c *CA) CertPath() string { return filepath.Join(c.Dir, CertFile) }
 
-// Name is the certificate's subject, which Windows shows and certutil needs to
-// remove it again.
 func (c *CA) Name() string { return c.cert.Subject.CommonName }
 
-// Fingerprint is the SHA-1 thumbprint Windows tools display.
 func (c *CA) Fingerprint() string {
 	sum := sha1.Sum(c.der)
 	return strings.ToUpper(hex.EncodeToString(sum[:]))
 }
 
-// Expires is when the CA stops being valid.
 func (c *CA) Expires() time.Time { return c.cert.NotAfter }
 
 // ValidAt includes the CA's activation time, not just its expiry date.
@@ -178,12 +156,8 @@ func (c *CA) ValidAt(now time.Time) bool {
 	return !now.Before(c.cert.NotBefore) && now.Before(c.cert.NotAfter)
 }
 
-// Permitted lists the domains the CA may issue for.
 func (c *CA) Permitted() []string { return append([]string(nil), c.cert.PermittedDNSDomains...) }
 
-// Permits reports whether the CA's constraints allow issuing for host. A
-// family added to ktest after the CA was created is simply not fronted until
-// the user creates a new CA.
 func (c *CA) Permits(host string) bool {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	if host == "" || net.ParseIP(host) != nil {
@@ -209,7 +183,6 @@ func (c *CA) Permits(host string) bool {
 	return false
 }
 
-// Leaf returns a short-lived certificate for host, signed by the CA.
 func (c *CA) Leaf(host string) (*tls.Certificate, error) {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	if !c.Permits(host) {
@@ -266,9 +239,6 @@ func (c *CA) Leaf(host string) (*tls.Certificate, error) {
 	return cert, nil
 }
 
-// TrustedBySystem reports whether the operating system's trust store accepts
-// certificates from this CA. That is what browsers other than Firefox use, and
-// the only honest answer to "will an application accept what ktest presents".
 func (c *CA) TrustedBySystem() bool {
 	l, err := c.Leaf("www.youtube.com")
 	if err != nil {

@@ -206,8 +206,6 @@ func (r *Relay) openConnectWithRetry(ctx context.Context, target string) (net.Co
 	return nil, nil, err
 }
 
-// refreshJWT replaces the rejected token once: streams that failed with the
-// same token reuse the result instead of minting another ProxyPass each.
 func (r *Relay) refreshJWT(ctx context.Context, rejected string) (string, error) {
 	r.refresh.Lock()
 	defer r.refresh.Unlock()
@@ -297,9 +295,6 @@ func (r *Relay) openConnect(ctx context.Context, target, jwt string) (net.Conn, 
 	return tconn, br, resp.StatusCode, nil
 }
 
-// firefoxClient mimics Firefox's ClientHello but offers only HTTP/1.1. The
-// preset carries its own ALPN list (h2 first), which utls.Config cannot
-// override, and the CONNECT request above is plain HTTP/1.1.
 func firefoxClient(raw net.Conn, serverName string) (*utls.UConn, error) {
 	spec, err := utls.UTLSIdToSpec(utls.HelloFirefox_Auto)
 	if err != nil {

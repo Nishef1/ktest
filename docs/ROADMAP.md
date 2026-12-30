@@ -2,7 +2,7 @@
 
 ## Upstream refresh (2026-12-10)
 
-- **Included:** pinned PattNG Xray-core v26.12.15 for Windows and Android and HEV 2.21.0 AAR matching the PattNG P81 submodule.
+- **Included:** pinned PattNG Xray-core v26.12.27 for Windows and Android and HEV 2.21.0 AAR matching the PattNG P81 submodule.
 - **Routing:** shared Go SmartProxy now periodically challenges an eligible
   alternative on application traffic; no idle phone network sweep. Windows
   retry of TUN startup/loss is bounded and keeps proxy-only fallback.

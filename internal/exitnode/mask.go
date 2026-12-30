@@ -1,16 +1,3 @@
-// Package exitnode is PattNG's Aether exit-node, for platforms without Xray.
-//
-// PattNG never lets the Aether core dial the internet itself: the core runs
-// with --upstream socks5://127.0.0.1:<port>, a loopback inbound of Xray whose
-// "exit-node" outbound is a plain freedom outbound carrying the profile's
-// finalMask. Every connection the core makes (WARP API registration, ECH key
-// lookup, the gateway scan and the MASQUE/WireGuard tunnel itself) therefore
-// leaves through that mask: TCP through TLS-hello fragmentation, UDP behind
-// bursts of random noise datagrams. This package is that exit-node: a SOCKS5
-// server with CONNECT and UDP ASSOCIATE whose outgoing sockets carry the
-// same masks, ported from patterniha/xray-core v26.10.19
-// (transport/internet/finalmask/{fragment,noise}, MPL-2.0), and configured
-// with the same finalMask JSON PattNG ships as presets.
 package exitnode
 
 import (
@@ -23,7 +10,6 @@ import (
 	"strings"
 )
 
-// Range is Xray's Int32Range: a number, or a string "n" or "min-max".
 type Range struct{ Min, Max int64 }
 
 func (r *Range) UnmarshalJSON(b []byte) error {
@@ -54,7 +40,6 @@ func (r *Range) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// randBetween is Xray's crypto.RandBetween: uniform in [from, to).
 func randBetween(from, to int64) int64 {
 	if from == to {
 		return from
@@ -67,27 +52,22 @@ func randBetween(from, to int64) int64 {
 	return from + int64(binary.BigEndian.Uint64(b[:])%uint64(to-from))
 }
 
-// Fragment is one "fragment" TCP mask.
 type Fragment struct {
-	PacketsFrom, PacketsTo int64 // tlshello is 0..1
+	PacketsFrom, PacketsTo int64
 	Lengths, Delays        []Range
 	MaxSplit               Range
 }
 
-// Noise is one "noise" UDP mask.
 type Noise struct {
 	Reset Range
 	Items []NoiseItem
 }
 
-// NoiseItem is either fixed bytes or Rand random bytes in RandRange.
 type NoiseItem struct {
 	Rand, RandRange, Delay Range
 	Packet                 []byte
 }
 
-// Mask is a parsed finalMask: TCP masks wrap in order, the first one
-// innermost, exactly as Xray's FinalMask.DialTCP stacks them.
 type Mask struct {
 	TCP []Fragment
 	UDP []Noise
@@ -124,8 +104,6 @@ type rawMask struct {
 	STUNOpener *STUNOpenerConfig `json:"stunOpener"`
 }
 
-// ParseMask reads the subset of Xray's finalMask that PattNG's exit-node
-// presets use: tcp "fragment" and udp "noise" (rand or str packets).
 func ParseMask(text string) (Mask, error) {
 	var raw rawMask
 	dec := json.NewDecoder(strings.NewReader(text))
@@ -205,8 +183,6 @@ func ParseMask(text string) (Mask, error) {
 	return m, nil
 }
 
-// PattNG's finalMask presets (V2rayNG/app/src/main/res/values/arrays.xml at
-// PattNG 89c760c), kept as the same JSON so a preset here is the preset there.
 const (
 	PresetTLSHelloZero = "tlshello-0-len"
 	PresetTLSHello     = "tlshello"
@@ -232,7 +208,6 @@ var presetJSON = map[string]string{
 	PresetUDPSTUN: `{"stunOpener": {"enabled": true, "stunCount": 2, "fakeQuicV2": true, "junkCount": 2, "resetSeconds": 25}}`,
 }
 
-// Preset returns a named PattNG preset.
 func Preset(name string) (Mask, error) {
 	text, ok := presetJSON[name]
 	if !ok {

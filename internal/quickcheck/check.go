@@ -27,10 +27,7 @@ type Result struct {
 type Target struct {
 	Name, URL, Method string
 	Want              int // zero accepts 2xx/3xx as a connectivity check, never a login check
-	// Read is how much of the body must arrive; zero means 4 KiB. Some filters
-	// let a handshake and the first packets through and then stop the
-	// download, which only a larger read notices.
-	Read int64
+	Read              int64
 }
 
 // No account/AI domains: direct controls must never contact those services.
@@ -47,10 +44,6 @@ func Targets() []Target {
 	}
 }
 
-// SiteTargets is the check a connected session runs on itself. Unlike Targets
-// it downloads whole small files for the sites a filter cuts mid-transfer, so a
-// route that only gets a handshake through fails here, and the proxy moves on
-// to the next one.
 func SiteTargets() []Target {
 	out := Targets()
 	for i := range out {
@@ -58,8 +51,6 @@ func SiteTargets() []Target {
 			out[i].Method, out[i].Read = http.MethodGet, 64<<10
 		}
 	}
-	// About 63 KiB from a stable address, more than a stalled TLS record cut
-	// lets through.
 	return append(out, Target{Name: "YouTube images", URL: "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
 		Method: http.MethodGet, Read: 128 << 10})
 }
@@ -69,9 +60,6 @@ func Run(ctx context.Context, socksPort int, timeout time.Duration) []Result {
 	return runWithTLS(ctx, http.ProxyURL(proxy), timeout, nil, Targets())
 }
 
-// RunSites runs SiteTargets through the local SOCKS listener. A non-nil config
-// lets the check trust the session's own constrained fronting CA; nil keeps the
-// system certificate checks. No other application's trust changes.
 func RunSites(ctx context.Context, socksPort int, timeout time.Duration, config *tls.Config) []Result {
 	proxy, _ := url.Parse(fmt.Sprintf("socks5://127.0.0.1:%d", socksPort))
 	return runWithTLS(ctx, http.ProxyURL(proxy), timeout, config, SiteTargets())
@@ -111,9 +99,6 @@ func runWithTLS(ctx context.Context, proxyFn func(*http.Request) (*url.URL, erro
 	return runTargets(ctx, client, targets, timeout)
 }
 
-// Three workers share one overall budget. A slow target cannot serialize the
-// checks or add a full timeout for every extra site. GET bodies are capped at
-// the target's Read; the others use HEAD, no cookies and no redirect following.
 func runTargets(parent context.Context, client *http.Client, targets []Target, budget time.Duration) []Result {
 	probeClient := *client
 	probeClient.Jar = nil

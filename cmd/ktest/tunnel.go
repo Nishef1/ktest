@@ -16,10 +16,6 @@ import (
 	"github.com/Nishef1/ktest/internal/systemtun"
 )
 
-// tunnel is the system-wide mode: a Wintun adapter (sing-box) takes every TCP
-// connection of every application on this PC and hands it, by host name, to the
-// Connect proxy, which carries it over whichever path works. It runs only while
-// Connect runs; stopping Connect stops it and Windows restores its routes.
 type tunnel struct {
 	cancel      context.CancelFunc
 	done        chan struct{}
@@ -39,10 +35,6 @@ func splitBypass(value string) []string {
 	return result
 }
 
-// startTunnelWithBypass brings the tunnel up in front of the proxy on socksPort
-// and verifies it with a real system-routed request. If nothing gets through it
-// stops again at once, so a failed attempt never leaves the PC without network.
-// udp carries non-DNS UDP into the proxy (see systemtun.Options.UDP).
 func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verbose bool, udp bool, t *term, destinationFamily, apps, domains, cidrs string, disableLAN, strictDNS, plainDNS bool, routingJSON ...string) *tunnel {
 	var routing systemtun.RoutingRules
 	if len(routingJSON) > 0 {
@@ -84,9 +76,6 @@ func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verb
 		filepath.Join(coreDir, "xray.exe"),
 		filepath.Join(coreDir, "ciadpi.exe"),
 	}
-	// Both the legacy core and the versioned Aether generation may run
-	// (KTEST_AETHER_USE_LEGACY selects the old one); each must bypass the TUN
-	// or its own WARP traffic would loop back into it.
 	for _, dir := range []string{coreDir, filepath.Join(coreDir, "aether-versions", aetherVersion)} {
 		direct = append(direct,
 			filepath.Join(dir, "aether.exe"),
@@ -97,8 +86,6 @@ func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verb
 	if verbose {
 		logs.tee = os.Stderr
 	}
-	// The proxy's own name lookups must leave on the real network. Go would
-	// otherwise ask the TUN adapter's resolver once Windows prefers it.
 	restore := pinSystemDNS(dns)
 	tctx, cancel := context.WithCancel(ctx)
 	opts := systemtun.Options{
@@ -140,9 +127,6 @@ func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verb
 		t.Note("Default %s; rules apply only while the adapter runs.", routing.Default)
 		return tn
 	}
-	// ktest itself is exempt from the tunnel, so its own requests would test the
-	// plain network. A separate process (curl.exe, part of Windows) goes through
-	// the real system route: Windows DNS, the fake address, the adapter, the proxy.
 	vctx, vcancel := context.WithTimeout(tctx, 25*time.Second)
 	results := systemRouteProbe(vctx)
 	vcancel()
@@ -241,8 +225,6 @@ func waitTunnelReady(ctx context.Context, done <-chan struct{}, ready func() boo
 	}
 }
 
-// stop ends the tunnel, waits for Windows to get its routes back and restores
-// the resolver.
 func (tn *tunnel) stop(t *term) {
 	if tn == nil {
 		return
@@ -262,10 +244,6 @@ func (tn *tunnel) restoreDNS() {
 	}
 }
 
-// pinSystemDNS makes this process resolve names through the given servers (the
-// real network's own) with Go's resolver, and returns the function that undoes
-// it. Names the proxy resolves itself must not depend on what the tunnel does
-// to the system resolver.
 func pinSystemDNS(servers []string) func() {
 	old := net.DefaultResolver
 	if len(servers) == 0 {
@@ -282,15 +260,12 @@ func pinSystemDNS(servers []string) func() {
 	return func() { net.DefaultResolver = old }
 }
 
-// routeResult is one request made through the system route.
 type routeResult struct {
 	url    string
 	ok     bool
 	detail string
 }
 
-// systemRouteProbe fetches two small pages with curl.exe, a process that is not
-// exempt from the tunnel, so the request takes the whole system path.
 func systemRouteProbe(ctx context.Context) []routeResult {
 	curl, err := exec.LookPath("curl.exe")
 	if err != nil {

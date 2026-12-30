@@ -82,7 +82,7 @@ func TestListManagerMergesRanksCachesAndForgets(t *testing.T) {
 	home := t.TempDir()
 	data := t.TempDir()
 	raw := sampleConfigJSON(t)
-	var calls atomic.Int32 // Fetch runs concurrently
+	var calls atomic.Int32
 
 	mgr := NewListManager("", home, nil)
 	mgr.Fetch = func(_ context.Context, dir string, _ LocalePair) error {

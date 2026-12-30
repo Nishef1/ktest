@@ -10,9 +10,6 @@ import (
 
 var consoleIconOnce sync.Once
 
-// setConsoleIcon gives the classic console window ktest's own icon and title
-// instead of the generic console glyph. Windows Terminal draws its own icon
-// for its tabs and ignores this; it is harmless there.
 func setConsoleIcon() {
 	consoleIconOnce.Do(func() {
 		kernel := syscall.NewLazyDLL("kernel32.dll")
@@ -30,7 +27,6 @@ func setConsoleIcon() {
 		)
 		load := user.NewProc("LoadImageW")
 		send := user.NewProc("SendMessageW")
-		// Resource 1 is the icon linked in by ktest-icon_windows_amd64.syso.
 		for _, s := range []struct{ kind, size uintptr }{{iconBig, 32}, {iconSmall, 16}} {
 			if h, _, _ := load.Call(module, 1, imageIcon, s.size, s.size, 0); h != 0 {
 				send.Call(hwnd, wmSetIcon, s.kind, h)

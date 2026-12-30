@@ -13,8 +13,6 @@ import (
 	"time"
 )
 
-// echEdge is a TLS server holding a real ECH key: it rejects any other
-// configuration with retry_configs, as a Cloudflare edge does.
 func echEdge(t *testing.T, public, inner string) (addr string, roots *testPublicCA, list []byte, accepted *atomic.Int32) {
 	t.Helper()
 	key, err := ecdh.X25519().GenerateKey(rand.Reader)
@@ -56,8 +54,6 @@ func echEdge(t *testing.T, public, inner string) (addr string, roots *testPublic
 	return ln.Addr().String(), ca, list, accepted
 }
 
-// The whole bootstrap: a dummy configuration is rejected, the retry list is
-// used once, the edge accepts ECH, and only then is the list cached.
 func TestECHRetryThenAcceptanceCachesOnlyTheAcceptedList(t *testing.T) {
 	addr, ca, list, accepted := echEdge(t, CloudflareECH, "x.com")
 	f := New(Config{Roots: ca.pool})
@@ -75,7 +71,6 @@ func TestECHRetryThenAcceptanceCachesOnlyTheAcceptedList(t *testing.T) {
 	if got := f.echConfig(CloudflareECH); !bytes.Equal(got, list) {
 		t.Fatal("accepted retry list was not cached")
 	}
-	// The cached list is used directly: no second rejection round.
 	c, err = f.tryECH(context.Background(), Front{ECH: CloudflareECH}, "x.com", []string{"http/1.1"}, connect)
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +83,6 @@ func TestECHRetryThenAcceptanceCachesOnlyTheAcceptedList(t *testing.T) {
 	if accepted.Load() != 2 {
 		t.Fatalf("edge accepted ECH %d times, want 2", accepted.Load())
 	}
-	// An expired entry is relearned rather than reused indefinitely.
 	f.mu.Lock()
 	e := f.ech[CloudflareECH]
 	e.accepted = time.Now().Add(-2 * echTTL)
@@ -99,8 +93,6 @@ func TestECHRetryThenAcceptanceCachesOnlyTheAcceptedList(t *testing.T) {
 	}
 }
 
-// A rotated key: the cached list is rejected, the new retry list is accepted
-// and replaces it.
 func TestECHRotatedKeyReplacesCacheAfterAcceptance(t *testing.T) {
 	addr, ca, list, _ := echEdge(t, CloudflareECH, "x.com")
 	f := New(Config{Roots: ca.pool})
@@ -119,8 +111,6 @@ func TestECHRotatedKeyReplacesCacheAfterAcceptance(t *testing.T) {
 	}
 }
 
-// A blocked bootstrap (cloudflare-ech.com refused) is remembered so automatic
-// callers do not repeat the handshakes on every attempt; a success is shared.
 func TestSharedECHBootstrapRemembersDefiniteResults(t *testing.T) {
 	t.Cleanup(func() {
 		echBootstrap.Lock()
@@ -142,8 +132,6 @@ func TestSharedECHBootstrapRemembersDefiniteResults(t *testing.T) {
 	}
 }
 
-// A blackholed bootstrap outlasts a short caller; its result must still be
-// stored so the next attempt does not wait again.
 func TestSharedECHBootstrapStoresResultAfterCallerGivesUp(t *testing.T) {
 	release := make(chan struct{})
 	echBootstrap.Lock()

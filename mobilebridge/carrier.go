@@ -10,10 +10,6 @@ import (
 	"github.com/Nishef1/ktest/internal/smartproxy"
 )
 
-// fastCarrier is a private, adaptive Fast-mode proxy that only the packaged
-// Aether process uses as its --upstream. It gives WARP registration and the
-// MASQUE/Gool H2 tunnel the same Go cuts and ByeDPI race that Fast uses,
-// for networks where Aether cannot reach Cloudflare directly.
 type fastCarrier struct {
 	address string
 	cancel  context.CancelFunc

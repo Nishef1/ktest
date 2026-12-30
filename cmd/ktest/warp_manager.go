@@ -21,23 +21,10 @@ import (
 	"github.com/Nishef1/ktest/internal/tlsshape"
 )
 
-// Which way out works is a property of the network, not of the program: one
-// operator drops QUIC, another lets only QUIC v2 through, another resets any
-// ClientHello that names cloudflareclient.com, another blocks the WARP gateways
-// altogether. Aether can do all of it, so ktest does not pick; it keeps a list
-// of ways to run Aether (WARP over MASQUE on HTTP/2 or HTTP/3, WireGuard with
-// obfuscation, over IPv6, and Psiphon, which does not depend on WARP at all),
-// compares them two at a time and ranks successful neutral HTTPS measurements.
-// A fresh per-network measurement orders the next live connection attempt.
-
 func aetherProfilesFile(base string) string {
 	return filepath.Join(base, "profiles", "aether-profiles.txt")
 }
 
-// loadAetherProfiles reads the editable list when it exists, else the default.
-// A session's F&F and MASQUE-name shape is applied before the carriers are
-// added, so exit-node twins inherit it; without one the defaults (auto, not
-// measured) apply.
 func loadAetherProfiles(base, ech, ip string, mode ConnectionMode, shape ...tlsShape) ([]aetherProfile, error) {
 	s := tlsShape{opts: tlsshape.Options{Fingerprint: tlsshape.Auto, SNI: tlsshape.Auto, Fragment: tlsshape.Auto}}
 	if len(shape) > 0 {
@@ -71,8 +58,6 @@ func loadAetherProfiles(base, ech, ip string, mode ConnectionMode, shape ...tlsS
 	}
 	ordered := tlsshape.Order(profilesForMode(profiles, mode), s.result)
 	if mode == ModePsiphon || mode == ModeTor {
-		// Aether first: the chains (Psiphon or Tor inside WARP) lead, the
-		// standalone profiles that need no WARP follow.
 		sort.SliceStable(ordered, func(i, j int) bool {
 			return ordered[i].ChainFlag() != "" && ordered[j].ChainFlag() == ""
 		})
@@ -108,8 +93,6 @@ func profileAttemptBudget(p aetherProfile) time.Duration {
 	return budget
 }
 
-// Each wave gives its first workers a complete native scan and tunnel startup.
-// Later variants are retried in subsequent waves without inflating this one.
 func (m *warpManager) searchBudget(indices []int) time.Duration {
 	budget := 40 * time.Second
 	workers := m.probeWorkers()
@@ -131,8 +114,6 @@ func (m *warpManager) searchBudget(indices []int) time.Duration {
 	return budget
 }
 
-// aetherPorts: one fixed port per profile index, so a profile that is found
-// again after a drop is the same upstream.
 func aetherPort(i int) int { return aetherBasePort + i }
 
 type warpManager struct {
@@ -158,12 +139,10 @@ type warpManager struct {
 	carrier       *connectionsession.Session
 	exitNodes     map[string]*exitnode.Server
 	keyMu         sync.Mutex
-	keyChecked    bool // the saved MASQUE key was put to a gateway this connection
+	keyChecked    bool
 	psiphonEdges  []string
 }
 
-// exitNode starts, once per preset, PattNG's loopback exit-node: the masked
-// freedom outbound every core of that preset dials out through.
 func (m *warpManager) exitNode(ctx context.Context, preset string) (string, error) {
 	m.carrierMu.Lock()
 	defer m.carrierMu.Unlock()
@@ -227,7 +206,6 @@ func (m *warpManager) status() string {
 	} else if total > 0 {
 		phase = "active"
 	}
-	// One short line: it sits inside the status panel.
 	status := fmt.Sprintf("%d %s · %s", total, plural(total, "exit", "exits"), phase)
 	if verified > 0 {
 		status += fmt.Sprintf(" · %d outside Iran", verified)
@@ -241,8 +219,6 @@ func (m *warpManager) status() string {
 	return status
 }
 
-// startWarp runs the search for a working exit in the background and returns
-// the note for the result box and the function that stops everything.
 func startWarp(ctx context.Context, o connectOptions, proxy *smartproxy.Proxy, t *term, monitors ...*windscribeMonitor) (func() string, func()) {
 	fixed := func(note string) (func() string, func()) { return func() string { return note }, func() {} }
 	if o.mode == ModeWindscribe {
@@ -284,12 +260,8 @@ func startWarp(ctx context.Context, o connectOptions, proxy *smartproxy.Proxy, t
 	}
 }
 
-// maxExits is how many tunnels are kept open at once.
 const maxExits = 3
 
-// PattNG refuses a scan that shares a live session's WARP identity. Strict
-// WARP modes likewise scan one profile at a time and keep its verified winner,
-// rather than probing/replenishing variants with the same device keys beside it.
 func (m *warpManager) probeWorkers() int {
 	if m.o.mode == ModeAether || m.o.mode == ModeWindscribeAether {
 		return 1
@@ -338,8 +310,6 @@ func (m *warpManager) run(ctx context.Context) {
 			<-w.unregistered
 		}
 		delete(active, id)
-		// The profile that was working is retried first (with its cached
-		// gateway), before a scan of other variants.
 		delete(m.attempted, id)
 		m.t.Line(toneWarn, "%s ended; replenishing available exit capacity", w.p.Label)
 	}
@@ -481,7 +451,7 @@ func (m *warpManager) search(ctx context.Context, active map[string]*warpFound) 
 		return nil // nil means the entire inventory to compare, not zero candidates.
 	}
 	if m.o.mode == ModeAether || m.o.mode == ModeWindscribeAether {
-		indices = indices[:1] // the next variant gets a fresh wave after this core stops
+		indices = indices[:1]
 	}
 	if len(active) == 0 && len(indices) > 0 {
 		first := m.profs[indices[0]]
@@ -527,8 +497,6 @@ func (m *warpManager) search(ctx context.Context, active map[string]*warpFound) 
 	return found
 }
 
-// try starts one profile and waits for its proxy port. On success the process
-// keeps running; on failure it is stopped.
 func (m *warpManager) try(ctx context.Context, i int, p aetherProfile) (bool, *runningCore, string) {
 	if !p.Psiphon() {
 		if err := m.prepareIdentity(ctx, p); err != nil {
@@ -610,8 +578,6 @@ func (m *warpManager) startProfile(ctx context.Context, i int, p aetherProfile) 
 			return false, nil, "invalid local anti-DPI carrier"
 		}
 	} else if m.o.carrierSource != nil && carriesExit(p) {
-		// Psiphon/Tor own their exit; the carrier only shapes how they leave
-		// Iran. Without it they still try their own transports directly.
 		address, err := m.localCarrier(ctx)
 		if err == nil {
 			args, err = withCarrier(args, address)
@@ -770,17 +736,11 @@ func (m *warpManager) prepareIdentity(ctx context.Context, p aetherProfile) erro
 	return nil
 }
 
-// checkMasqueKey asks a gateway, once per connection, whether the saved
-// MASQUE key is still accepted. A key can be intact on disk and dead at
-// Cloudflare (CONNECT-IP 400 / certificate refused at every gateway); it then
-// never connects, and enrollment never ran because the file looked valid.
-// A refused key is set aside, never deleted, so a fresh one is registered.
 func (m *warpManager) checkMasqueKey(ctx context.Context, p aetherProfile) {
 	method := p.Method()
 	if p.Psiphon() || p.Has("--tor-only") || method == "wireguard" || method == "wiw" {
 		return
 	}
-	// Its own lock: a ready worker must not wait behind a slow enrollment.
 	m.keyMu.Lock()
 	defer m.keyMu.Unlock()
 	if m.keyChecked || checkWarpIdentity(identityFile(), "masque") != nil {
@@ -789,11 +749,6 @@ func (m *warpManager) checkMasqueKey(ctx context.Context, p aetherProfile) {
 	m.keyChecked = true
 	probeCtx := ctx
 	if !m.diagnosis {
-		// This optional preflight must not spend up to six 20-second peer
-		// timeouts before the real carrier attempt even starts, yet must give
-		// two gateways time to answer (the rejection quorum). A filtered path
-		// ends after two gateways without TLS (8s each). An inconclusive
-		// check preserves the key; live tunnel/HTTPS validation remains required.
 		var cancel context.CancelFunc
 		probeCtx, cancel = context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
@@ -877,9 +832,6 @@ func (m *warpManager) prepareIdentityFile(ctx context.Context, protocol, path st
 	return enrollWarpIdentityAt(ctx, m.t, aetherBinary(m.o.base), protocol, path, routes, runEnrollment)
 }
 
-// exitCarries waits until a request really goes through the proxy on port. The
-// port opens before some cores (Psiphon) have a tunnel, so an open port proves
-// nothing: a TLS handshake with a Cloudflare name must complete through it.
 func exitCarries(ctx context.Context, done <-chan struct{}, port int, limit time.Duration) bool {
 	end := time.Now().Add(limit)
 	for time.Now().Before(end) {

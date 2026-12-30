@@ -53,8 +53,6 @@ func setAutoConnectStoreDir(dir string) {
 	autoStateMu.Unlock()
 }
 
-// resetAutoConnectStatus forgets the previous session's badge so a new
-// connection never shows the last one's transport.
 func resetAutoConnectStatus() {
 	autoStateMu.Lock()
 	autoState = autoConnectState{StoreDir: autoState.StoreDir}
@@ -74,7 +72,6 @@ func recordAutoConnectEvent(ev autoconnect.Event) {
 	autoStateMu.Unlock()
 }
 
-// recordAutoConnectWinner reports the transport that passed verification.
 func recordAutoConnectWinner(label string) {
 	recordAutoConnectEvent(autoconnect.Event{
 		Stage:    autoconnect.StageConnected,
@@ -85,8 +82,6 @@ func recordAutoConnectWinner(label string) {
 	})
 }
 
-// AutoConnectStatus returns the live connection stage, transport badge and
-// detected firewall label as JSON for Android UI polling.
 func AutoConnectStatus() string {
 	autoStateMu.Lock()
 	snap := autoState
@@ -127,8 +122,6 @@ func profileArgValue(p aether.Profile, flag string) string {
 	return ""
 }
 
-// orderProfilesForFirewall reorders and filters live Aether profiles using the
-// detected firewall traits and this network's upload stall penalties.
 func orderProfilesForFirewall(profiles []aether.Profile, fw pathdiag.FirewallProfile) []aether.Profile {
 	penalties := activeAutoStore().Penalties(currentRouteNetworkToken())
 	filtered := make([]aether.Profile, 0, len(profiles))
@@ -261,6 +254,13 @@ func verifyExitUploadHealth(ctx context.Context, socksAddr string, p aether.Prof
 		StallTimeout: 3 * time.Second,
 		TotalTimeout: 10 * time.Second,
 	})
+	if res.Status == egresscheck.UploadStalled && res.BytesSent == 0 {
+		again, stop := context.WithTimeout(ctx, 6*time.Second)
+		defer stop()
+		if _, _, err := egresscheck.ProbeExitLocation(again, socksAddr); err != nil {
+			return fmt.Errorf("%s stopped carrying data: %w", p.Label, err)
+		}
+	}
 	switch classifyUploadHealth(res) {
 	case uploadHealthRejectStall:
 		_ = activeAutoStore().RecordPenalty(currentRouteNetworkToken(), p.Label, 100)

@@ -23,11 +23,11 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $zip = Join-Path $env:RUNNER_TEMP "xray-windows-26.12.15.zip"
-          $dest = Join-Path $env:RUNNER_TEMP "xray-windows-26.12.15"
-          Invoke-WebRequest -Uri "https://github.com/patterniha/Xray-core/releases/download/v26.12.15/Xray-windows-64.zip" -OutFile $zip
+          $zip = Join-Path $env:RUNNER_TEMP "xray-windows-26.12.27.zip"
+          $dest = Join-Path $env:RUNNER_TEMP "xray-windows-26.12.27"
+          Invoke-WebRequest -Uri "https://github.com/patterniha/Xray-core/releases/download/v26.12.27/Xray-windows-64.zip" -OutFile $zip
           $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
-          if ($actual -ne "2b622763cb0035c5a3fb02a5951ec6c611c157a3a302e8a4340c5f993d3c23a9") {
+          if ($actual -ne "d141fefbebfa3e298067407c23f7685fba2aaf5ddbfbd04b1348d4f637d2b05b") {
             throw "PattNG Xray archive SHA-256 mismatch"
           }
           Expand-Archive -LiteralPath $zip -DestinationPath $dest -Force

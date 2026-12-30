@@ -13,18 +13,12 @@ const (
 	udpFlowPackets = 24
 	udpFlowPacing  = 40 * time.Millisecond
 	udpFlowGrace   = 900 * time.Millisecond
-	// A flow cut after about 15 datagrams leaves every later request of the
-	// same socket unanswered, although the earlier ones came back.
 	udpFlowCutoff  = 16
 	udpFlowSilence = 8
 )
 
-// defaultSTUNServers answer plain RFC 8489 Binding Requests.
 var defaultSTUNServers = []string{"stun.cloudflare.com:3478", "stun.l.google.com:19302"}
 
-// probeUDPFlow sends a paced series of STUN Binding Requests from one socket
-// and reports whether replies stop early in the flow. tested is false when no
-// server answered at all, which says nothing about a packet-count cut-off.
 func probeUDPFlow(ctx context.Context, servers []string) (dropped, tested bool, detail string) {
 	detail = "no STUN server answered"
 	for _, server := range servers {
@@ -62,7 +56,6 @@ func stunSeries(ctx context.Context, server string) ([]bool, error) {
 	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
 	defer stop()
 
-	// The first three transaction bytes mark this series; the last is the index.
 	var mark [11]byte
 	if _, err := rand.Read(mark[:]); err != nil {
 		return nil, err
@@ -86,8 +79,8 @@ func stunSeries(ctx context.Context, server string) ([]bool, error) {
 	}()
 
 	request := make([]byte, 20)
-	binary.BigEndian.PutUint16(request[0:2], 0x0001)     // Binding Request
-	binary.BigEndian.PutUint32(request[4:8], 0x2112A442) // magic cookie
+	binary.BigEndian.PutUint16(request[0:2], 0x0001)
+	binary.BigEndian.PutUint32(request[4:8], 0x2112A442)
 	copy(request[8:19], mark[:])
 	var sendErr error
 	ticker := time.NewTicker(udpFlowPacing)
@@ -105,7 +98,6 @@ func stunSeries(ctx context.Context, server string) ([]bool, error) {
 	}
 	_ = conn.SetReadDeadline(time.Now().Add(udpFlowGrace))
 	<-done
-	// A canceled series is truncated by us, not by the network.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

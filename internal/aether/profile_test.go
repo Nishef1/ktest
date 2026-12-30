@@ -144,8 +144,6 @@ func TestNativeStartupDeadlinePreservesEqualsFormAndCannotOverflow(t *testing.T)
 	}
 }
 
-// In the pinned PattNG core, gateway scanning precedes --startup-secs.
-// A listener deadline based on startup alone kills even the first scan.
 func TestNativeReadinessAllowsScanThenTunnelStartup(t *testing.T) {
 	for _, tc := range []struct {
 		args []string

@@ -37,8 +37,7 @@ func TestConsoleInterruptEOFDoesNotCloseMenuInput(t *testing.T) {
 	ended := make(chan struct{})
 	go func() { <-ended; time.Sleep(10 * time.Millisecond); interrupts <- struct{}{} }()
 	go scanMenuInput(&transientEOFReader{reader: strings.NewReader("9\n"), ended: ended}, src, finished, interrupts, true)
-	src.request() // cancelled by the Ctrl+C that follows the transient EOF
-	// The menu asks again after Ctrl+C; keep asking until the line arrives.
+	src.request()
 	deadline := time.After(2 * time.Second)
 	for {
 		src.request()
@@ -86,8 +85,6 @@ func (c *countingReader) count() int {
 	return c.reads
 }
 
-// A console read pending while the menu leaves the alternate screen fails on
-// the next keypress and closes the program, so stdin is only read on request.
 func TestLineSourceCanRequestNextLineImmediately(t *testing.T) {
 	const count = 1000
 	var input strings.Builder
@@ -127,7 +124,7 @@ func TestStdinIsOnlyReadWhenALineIsRequested(t *testing.T) {
 		t.Fatalf("stdin was read %d times before any request", reader.count())
 	}
 	src.request()
-	src.request() // an outstanding read is not doubled
+	src.request()
 	if line := <-src.lines; line != "1" {
 		t.Fatalf("line = %q", line)
 	}
@@ -152,7 +149,7 @@ func menuOutput(t *testing.T, input string) string {
 }
 
 func TestMenuExits(t *testing.T) {
-	for _, in := range []string{"0\n", "q\n", ""} { // "" is stdin closed
+	for _, in := range []string{"0\n", "q\n", ""} {
 		if !strings.Contains(menuOutput(t, in), "Select >") {
 			t.Fatalf("no menu for %q", in)
 		}
@@ -209,7 +206,7 @@ func TestCtrlCDuringAJobQuitsAfterItsCleanup(t *testing.T) {
 		alive, _ := menu.run(func(ctx context.Context) {
 			close(started)
 			<-ctx.Done()
-			close(cleaned) // stands in for restoring the proxy and TUN
+			close(cleaned)
 		}, lines)
 		result <- alive
 	}()
@@ -390,8 +387,8 @@ func TestAetherMethodWarningDoesNotStick(t *testing.T) {
 func TestInputTypedDuringAJobDoesNotAnswerTheNextPrompt(t *testing.T) {
 	menu := &terminal{ui: plainTerm(io.Discard)}
 	lines := make(chan string, 2)
-	lines <- "" // Enter that stops the job
-	lines <- "" // second Enter pressed while it was stopping
+	lines <- ""
+	lines <- ""
 	alive, finished := menu.run(func(ctx context.Context) { <-ctx.Done() }, lines)
 	if !alive || finished {
 		t.Fatalf("alive=%t finished=%t", alive, finished)
@@ -440,7 +437,6 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
-// session drives runInteractiveWith with a live stdin pipe and injected Ctrl+C.
 type session struct {
 	t          *testing.T
 	out        *syncBuffer
@@ -498,11 +494,11 @@ func TestCtrlCAtTheIdleMainMenuExitsCleanly(t *testing.T) {
 func TestPersianAndArabicDigitsSelectMenuOptions(t *testing.T) {
 	s := startSession(t)
 	s.waitFor("Select >", 1)
-	s.send("۳") // Persian 3: Aether
+	s.send("۳")
 	s.waitFor("Aether >", 1)
-	s.send("٠") // Arabic-Indic 0: back
+	s.send("٠")
 	s.waitFor("Select >", 2)
-	s.send("۰") // Persian 0: exit
+	s.send("۰")
 	s.expectExit()
 }
 
@@ -584,7 +580,7 @@ func TestEnterKeepsItsMeaningInMenus(t *testing.T) {
 	s.waitFor("Select >", 1)
 	s.send("5")
 	s.waitFor("Windscribe >", 1)
-	s.send("") // Enter is not Back
+	s.send("")
 	s.waitFor("Select 1-4, or 0", 1)
 	s.send("0")
 	s.waitFor("Select >", 2)

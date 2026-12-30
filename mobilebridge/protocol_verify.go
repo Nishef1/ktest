@@ -37,7 +37,6 @@ func VerifyProtocolReal(entryID, libraryDir, privateDir string) (string, error) 
 		return "", errors.New("disconnect first to verify a protocol in isolation")
 	}
 
-	// Budgets include the core's own gateway scan or circuit build.
 	budget := 20 * time.Second
 	switch entry.Mode {
 	case "aether", "mozilla":
@@ -117,7 +116,7 @@ func verifyProtocolEntry(ctx context.Context, entry ProtocolEntry, libraryDir, p
 
 	var socksAddr string
 	var cleanup func()
-	var exited <-chan struct{} // closes if the temporary core dies early
+	var exited <-chan struct{}
 
 	switch entry.Mode {
 	case "aether", "psiphon", "tor":
@@ -198,8 +197,6 @@ func verifyProtocolEntry(ctx context.Context, entry ProtocolEntry, libraryDir, p
 	return res
 }
 
-// verifyAetherProfile picks the profile the row advertises, so that testing the
-// STUN, IPv6 or a named-SNI row never silently runs another variant.
 func verifyAetherProfile(entry ProtocolEntry, privateDir string) (aether.Profile, error) {
 	profiles, err := nativeAdaptiveCandidates(false, "", "", privateDir, entry.Method)
 	if err != nil {
@@ -213,7 +210,6 @@ func verifyAetherProfile(entry ProtocolEntry, privateDir string) (aether.Profile
 		if p.Has("-6") != (entry.IPVersion == "v6") || p.ExitNode() != node || p.Has("--ech") || p.LocalCarrier() {
 			continue
 		}
-		// Only the named-SNI rows carry a host name as their variant.
 		if entry.Method == "masque-h2" && strings.Contains(entry.Variant, ".") {
 			p = withMASQUESNI(p, entry.Variant)
 		}
@@ -235,7 +231,6 @@ func withMASQUESNI(p aether.Profile, name string) aether.Profile {
 	return p
 }
 
-// probeUntilReady retries while a freshly started core is still connecting.
 func probeUntilReady(ctx context.Context, exited <-chan struct{}, probe func(context.Context) (time.Duration, int, error)) (time.Duration, int, error) {
 	for {
 		rtt, code, err := probe(ctx)

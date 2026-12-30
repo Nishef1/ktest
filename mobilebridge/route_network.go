@@ -13,9 +13,6 @@ import (
 	"github.com/Nishef1/ktest/internal/smartproxy"
 )
 
-// The Android caller sets an ephemeral OS network handle before connecting.
-// This is not an SSID, BSSID, operator ID or device identifier. It keys what
-// was learned about the current network (classification, stall penalties).
 var routeNetworkMu sync.Mutex
 var routeNetworkToken string
 
@@ -36,8 +33,6 @@ func currentRouteNetworkToken() string {
 	return routeNetworkToken
 }
 
-// routeNetworkHash identifies the current network inside on-disk caches
-// without storing the Android network handle itself.
 func routeNetworkHash() string {
 	sum := sha256.Sum256([]byte("ktest-route-network:" + currentRouteNetworkToken()))
 	return hex.EncodeToString(sum[:8])
@@ -53,9 +48,6 @@ func routeWorkActive() bool {
 func routeProbeTLS(upstream smartproxy.Upstream, privateDir string) *tls.Config {
 	config := &tls.Config{MinVersion: tls.VersionTLS12}
 	if upstream.Takeover != nil {
-		// The internal probe explicitly opts into this app's existing public CA.
-		// This does not install it, broaden its constraints or imply that native
-		// X/Instagram clients trust a user CA. Upstream TLS remains verified.
 		if cert := routeTargetsPublicCA(privateDir); cert != nil {
 			roots, err := x509.SystemCertPool()
 			if err != nil {

@@ -12,7 +12,7 @@ type routeScore struct {
 	ewmaMS                               float64
 	coolUntil                            time.Time
 	rejected                             bool
-	kind                                 FailureKind // why this route last failed here
+	kind                                 FailureKind
 }
 
 type destinationMemory struct {
@@ -21,13 +21,10 @@ type destinationMemory struct {
 	updated            time.Time
 	lastRecheck        time.Time // process-local; never a persisted permission or result
 	routes             map[string]*routeScore
-	// kind is the filtering this destination showed (the plain route's
-	// failure when known); failed lists families that failed here and
-	// credited the family last credited to the network priors.
-	kind         FailureKind
-	failed       map[string]bool
-	lossCredited map[string]bool
-	credited     string
+	kind               FailureKind
+	failed             map[string]bool
+	lossCredited       map[string]bool
+	credited           string
 }
 
 func destinationKey(host, port string) string {
@@ -103,7 +100,6 @@ func (p *Proxy) order(host, port string) []*upstreamState {
 		if u.Match != nil && !u.Match(host) {
 			continue
 		}
-		// An IP literal can only be dialed in its own family.
 		if literal != nil && u.Addr == "" &&
 			((u.Network == "tcp6" && literal.To4() != nil) || (u.Network == "tcp4" && literal.To4() == nil)) {
 			continue
@@ -122,8 +118,6 @@ func (p *Proxy) order(host, port string) []*upstreamState {
 		list = append(list, u)
 	}
 	preferred := p.preferredLocked(host, port)
-	// A destination that already showed a kind of filtering but has no
-	// winner of its own starts with the family this network taught.
 	var priorFamily string
 	if m != nil && m.winner == "" && p.priorsApplyLocked(host) {
 		priorFamily = p.priors[m.kind].best()
@@ -250,7 +244,6 @@ func (p *Proxy) record(u *upstreamState, host, port string, ok bool, took time.D
 	return p.recordOutcome(u, host, port, kind, took)
 }
 
-// recordFailure scores a failed attempt with the kind its error carries.
 func (p *Proxy) recordFailure(u *upstreamState, host, port string, err error, took time.Duration) FailureKind {
 	kind := failureKind(err)
 	if kind == KindNone {
@@ -260,8 +253,6 @@ func (p *Proxy) recordFailure(u *upstreamState, host, port string, err error, to
 	return kind
 }
 
-// recordOutcome scores one attempt: KindNone is a success, anything else a
-// failure of that kind.
 func (p *Proxy) recordOutcome(u *upstreamState, host, port string, kind FailureKind, took time.Duration) bool {
 	ok := kind == KindNone
 	p.mu.Lock()
@@ -357,9 +348,7 @@ func (p *Proxy) rejectTakeover(host, port, path string) {
 	s := m.score(path)
 	s.fails++
 	s.rejected = true
-	s.kind = KindBlockPage // the client refused the certificate presented
-	// The takeover was credited to the network priors when it was prepared;
-	// an application that refused it means the family did not work here.
+	s.kind = KindBlockPage
 	for _, u := range p.ups {
 		if u.Name == path && m.credited == u.family && m.kind != KindNone {
 			if pr := p.priors[m.kind]; pr != nil && pr.wins[u.family] > 0 {

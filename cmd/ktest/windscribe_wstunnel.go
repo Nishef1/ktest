@@ -21,32 +21,23 @@ import (
 	"github.com/Nishef1/ktest/internal/wstunnel"
 )
 
-// wsOptions configures the WStunnel bridge in Windscribe mode. Windscribe is
-// set to OpenVPN TCP with ktest as its HTTP proxy; ktest re-wraps that OpenVPN
-// stream the way Windscribe's own WStunnel protocol does, but with a chosen
-// SNI, a browser TLS fingerprint and optionally through the user's own CDN
-// hostname. The exit is always the Windscribe server: no other proxy or VPN
-// sees the decrypted traffic.
 type wsOptions struct {
 	zapret   string // opt-in Windows packet strategy; empty/off uses existing transports
 	direct   bool
-	sni      string // comma-separated SNIs for direct mode
+	sni      string
 	serverIP string // explicit WStunnel server IP; otherwise provider node list
 	path     string
-	cdnHost  string // user's CDN hostname whose origin is a Windscribe WStunnel IP
+	cdnHost  string
 	cdnSNI   string
-	cdnEdges string // comma-separated edge IPs or names
+	cdnEdges string
 }
 
-// defaultWindscribeSNIs are raced on the direct carriers: names a filtering
-// SNI allowlist is likely to pass. The Windscribe node ignores the SNI.
 const defaultWindscribeSNIs = "none,www.speedtest.net,www.digikala.com,www.aparat.com"
 
 func (o wsOptions) enabled() bool { return o.direct || o.cdnHost != "" }
 
 func (o wsOptions) packetEnabled() bool { return o.zapret != "" && o.zapret != "off" }
 
-// describe names the WStunnel carriers for the connect summary.
 func (o wsOptions) describe() string {
 	if o.packetEnabled() {
 		return "WStunnel + Zapret2 " + o.zapret + " (automatic Windscribe target; serial outer handshakes)"
@@ -133,21 +124,15 @@ func (o wsOptions) validate() error {
 	return nil
 }
 
-// wsCarrier is one way to carry a Windscribe OpenVPN TCP stream.
 type wsCarrier struct {
 	name       string
-	method     string // actual local technique, shared by its transport/SNI variants
+	method     string
 	open       func(ctx context.Context, host, port string) (net.Conn, error)
 	addr       string
 	source     string
 	trialRound int // per-target VPN selections for this method, assigned by ordered
 }
 
-// wsBridge decides, per HTTP CONNECT from Windscribe, how to carry it. Names
-// (Windscribe API/DNS calls) keep the existing local anti-DPI dialer. An IP
-// target is held until Windscribe's first bytes arrive: TLS/HTTP keeps the
-// local dialer; OpenVPN is raced over every carrier and the first one whose
-// server returns data carries the stream, including later client writes.
 type wsActiveCarrier struct {
 	id          uint64
 	key         string
@@ -165,23 +150,22 @@ type wsBridge struct {
 	carrierLocal func(ctx context.Context, host, port string) (net.Conn, error)
 	report       func(smartproxy.Event)
 	logf         func(string, ...any)
-	note         func(string, ...any) // always shown (edge scan progress)
+	note         func(string, ...any)
 	stagger      time.Duration
 	replyTimeout time.Duration // TCP, TLS/upgrade and initial OpenVPN reply per carrier
 	catalog      *wsNodeCatalog
 	methods      func() []smartproxy.WindscribeMethod
 	view         *wsProgressView
-	onProgress   func(string, bool) // nonblocking notification; rendering belongs to the live feed
-	// candidates overrides the carrier list (tests).
-	candidates func(host string) []wsCarrier
+	onProgress   func(string, bool)
+	candidates   func(host string) []wsCarrier
 
 	mu            sync.Mutex
-	edges         []string                        // CDN edges found by the scan, best first
-	good          map[string]string               // destination -> carrier that carried a working VPN
-	bad           map[string]map[string]time.Time // destination -> carrier -> demoted until
-	retries       map[string]uint64               // attempt index for choosing independent alternatives
-	active        map[*wsActiveCarrier]bool       // streams awaiting CLI state correlation
-	shortEnds     map[string]int                  // consecutive short unexpected ends of correlated sessions
+	edges         []string
+	good          map[string]string
+	bad           map[string]map[string]time.Time
+	retries       map[string]uint64         // attempt index for choosing independent alternatives
+	active        map[*wsActiveCarrier]bool // streams awaiting CLI state correlation
+	shortEnds     map[string]int            // consecutive short unexpected ends of correlated sessions
 	nextAttempt   uint64
 	targets       map[string]*wsTargetProgress
 	confirmations []wsConfirmation // append-only CLI-correlated session evidence
@@ -255,10 +239,6 @@ func (b *wsBridge) observeCLIConnected() {
 	}
 }
 
-// windscribeServerCert checks only a Windscribe hostname hint. It does NOT
-// validate the TLS certificate chain, and must never be counted as PKI trust.
-// The authenticated inner OpenVPN client verifies the VPN server. Probes
-// report the chain separately (wstunnel.TrustPKI vs TrustNameOnly).
 func windscribeServerCert(certs []*x509.Certificate) error {
 	if len(certs) == 0 {
 		return errors.New("no certificate")
@@ -297,10 +277,6 @@ func directDial(ctx context.Context, addr string) (net.Conn, error) {
 	return (&net.Dialer{Timeout: 8 * time.Second}).DialContext(ctx, "tcp", addr)
 }
 
-// carriersFor lists every way to reach the Windscribe node behind host, in
-// candidates: CDN, WStunnel and Stealth per SNI (each straight and through
-// local anti-DPI). Raw OpenVPN-to-node paths are intentionally excluded from
-// this wrapped-bootstrap search: Windscribe can already attempt raw OpenVPN.
 func (b *wsBridge) carriersFor(host string) []wsCarrier {
 	if b.candidates != nil {
 		return b.candidates(host)
@@ -427,7 +403,6 @@ func (b *wsBridge) carriersFor(host string) []wsCarrier {
 	return out
 }
 
-// isWindscribeCarrier tells the live feed that a path name is a carrier.
 func isWindscribeCarrier(path string) bool {
 	for _, p := range []string{"CDN ", "WStunnel ", "Stealth ", "raw OpenVPN"} {
 		if strings.HasPrefix(path, p) {
@@ -437,7 +412,6 @@ func isWindscribeCarrier(path string) bool {
 	return false
 }
 
-// Dial is the HTTP bridge's dial function in Windscribe mode.
 func (b *wsBridge) Dial(ctx context.Context, host, port string) (net.Conn, error) {
 	if net.ParseIP(host) == nil {
 		return b.local(ctx, host, port)
@@ -482,8 +456,6 @@ func (b *wsBridge) Dial(ctx context.Context, host, port string) (net.Conn, error
 
 var bridgeAPIPrefixes = [...]string{"\x16\x03", "GET ", "POST", "HEAD", "PUT ", "CONN", "DELETE ", "OPTIONS ", "PATCH ", "TRACE "}
 
-// looksTLSorHTTP tells Windscribe's API/HTTPS traffic from OpenVPN TCP,
-// whose first bytes are a 2-byte length and a control opcode.
 func looksTLSorHTTP(b []byte) bool {
 	for _, m := range bridgeAPIPrefixes {
 		if strings.HasPrefix(string(b), m) {
@@ -1089,7 +1061,7 @@ func (b *wsBridge) race(ctx context.Context, host, port string, first []byte, in
 	go func() { wg.Wait(); close(winner) }()
 	r, ok := <-winner
 	raceErr := rctx.Err()
-	cancel() // stops the losers
+	cancel()
 	if !ok {
 		stopLive()
 		b.publishProgress(key, true)
@@ -1237,7 +1209,6 @@ func (c *carrierConn) Close() error {
 	return c.Conn.Close()
 }
 
-// prefixConn returns already-read bytes before reading the connection.
 type prefixConn struct {
 	net.Conn
 	pending []byte
@@ -1252,10 +1223,6 @@ func (p *prefixConn) Read(b []byte) (int, error) {
 	return p.Conn.Read(b)
 }
 
-// scanCDNEdges looks for Cloudflare edges this network reaches that also
-// carry the user's hostname to a WebSocket upgrade (HTTP 101), the way
-// Shir-o-Khorshid scans CDN IPs for Psiphon's fronted hosts. It keeps the
-// fastest few; until it finds one the hostname's own DNS answer is used.
 func (b *wsBridge) scanCDNEdges(ctx context.Context, candidates []string) {
 	o := b.opts
 	sni := o.cdnSNI

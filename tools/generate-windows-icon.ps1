@@ -15,8 +15,6 @@ function New-IconBitmap([int]$size) {
         $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
         $graphics.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
 
-        # Rounded tile with transparent corners (Windows does not mask icons
-        # the way Android adaptive icons are masked).
         $margin = $size * 0.035
         $radius = $size * 0.22
         $tile = [Drawing.RectangleF]::new($margin, $margin, $size - 2 * $margin, $size - 2 * $margin)
@@ -48,11 +46,6 @@ function New-IconBitmap([int]$size) {
             } finally { $glow.Dispose() }
         } finally { $glowPath.Dispose() }
 
-        # Same power glyph as the Android launcher (Material "power settings
-        # new"): ring open at the top with the stem standing in the gap.
-        # Unit grid: 24 units across the glyph, stroke 2, ring radius 8.
-        # Small sizes drop the glow and draw a larger, bolder glyph so the ring
-        # and stem stay readable at 16/32 px.
         $u = if ($small) { $size * 0.036 } else { $size * 0.026 }
         $weight = if ($small) { [Math]::Max(2.0, 2.6 * $u) } else { [Math]::Max(2.0, 2 * $u) }
         $accent = [Drawing.Drawing2D.LinearGradientBrush]::new(
@@ -65,8 +58,6 @@ function New-IconBitmap([int]$size) {
                 $stroke.StartCap = [Drawing.Drawing2D.LineCap]::Round
                 $stroke.EndCap = [Drawing.Drawing2D.LineCap]::Round
                 $ringCenterY = $center + 1 * $u
-                # GDI+ angles run clockwise from east; the top is 270. The gap
-                # spans 230..310, so start at 310 and sweep 280.
                 $graphics.DrawArc($stroke, $center - 8 * $u, $ringCenterY - 8 * $u, 16 * $u, 16 * $u, 310, 280)
                 $graphics.DrawLine($stroke, $center, $ringCenterY - 9 * $u + 1 * $u, $center, $ringCenterY + 0 * $u)
             } finally { $stroke.Dispose() }

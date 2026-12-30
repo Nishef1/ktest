@@ -96,8 +96,6 @@ class MainActivity : ComponentActivity() {
                 navigationBarStyle = SystemBarStyle.dark(canvas)
             )
         }
-        // With 3-button navigation Android otherwise paints a translucent scrim
-        // over the bar; the app already draws its own gradient behind it.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
         val appState = ViewModelProvider(this)[KTestActivityState::class.java]
@@ -173,8 +171,6 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     val pageState = rememberSaveableStateHolder()
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val wideNavigation = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
-    // The floating tab bar sits above the system navigation bar (3-button mode
-    // is taller than gesture mode), so scrolled content must clear both.
     var modeId by rememberSaveable { mutableStateOf((prefs.getString("mode", "aether") ?: "aether").let { saved ->
         if (saved == "serverless") "aether" else saved
     }) }
@@ -253,7 +249,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
 
     val notificationConsent = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { /* Connection continues if notifications are declined. */ }
+    ) { }
     val launchConnect: () -> Unit = connect@{
         if (!canStartOffline()) {
             error = "Finish the current network or settings task before connecting."
@@ -415,9 +411,6 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
         }
     }
 
-    // Read the CDN scan status on entry/resume, tab changes, session
-    // transitions and local commands, and keep polling only while a scan runs;
-    // an idle scan needs no periodic JNI reads.
     key(tab, serviceConnectionState, tools.cdnStarting, tools.cdnMonitoring) {
         WhileVisible {
             var readCdn = !tools.cdnStarting && !tools.cdnMonitoring
@@ -471,8 +464,6 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     LaunchedEffect(proxySnapshot.connectedAt) {
         if (appState.routeReportSession != proxySnapshot.connectedAt) routeReport = null
     }
-    // Fast and Balanced try the filtered sites themselves as soon as they are
-    // connected, so the proxy has found a route before the user opens them.
     LaunchedEffect(proxySnapshot.connectedAt, running) {
         if (running && proxySnapshot.activeSettings?.mode in setOf("fast", "balanced") &&
             appState.routeReportSession != proxySnapshot.connectedAt
@@ -558,7 +549,6 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                 if (wideNavigation) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                 else Modifier
             )) {
-            // Connect has its own large status title; a second pill there only repeats it.
             Header(linkState, proxySnapshot, vpnSnapshot, showStatus = tab != TAB_CONNECT)
             AnimatedContent(tab, Modifier.weight(1f).fillMaxWidth().imePadding(), label = "tab",
                 contentAlignment = Alignment.TopCenter,

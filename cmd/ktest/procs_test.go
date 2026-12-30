@@ -15,8 +15,6 @@ import (
 	"github.com/Nishef1/ktest/internal/coreprocess"
 )
 
-// TestHelperHoldsPort is the child process of the cleanup tests: it listens on
-// a loopback port, reports it and sleeps until it is killed.
 func TestHelperHoldsPort(t *testing.T) {
 	if os.Getenv("KTEST_HELPER_PORT") != "1" {
 		return
@@ -99,7 +97,6 @@ func TestReapTrackedEndsACoreAndFreesItsPort(t *testing.T) {
 }
 
 func TestConfirmPortsReleasedEndsLeftoversButIgnoresForeignPorts(t *testing.T) {
-	// A port busy before the session belongs to someone else and is not touched.
 	foreign, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +109,6 @@ func TestConfirmPortsReleasedEndsLeftoversButIgnoresForeignPorts(t *testing.T) {
 	cmd, port := startPortHolder(t)
 	var out syncBuffer
 	menu := &terminal{ui: plainTerm(&out)}
-	// The leftover core is not registered, so this only reports it.
 	menu.confirmPortsReleased([]int{port, foreignPort}, map[int]bool{foreignPort: true})
 	if !strings.Contains(out.String(), "still in use") || !strings.Contains(out.String(), strconv.Itoa(port)) || strings.Contains(out.String(), strconv.Itoa(foreignPort)) {
 		t.Fatalf("report = %q", out.String())

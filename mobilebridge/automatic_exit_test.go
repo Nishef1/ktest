@@ -31,7 +31,7 @@ func TestAutomaticDiscoveryKeepsTheWinnerAndReapsLosingCore(t *testing.T) {
 			return nil, observedExit{}, ctx.Err()
 		}
 		<-firstStarted
-		return n, observedExit{Address: n.address, Region: "DE"}, nil
+		return n, observedExit{Address: n.address, IP: "1.1.1.1", Region: "DE"}, nil
 	}
 	finished := make(chan *nativeResult, 1)
 	go func() {
@@ -53,6 +53,48 @@ func TestAutomaticDiscoveryKeepsTheWinnerAndReapsLosingCore(t *testing.T) {
 		r.core.stop()
 	case <-time.After(time.Second):
 		t.Fatal("a blocked method delayed a working independent transport")
+	}
+}
+
+func TestAutomaticDiscoveryHandlesAWarpExitPlacedInIran(t *testing.T) {
+	for _, tc := range []struct {
+		mode    string
+		foreign bool
+		want    string
+	}{{"fast", true, "warp"}, {"balanced", true, "psiphon"}, {"balanced", false, "warp"}} {
+		a := newAutomaticExit(tc.mode, "", t.TempDir(), "test-network")
+		a.grace = 100 * time.Millisecond
+		if tc.foreign {
+			a.grace = 5 * time.Second
+		}
+		warpUp := make(chan struct{})
+		a.attempt = func(ctx context.Context, p aether.Profile) (*nativeCore, observedExit, error) {
+			n := &nativeCore{address: "127.0.0.1:12345", method: p.Method(), done: make(chan struct{})}
+			var once sync.Once
+			n.cancel = func() { once.Do(func() { close(n.done) }) }
+			if p.Label == "warp" {
+				defer close(warpUp)
+				return n, observedExit{Address: n.address, IP: "1.1.1.1", Region: "IR"}, nil
+			}
+			<-warpUp
+			if !tc.foreign || tc.mode == "fast" {
+				<-ctx.Done()
+				return nil, observedExit{}, ctx.Err()
+			}
+			return n, observedExit{Address: n.address, IP: "1.1.1.1", Region: "DE"}, nil
+		}
+		r := a.discover([]aether.Profile{{Label: "warp", Args: []string{"--masque", "--h2"}}, {Label: "psiphon", Args: []string{"--psiphon-only", "--psiphon-mode", "cdn"}}})
+		if r == nil || r.profile.Label != tc.want {
+			t.Fatalf("%s (foreign exit available: %t) = %v, want %s", tc.mode, tc.foreign, r, tc.want)
+		}
+		r.core.stop()
+		a.stop()
+	}
+	if got := exitVerifyMode("fast", "masque-h2"); got != "aether" {
+		t.Fatalf("a WARP exit must not be dropped for its country: %q", got)
+	}
+	if got := exitVerifyMode("balanced", "psiphon-warp"); got != "balanced" {
+		t.Fatalf("Psiphon must still leave Iran: %q", got)
 	}
 }
 
@@ -100,7 +142,7 @@ func TestAutomaticDiscoveryStartsIndependentBackendsWhileWarpStalls(t *testing.T
 			n := &nativeCore{address: "127.0.0.1:12345", done: make(chan struct{})}
 			var once sync.Once
 			n.cancel = func() { once.Do(func() { close(n.done) }) }
-			return n, observedExit{Address: n.address, Region: "DE"}, nil
+			return n, observedExit{Address: n.address, IP: "1.1.1.1", Region: "DE"}, nil
 		}
 		<-ctx.Done()
 		return nil, observedExit{}, ctx.Err()

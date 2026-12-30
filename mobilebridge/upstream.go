@@ -25,9 +25,6 @@ func verifyLocalUpstream(parent context.Context, address string) (observedExit, 
 	return checkLocalUpstream(parent, address, egresscheck.ProbeForeignExit)
 }
 
-// verifyLocalCarrier is verifyLocalUpstream without the location rule: the
-// exit works, wherever it geolocates. Aether accepts such an exit for
-// ordinary sites; foreignRegion says whether it may also carry AI traffic.
 func verifyLocalCarrier(parent context.Context, address string) (observedExit, error) {
 	return checkLocalUpstream(parent, address, egresscheck.ProbeExitLocation)
 }

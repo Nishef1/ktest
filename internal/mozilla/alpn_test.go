@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-// The relay speaks HTTP/1.1 CONNECT, so it must not offer h2: a real edge
-// would select it and reject the plain-text request.
 func TestFirefoxHandshakeOffersOnlyHTTP1(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

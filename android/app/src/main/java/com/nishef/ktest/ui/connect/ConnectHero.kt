@@ -84,16 +84,6 @@ private const val FLAG_FRAME_MS = 33L
 
 private enum class PathNode(val label: String) { Core("Core"), Vpn("VPN"), Exit("Exit") }
 
-/**
- * The Connect screen's first viewport, in a fixed order so nothing moves under
- * the thumb between states: status and selected route, the dot-matrix exit
- * flag behind glass, the real connection path, and one action button. That
- * button reads "Cancel connection" for the whole time a connection is being
- * set up, so it can be stopped midway.
- *
- * All frame animations run strictly inside [WhileVisible] or a transition that
- * only exists while busy, so an idle or backgrounded screen stays cheap.
- */
 @Composable
 internal fun ConnectHero(
     mode: ConnectionMode,
@@ -144,7 +134,6 @@ internal fun ConnectHero(
         else -> "Not connected"
     }
 
-    // Only phases the service actually reports appear on the path.
     val nodes = if (usesVpn) listOf(PathNode.Core, PathNode.Vpn, PathNode.Exit)
         else listOf(PathNode.Core, PathNode.Exit)
     val liveNode: PathNode? = when {
@@ -156,7 +145,6 @@ internal fun ConnectHero(
         verifying -> PathNode.Exit
         else -> null
     }
-    // Remember how far the last attempt got, so a failure marks that step.
     var reached by rememberSaveable { mutableStateOf(PathNode.Core.name) }
     LaunchedEffect(liveNode) { if (liveNode != null) reached = liveNode.name }
     val brokenNode: PathNode? = when {
@@ -234,7 +222,6 @@ internal fun ConnectHero(
             }
         }
 
-        // The exit flag, behind a pane of glass.
         val stageShape = RoundedCornerShape(28.dp)
         Box(Modifier.fillMaxWidth().height(188.dp).glassPane(stageShape)) {
             DotMatrixFlagStage(
@@ -248,7 +235,6 @@ internal fun ConnectHero(
                 isLight = isLight,
                 modifier = Modifier.matchParentSize().padding(8.dp)
             )
-            // Diagonal reflection that sits on top of the dots.
             Box(
                 Modifier.matchParentSize().background(
                     Brush.linearGradient(
@@ -298,7 +284,6 @@ internal fun ConnectHero(
     }
 }
 
-/** Translucent pane with a specular rim in Glass; a plain bordered card elsewhere. */
 @Composable
 private fun Modifier.glassPane(shape: RoundedCornerShape): Modifier {
     val colors = LocalNoirColors.current
@@ -312,10 +297,6 @@ private fun Modifier.glassPane(shape: RoundedCornerShape): Modifier {
     }
 }
 
-/**
- * Core → VPN → Exit. Finished steps are filled, the running step pulses with a
- * light travelling toward it, and a failed step is marked with a cross.
- */
 @Composable
 private fun ConnectionPath(
     nodes: List<PathNode>,
@@ -402,10 +383,6 @@ private fun ConnectionPath(
     }
 }
 
-/**
- * The one action on the screen. Blue starts a connection, solid red cancels
- * one that is still being set up, clear glass disconnects a live one.
- */
 @Composable
 private fun ConnectButton(
     state: LinkState,
@@ -545,8 +522,6 @@ private fun DotMatrixFlagStage(
     var lastScramble by remember { mutableDoubleStateOf(-1.0) }
     var rngSeed by remember { mutableIntStateOf(17) }
 
-    // The wave advances only while the app is visible, at 30 fps rather than
-    // the display rate, and stays still when the system removes animations.
     val context = LocalContext.current
     val still = remember(context) {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -559,7 +534,6 @@ private fun DotMatrixFlagStage(
             }
         }
     }
-    // Share of the remaining colour change applied per drawn frame.
     val blend = if (still) 1f else 0.26f
 
     val normalizedCode = countryCode.trim().uppercase(Locale.US)

@@ -160,9 +160,6 @@ internal class AetherTlsState(preferences: SharedPreferences) {
     var capabilities by mutableStateOf("")
 }
 
-// F&F (Fragment + Fingerprint) and the MASQUE server name of Aether's
-// handshakes. Auto, the default, is measured per network and saved; a fixed
-// value is used as given. Read by ProxyService at each start.
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, preferences: SharedPreferences, privateDir: String, canMeasure: Boolean, canStart: () -> Boolean, section: Int, shapingEntry: String = "sni") {
@@ -188,7 +185,6 @@ internal fun AetherTlsPanel(state: AetherTlsState, scope: CoroutineScope, prefer
     val savedAntiDPI = aetherRouteValues(state.savedRoutes)?.optString("anti_dpi").orEmpty().ifBlank { "auto" }
     val customTLS = remember(state.savedRoutes) { runCatching { Mobilebridge.aetherUsesCustomTLS(state.savedRoutes) }.getOrDefault(true) }
 
-    // Validated by the same Go parser the connection uses.
     fun save(fp: String, name: String, frag: String): Boolean {
         if (!canStart() || busy) return false
         return try {

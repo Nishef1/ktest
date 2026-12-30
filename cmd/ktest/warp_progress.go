@@ -12,8 +12,6 @@ import (
 
 var aetherScanLine = regexp.MustCompile(`scan mode=(\w+) ip=(\w+) candidates=(\d+).* budget=([0-9.]+s)`)
 
-// Only known milestones reach the terminal. Native output can contain device
-// identifiers, keys and paths, so never forward an arbitrary INFO line.
 func aetherMilestone(line string) string {
 	if m := aetherScanLine.FindStringSubmatch(line); m != nil {
 		return "gateway scan: " + m[1] + " / " + m[2] + " / " + m[3] + " candidates / " + m[4] + " native budget"

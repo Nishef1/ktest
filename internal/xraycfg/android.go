@@ -125,10 +125,6 @@ func localClientConfig(port int, tag string, settings, sockopt map[string]any) (
 	return json.Marshal(root)
 }
 
-// TunConfigForFamily turns Android's VpnService TUN fd into Xray's layer-3
-// inbound and sends every TCP/UDP flow to the local Go SOCKS engine. It is
-// deliberately not a direct Internet outbound: route selection, DNS policy,
-// exit verification and leak prevention stay in Go.
 func TunConfigForFamily(socksPort, mtu int, family string) ([]byte, error) {
 	return tunConfigForFamily(socksPort, mtu, family, false)
 }
@@ -168,7 +164,6 @@ func tunConfigForFamily(socksPort, mtu int, family string, split bool) ([]byte, 
 			"tag":      "ktest-go-socks",
 			"protocol": "socks",
 			"settings": map[string]any{
-				// Pinned Xray v26.12.15 removed the old settings.servers array.
 				"address": "127.0.0.1",
 				"port":    socksPort,
 			},

@@ -251,7 +251,6 @@ internal fun ProtocolPingSheet(
         Mobilebridge.cancelProtocolPing()
     }
 
-    // Runs one real check and returns whether HTTPS actually came back through it.
     suspend fun verifyRow(row: ProtocolPingRow): Boolean {
         val result = withContext(Dispatchers.IO) {
             ConnectionOptions.read(context).applyToBridge("both")

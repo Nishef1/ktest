@@ -19,7 +19,7 @@ type ipFamilyResult struct {
 type publicIPReport struct {
 	IP        string          `json:"ip"` // first verified public IP, for older Android clients
 	Country   string          `json:"country"`
-	Via       string          `json:"via"`    // "direct" or "connection"
+	Via       string          `json:"via"`
 	Family    string          `json:"family"` // requested diagnostic family
 	IPv4      *ipFamilyResult `json:"ipv4,omitempty"`
 	IPv6      *ipFamilyResult `json:"ipv6,omitempty"`

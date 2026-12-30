@@ -720,13 +720,9 @@ class ProxyService : Service() {
                 Mobilebridge.cancelProxyStart()
                 val previousTeardown = teardown
                 teardown = worker.launch {
-                    // Stop the core before joining: the post-activation exit check blocks
-                    // inside Go until the session context is cancelled, so joining first
-                    // made a mid-connection Cancel wait for the whole probe.
                     mutex.withLock { Mobilebridge.stopProxy() }
                     previousTeardown?.join()
                     oldStartup?.join()
-                    // Again, in case startup published a session while it was unwinding.
                     mutex.withLock { Mobilebridge.stopProxy() }
                     var vpnStopped = true
                     if (wasVpn) {

@@ -8,15 +8,11 @@ import (
 	"github.com/Nishef1/ktest/internal/smartproxy"
 )
 
-// connectionStatus is the one answer to "am I connected?": a small panel
-// pinned under the live log and redrawn every second, mirrored in the window
-// title. It is computed from live proxy state, never from the startup verdict,
-// so it changes the moment an exit verifies or disappears.
 type connectionStatus struct {
 	t          *term
 	mode       ConnectionMode
 	proxy      *smartproxy.Proxy
-	exit       func() string // managed exit status; may be nil
+	exit       func() string
 	socks      string
 	http       string
 	stop       string
@@ -26,21 +22,19 @@ type connectionStatus struct {
 	tunDetails func() string
 	feed       *siteEvents
 	started    time.Time
-	since      time.Time // when the current state began
-	last       string    // state key last announced
+	since      time.Time
+	last       string
 	windscribe *windscribeMonitor
 }
 
 type statusView struct {
-	key     string // state identity; a change is announced in the log
+	key     string
 	tone    tone
 	title   string
 	lines   []string
 	message string // actionable state-change announcement, when policy-specific
 }
 
-// Searching longer than this without a verified exit is shown as a failure,
-// so a stalled search never looks like a slow success.
 const notConnectedAfter = 3 * time.Minute
 
 func (s *connectionStatus) view(now time.Time) statusView {
@@ -192,17 +186,15 @@ func (s *connectionStatus) windscribeView(now time.Time) statusView {
 	return v
 }
 
-// render redraws the panel; a state change is also written to the log and
-// the window title, so it stays visible in scrollback and from the taskbar.
 func (s *connectionStatus) render(now time.Time) {
 	v := s.view(now)
 	changed := v.key != s.last
 	if changed && s.last == "" && v.key == "connected" {
-		s.since = now // connected before the panel appeared: count from now
+		s.since = now
 		v = s.view(now)
 	}
 	if changed && s.last != "" {
-		s.since = now // durations restart when the state changes
+		s.since = now
 		v = s.view(now)
 		message := v.message
 		if message == "" {
@@ -227,7 +219,6 @@ func (s *connectionStatus) render(now time.Time) {
 		return
 	}
 	if changed {
-		// Without an in-place panel, print the box once per state change.
 		s.t.Box(v.title, v.tone, v.lines)
 	}
 }
@@ -249,7 +240,6 @@ func plainDuration(d time.Duration) string {
 	}
 }
 
-// SetTitle sets the terminal window title on interactive terminals only.
 func (t *term) SetTitle(title string) {
 	if !t.live {
 		return

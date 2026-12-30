@@ -59,8 +59,6 @@ func TestPresetsParse(t *testing.T) {
 	}
 }
 
-// The tlshello mask alone re-frames the ClientHello as records of 0, 104 and
-// then 1 byte, merged into one write because delays is exactly ["0"].
 func TestTLSHelloRecords(t *testing.T) {
 	m, _ := Preset(PresetTLSHelloZero)
 	rec := &recordConn{}
@@ -90,15 +88,12 @@ func TestTLSHelloRecords(t *testing.T) {
 	if !bytes.Equal(joined, hello[5:]) {
 		t.Fatal("records do not carry the original ClientHello")
 	}
-	// Only the first write is touched.
 	_, _ = c.Write(hello)
 	if len(rec.writes) != 2 || !bytes.Equal(rec.writes[1], hello) {
 		t.Fatal("a later write was changed")
 	}
 }
 
-// The "1-1" mask splits the first write into 114 bytes and then single bytes,
-// eleven writes at most, and leaves the rest whole.
 func TestFirstPacketSplit(t *testing.T) {
 	m, _ := Preset(PresetTLSHello)
 	rec := &recordConn{}
@@ -115,10 +110,6 @@ func TestFirstPacketSplit(t *testing.T) {
 	}
 }
 
-// Xray stacks masks with the first innermost, so in PattNG's preset the "1-1"
-// mask sees the ClientHello first and hands the tlshello mask a 114-byte
-// piece, shorter than the record, which it passes on unchanged. On the wire
-// the preset is therefore TCP segmentation of the first write, not records.
 func TestPresetStackOrder(t *testing.T) {
 	m, _ := Preset(PresetTLSHelloZero)
 	rec := &recordConn{}
@@ -281,8 +272,6 @@ func TestStartRejectsNonLoopback(t *testing.T) {
 	}
 }
 
-// A WARP scan probes many closed ports; their ICMP replies must not end the
-// association (Windows reports them as WSAECONNRESET on the next read).
 func TestAssociateSurvivesUnreachablePorts(t *testing.T) {
 	udp, _ := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	defer udp.Close()

@@ -198,7 +198,6 @@ func runWSProbeCases(ctx context.Context, cases []wsProbeCase, rounds int, timeo
 			s.failure = r.stage + ": " + r.failure
 		}
 		if r.trust != "" && s.trust != wstunnel.TrustNameOnly && s.trust != wstunnel.TrustUnverified {
-			// Report the weakest outer trust seen for this case.
 			s.trust = r.trust
 		}
 	}

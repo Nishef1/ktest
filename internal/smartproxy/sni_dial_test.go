@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// A recovered SNI may steer routing, but the connection must still go to the
-// numeric address the client chose (e.g. an Aether gateway with a decoy SNI).
 func TestRecoveredSNIRoutesButDialsTheOriginalAddress(t *testing.T) {
 	requested := make(chan string, 4)
 	l, err := net.Listen("tcp", "127.0.0.1:0")

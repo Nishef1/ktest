@@ -11,13 +11,8 @@ import (
 	"github.com/Nishef1/ktest/internal/byedpi"
 )
 
-// xrayPort is where Connect's main Xray profile listens.
 const xrayPort = 10808
 
-// portFree reports an actionable error when something already listens on the
-// loopback port. Without this a foreign proxy (v2rayN also defaults to 10808
-// and 10809) or an orphaned core would answer ktest's readiness probe and the
-// website check would silently measure somebody else's proxy.
 func portFree(port int) error {
 	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
@@ -26,8 +21,6 @@ func portFree(port int) error {
 	return l.Close()
 }
 
-// waitForPort polls until something accepts on the loopback port. It gives up
-// when ctx ends, done closes (the core exited) or limit passes.
 func waitForPort(ctx context.Context, done <-chan struct{}, port int, limit time.Duration) bool {
 	deadline := time.NewTimer(limit)
 	defer deadline.Stop()
@@ -59,10 +52,6 @@ func waitForByeDPI(ctx context.Context, done <-chan struct{}, port int, limit ti
 	return byedpi.WaitReady(readyCtx, done, fmt.Sprintf("127.0.0.1:%d", port))
 }
 
-// defaultBase finds the portable folder (the one holding cores/). The exe's
-// own folder is right for the packaged build, but `go run` builds the exe in a
-// temporary folder, so the working directory and ./dist/ktest-portable are
-// tried too. KTEST_BASE overrides everything.
 func defaultBase() string {
 	if env := os.Getenv("KTEST_BASE"); env != "" {
 		return env

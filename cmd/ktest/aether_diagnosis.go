@@ -333,8 +333,6 @@ func runAetherDiagnosisWithOptions(ctx context.Context, u *term, o connectOption
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	u.Heading("Aether comparison", "Starts temporary local cores; neutral HTTPS samples only. No system TUN, account login, or route changes.")
-	// Aether has nothing to do with Windscribe: the guard only reads the
-	// network adapters, so it never runs a VPN client or opens its app.
 	if vpns := activeVPNAdapters(); len(vpns) > 0 {
 		u.Line(toneWarn, "A VPN adapter is up (%s); it would be measured instead of the ISP. Disconnect it and run the comparison again.", strings.Join(vpns, ", "))
 		return 1

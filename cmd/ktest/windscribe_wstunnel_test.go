@@ -86,13 +86,11 @@ func TestLooksTLSorHTTP(t *testing.T) {
 	if !looksTLSorHTTP([]byte{0x16, 0x03, 0x01, 0x02}) || !looksTLSorHTTP([]byte("GET / HTTP/1.1")) {
 		t.Fatal("TLS/HTTP not recognised")
 	}
-	if looksTLSorHTTP([]byte{0x00, 0x2a, 0x38, 1, 2}) { // OpenVPN TCP hard reset
+	if looksTLSorHTTP([]byte{0x00, 0x2a, 0x38, 1, 2}) {
 		t.Fatal("OpenVPN mistaken for TLS")
 	}
 }
 
-// fakeServer answers the first packet with label after delay; silent never
-// answers.
 func fakeServer(label string, delay time.Duration, silent bool, closed chan<- string) net.Conn {
 	a, b := net.Pipe()
 	go func() {
@@ -107,14 +105,14 @@ func fakeServer(label string, delay time.Duration, silent bool, closed chan<- st
 			return
 		}
 		if silent {
-			_, _ = b.Read(buf) // until closed
+			_, _ = b.Read(buf)
 			return
 		}
 		time.Sleep(delay)
 		if _, err := b.Write(serverControlPacket(label)); err != nil {
 			return
 		}
-		_, _ = b.Read(buf) // keep the stream open until closed
+		_, _ = b.Read(buf)
 	}()
 	return a
 }
@@ -439,7 +437,6 @@ func TestRaceTakesFirstAnswerNotFirstSocket(t *testing.T) {
 		t.Fatalf("winner %q", got)
 	}
 	defer c.Close()
-	// Every loser that opened a socket is closed; the winner stays open.
 	losers := map[string]bool{}
 	timeout := time.After(3 * time.Second)
 	for len(losers) < 2 {
@@ -550,7 +547,7 @@ func TestRaceOrderLearnsFromStreamLifetime(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	done(2*time.Second, 100) // answered but died at once
+	done(2*time.Second, 100)
 	order := b.ordered(key, b.carriersFor("68.67.118.163"))
 	for _, candidate := range order {
 		if candidate.name == "a" {

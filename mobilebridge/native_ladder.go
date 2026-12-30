@@ -11,10 +11,9 @@ import (
 	"github.com/Nishef1/ktest/internal/tlsshape"
 )
 
-// Settings the app applies before each connection, like SetAetherTLS.
 var (
 	nativeSettingsMu sync.Mutex
-	psiphonRegion    string  // upper-case ISO country code, "" = Psiphon's choice
+	psiphonRegion    string
 	viaAetherFirst   = false // Psiphon Auto is independent by default; WARP-first is explicit
 )
 

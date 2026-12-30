@@ -51,15 +51,10 @@ func WithLocalCarriersOptions(profiles []Profile, manualFragment bool) []Profile
 	return out
 }
 
-// exitNodePrefix starts the placeholder of PattNG's exit-node: the session
-// owner starts an exitnode server with the named finalMask preset and binds
-// its loopback address, exactly like the local carrier.
 const exitNodePrefix = "socks5://{EXIT:"
 
-// ExitNodeURL is the placeholder upstream for an exit-node preset.
 func ExitNodeURL(preset string) string { return exitNodePrefix + preset + "}" }
 
-// ExitNode is the exit-node preset this profile runs through, or "".
 func (p Profile) ExitNode() string {
 	preset, ok := strings.CutPrefix(p.Value("--upstream"), exitNodePrefix)
 	if !ok {
@@ -68,7 +63,6 @@ func (p Profile) ExitNode() string {
 	return strings.TrimSuffix(preset, "}")
 }
 
-// OwnedUpstream reports whether the profile's upstream is one KTest starts.
 func (p Profile) OwnedUpstream() bool { return p.LocalCarrier() || p.ExitNode() != "" }
 
 // ExitNodePreset is the finalMask preset for a WARP method: a TCP
@@ -109,8 +103,6 @@ func WithExitNodesOptions(profiles []Profile, manualFragment bool) []Profile {
 	return out
 }
 
-// BindLocalCarrier replaces the profile's owned upstream placeholder (local
-// carrier or exit-node) with the loopback SOCKS address its owner started.
 func BindLocalCarrier(args []string, address string) ([]string, error) {
 	host, port, err := net.SplitHostPort(address)
 	ip := net.ParseIP(host)
@@ -132,8 +124,6 @@ func BindLocalCarrier(args []string, address string) ([]string, error) {
 	return out, nil
 }
 
-// withoutFragment drops Aether's own ClientHello fragmentation, with its
-// size and delay ranges, where KTest's carrier shapes the first flight.
 func withoutFragment(args []string) []string {
 	var out []string
 	for i := 0; i < len(args); i++ {

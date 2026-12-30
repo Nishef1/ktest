@@ -1,24 +1,3 @@
-// Package front implements domain fronting with a local, name-constrained
-// certificate authority.
-//
-// The idea (from the public MITM-DomainFronting project, re-implemented here
-// without Xray and improved): a censor that reads the SNI of a ClientHello
-// decides by name. The application's own ClientHello can only be cut, not
-// edited (any edit breaks the TLS transcript), but if ktest terminates the
-// application's TLS itself it may open a brand-new connection to the CDN edge
-// with an allowed server name, a browser-like fingerprint and the application's
-// ALPN, and then relay the decrypted bytes. The edge routes by the Host header /
-// :authority, not by the SNI, so the site that was asked for answers.
-//
-// What ktest adds over a plain MITM setup:
-//   - the CA requests name constraints and lives in the user's profile;
-//     trust-anchor handling differs across clients, so the CA key must still
-//     be protected and removed when fronting is no longer needed;
-//   - the upstream connection is made and verified first; the application is only
-//     answered if that worked, so a failed front falls back to the other paths
-//     with the application none the wiser;
-//   - several fronts are learned per family (a server name open on one operator
-//     is closed on the next), tried with hedging and remembered.
 package front
 
 import (
@@ -43,45 +22,33 @@ import (
 	utls "github.com/refraction-networking/utls"
 )
 
-// Name is the path name shown in the live feed and summary.
 const Name = "Front: domain fronting"
 
 type Config struct {
-	// CA signs the certificates presented to applications. It may be nil for
-	// probing only.
 	CA       *CA
 	Families []Family
 	// PreferredEdges prioritizes measured numeric public edges by family. A
 	// provider control response is never evidence that a target works there.
 	PreferredEdges map[string][]string
-	// Resolve is the trusted resolver used for the address of a site or of a
-	// front's Dial name.
-	Resolve smartproxy.Resolver
-	// Roots verifies the edge's certificate; nil means the system roots.
-	Roots *x509.CertPool
-	Logf  func(format string, args ...any)
-	// DialTimeout bounds connect plus handshake of one front; HedgeDelay is how
-	// long the best front is alone before the next one starts.
-	DialTimeout time.Duration
-	HedgeDelay  time.Duration
-	// OnTrouble is called once when applications keep refusing the CA.
-	OnTrouble func(msg string)
-	// OnSession is called when a fronted connection ends, with what it carried.
-	OnSession func(SessionInfo)
-	// dial is replaceable in tests.
-	dial func(ctx context.Context, addr string) (net.Conn, error)
+	Resolve        smartproxy.Resolver
+	Roots          *x509.CertPool
+	Logf           func(format string, args ...any)
+	DialTimeout    time.Duration
+	HedgeDelay     time.Duration
+	OnTrouble      func(msg string)
+	OnSession      func(SessionInfo)
+	dial           func(ctx context.Context, addr string) (net.Conn, error)
 }
 
 type score struct{ ok, bad int }
 
-// Fronter is the takeover path.
 type Fronter struct {
 	cfg Config
 
 	mu             sync.Mutex
 	scores         map[string]*score
-	media          map[string]*mediaHealth // fronted media caches that keep failing, by family+domain
-	ech            map[string]echEntry     // ECH configurations an edge accepted, by public name
+	media          map[string]*mediaHealth
+	ech            map[string]echEntry
 	accepted       int
 	refused        int // total application refusals
 	disabled       string
@@ -125,7 +92,6 @@ func (f *Fronter) logf(format string, args ...any) {
 	}
 }
 
-// Upstream returns the path to add to the race.
 func (f *Fronter) Upstream() smartproxy.Upstream {
 	return smartproxy.Upstream{
 		Name:     Name,
@@ -152,11 +118,6 @@ func MethodName(family string, fr Front) string {
 	return "Front: " + family + "; SNI=" + sni + "; ECH=" + ech + "; dial=" + dial
 }
 
-// A media cache (googlevideo) can accept the fronted TLS connection and then
-// return nothing or an error for every video request. Such a connection looks
-// like a success, so no other route is ever tried and only the video fails while
-// pages and thumbnails work. After a few failures in a row, fronting steps aside
-// for that cache host for a while and the ordinary routes (and exits) take over.
 const (
 	mediaFailLimit = 3
 	mediaPause     = 10 * time.Minute
@@ -167,8 +128,6 @@ type mediaHealth struct {
 	until time.Time
 }
 
-// mediaKey names one media cache host: a bad cache (rr3---sn-x) must not take
-// fronting away from the healthy ones (rr1---sn-y) of the same domain.
 func mediaKey(fam *Family, host string) string {
 	host = normalize(host)
 	if fam.noStandIn(host) {
@@ -219,14 +178,12 @@ func (f *Fronter) handles(host string) bool {
 	return fam != nil && f.cfg.CA.ValidAt(time.Now()) && f.cfg.CA.Permits(host) && f.Disabled() == ""
 }
 
-// Disabled is non-empty once ktest has given up fronting, with the reason.
 func (f *Fronter) Disabled() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.disabled
 }
 
-// Stats reports how many fronted connections applications accepted and refused.
 func (f *Fronter) Stats() (accepted, refused int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -281,7 +238,6 @@ func (f *Fronter) preferredEdges(family string) []string {
 	return out
 }
 
-// Learned lists the fronts that worked, best first, as "family: front".
 func (f *Fronter) Learned() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -307,7 +263,6 @@ func frontKey(fam *Family, fr Front) string {
 	return fam.Name + "|" + fr.String()
 }
 
-// ordered sorts a family's fronts by their track record on this network.
 func (f *Fronter) ordered(fam *Family) []Front {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -338,7 +293,6 @@ func (f *Fronter) note(fam *Family, fr Front, ok bool) {
 	}
 }
 
-// chooseALPN picks the one protocol to speak on both legs.
 func chooseALPN(fam *Family, name string, offered []string) ([]string, error) {
 	has := func(p string) bool {
 		for _, o := range offered {
@@ -361,8 +315,6 @@ func chooseALPN(fam *Family, name string, offered []string) ([]string, error) {
 	return nil, fmt.Errorf("application protocol %v is not HTTP", offered)
 }
 
-// prepare reaches the site through the best front and returns a session that
-// is ready to answer the application.
 func (f *Fronter) prepare(ctx context.Context, host, port string, flight []byte) (smartproxy.Session, error) {
 	if reason := f.Disabled(); reason != "" {
 		return nil, errors.New(reason)
@@ -405,7 +357,6 @@ func (f *Fronter) prepare(ctx context.Context, host, port string, flight []byte)
 	return &session{f: f, up: conn, name: name, protos: protos, fam: rt.fam, fr: rt.fr}, nil
 }
 
-// route is one way in: a front of one family.
 type route struct {
 	fam *Family
 	fr  Front
@@ -417,9 +368,6 @@ type attemptResult struct {
 	err  error
 }
 
-// connect tries the fronts of every family that covers the site, the best one
-// first and the next ones after a short delay or at once when the earlier one
-// failed, and returns the first verified connection.
 func (f *Fronter) connect(ctx context.Context, fams []*Family, name string, protos []string) (net.Conn, route, error) {
 	var routes []route
 	for _, fam := range fams {
@@ -499,7 +447,6 @@ func (f *Fronter) connect(ctx context.Context, fams []*Family, name string, prot
 	return nil, route{}, lastErr
 }
 
-// addrs returns the addresses to connect to for a name, never a block-page one.
 func (f *Fronter) addrs(ctx context.Context, name string) ([]string, error) {
 	if ip := net.ParseIP(name); ip != nil {
 		return []string{name}, nil
@@ -518,8 +465,6 @@ func (f *Fronter) addrs(ctx context.Context, name string) ([]string, error) {
 	return f.clean(ips)
 }
 
-// rangeEdges samples the family's provider inventory (cdnranges), keeping
-// only public addresses.
 func (f *Fronter) rangeEdges(fam *Family, n int) []string {
 	if fam.Provider == "" {
 		return nil
@@ -547,7 +492,6 @@ func (f *Fronter) clean(ips []string) ([]string, error) {
 	return out, nil
 }
 
-// try makes one verified connection to the edge using one front.
 func (f *Fronter) try(ctx context.Context, fam *Family, fr Front, name string, protos []string) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, f.cfg.DialTimeout)
 	defer cancel()
@@ -603,9 +547,6 @@ func (f *Fronter) try(ctx context.Context, fam *Family, fr Front, name string, p
 	}
 	ips, err := f.addrs(ctx, dialName)
 	if err != nil && fr.Dial == "" {
-		// Hints first, then addresses drawn from the provider's complete
-		// published inventory: any edge of the family serves every site in
-		// it, so a filtered resolver no longer ends the attempt.
 		pool := shuffled(fam.Hints)
 		if !fam.noStandIn(name) {
 			pool = append(pool, f.rangeEdges(fam, 4)...)
@@ -641,7 +582,7 @@ func (f *Fronter) tryOnIPs(ctx context.Context, fam *Family, fr Front, name stri
 	stop := context.AfterFunc(ctx, func() { _ = raw.Close() })
 	conf := &utls.Config{
 		ServerName:            fr.SNI,
-		InsecureSkipVerify:    true, // replaced by VerifyPeerCertificate below
+		InsecureSkipVerify:    true,
 		VerifyPeerCertificate: f.verifier(fam, name, fr),
 		MinVersion:            tls.VersionTLS12,
 	}
@@ -679,8 +620,6 @@ func noALPNIsHTTP1(protos []string, got string) bool {
 	return got == "" && len(protos) == 1 && protos[0] == "http/1.1"
 }
 
-// setALPN makes the ClientHello offer exactly the protocols the application
-// negotiated, whatever the browser profile would have offered.
 func setALPN(u *utls.UConn, protos []string) {
 	exts := u.Extensions[:0]
 	for _, e := range u.Extensions {
@@ -701,10 +640,6 @@ func setALPN(u *utls.UConn, protos []string) {
 	u.Extensions = exts
 }
 
-// verifier checks the edge's certificate chain against the root store for the
-// front's own name, the site's name and the family's names. Fronting to an edge
-// that returns its default certificate cannot use the requested name, which is
-// why a list is checked; the chain must still be a valid public one.
 func (f *Fronter) verifier(fam *Family, name string, fr Front) func([][]byte, [][]*x509.Certificate) error {
 	candidates := []string{name}
 	if fr.SNI != "" {
@@ -740,10 +675,6 @@ func (f *Fronter) verifier(fam *Family, name string, fr Front) func([][]byte, []
 				firstErr = err
 			}
 		}
-		// An edge answers with its default certificate when the SNI is not one it
-		// serves (a googlevideo cache returns *.c.docs.google.com for www.google.com).
-		// That is still the family's own: a certificate from a public CA whose every
-		// name lies inside the family's domains.
 		if _, err := certs[0].Verify(x509.VerifyOptions{Roots: f.cfg.Roots, Intermediates: inter}); err == nil && namesWithin(certs[0], fam.Domains) {
 			return nil
 		}
@@ -751,10 +682,6 @@ func (f *Fronter) verifier(fam *Family, name string, fr Front) func([][]byte, []
 	}
 }
 
-// refusedOne records that an application did not accept the CA's certificate.
-// Several in a row without a single accepted connection mean the CA is not
-// trusted where the application looks; fronting then switches itself off so
-// that every site works through the other paths instead of showing errors.
 func (f *Fronter) refusedOne() {
 	f.mu.Lock()
 	f.refused++
@@ -783,9 +710,6 @@ type session struct {
 	fr     Front
 }
 
-// SessionInfo describes one finished fronted connection. A connection that
-// carried requests upward but received nothing back is the sign of a front that
-// connects and verifies but does not serve the site.
 type SessionInfo struct {
 	Host  string
 	Front string
@@ -796,8 +720,6 @@ type SessionInfo struct {
 
 func (s *session) Close() { _ = s.up.Close() }
 
-// replayConn presents bytes that were already read from the application ahead
-// of the rest of the stream, so tls.Server can read the ClientHello again.
 type replayConn struct {
 	net.Conn
 	pre []byte
@@ -825,8 +747,6 @@ func (s *session) Serve(client net.Conn, flight []byte) error {
 	_ = client.SetDeadline(time.Now().Add(10 * time.Second))
 	if err := srv.Handshake(); err != nil {
 		if clientAborted(err) {
-			// Browsers open speculative connections and drop them unused; that is
-			// not a refusal of the certificate.
 			return nil
 		}
 		s.f.refusedOne()
@@ -854,16 +774,13 @@ func (s *session) Serve(client net.Conn, flight []byte) error {
 	return nil
 }
 
-// clientAborted reports a handshake that ended because the application went
-// away (closed, reset, timed out) rather than because it sent an alert about
-// the certificate.
 func clientAborted(err error) bool {
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		return true
 	}
 	msg := err.Error()
 	if strings.Contains(msg, "remote error") {
-		return false // an alert: the application said why
+		return false
 	}
 	for _, s := range []string{"EOF", "reset", "closed", "timeout", "broken pipe", "aborted"} {
 		if strings.Contains(msg, s) {
@@ -875,10 +792,6 @@ func clientAborted(err error) bool {
 
 type closeWriter interface{ CloseWrite() error }
 
-// relay copies both directions and half-closes each when its source ends.
-// It returns the bytes that went to a (down, from b) and to b (up, from a).
-// Only a bounded HTTP/1 response prefix is observed. The contents of
-// requests, response headers and user data are never retained or logged.
 type httpStatusPrefix struct {
 	first    [13]byte
 	used     int
@@ -1006,8 +919,6 @@ func relayObserved(a, b io.ReadWriteCloser, onStatus func(int)) (up, down int64,
 	return up, down, prefix.status()
 }
 
-// ProbeResult is one front tested against one family without any certificate
-// on the application's side.
 type ProbeResult struct {
 	Family       string
 	Site         string
@@ -1118,9 +1029,6 @@ func (f *Fronter) ProbeAtEdge(ctx context.Context, site, path, edgeIP string) []
 	return out
 }
 
-// Probe fetches path from site through every front of its family, one request
-// each, and reports what the edge answered. It needs no CA: it is the question
-// "does this network let fronting through" asked before anything is installed.
 func (f *Fronter) Probe(ctx context.Context, site, path string) []ProbeResult {
 	fam := Lookup(f.cfg.Families, site)
 	if fam == nil {
@@ -1175,9 +1083,6 @@ func httpStatus(c net.Conn, host, path string) (int, error) {
 	return code, nil
 }
 
-// dialAny connects to the first of up to four addresses that answers. The
-// addresses are started 250 ms apart, so one dead or filtered address costs a
-// quarter of a second instead of a whole timeout.
 func (f *Fronter) dialAny(ctx context.Context, ips []string) (net.Conn, error) {
 	if len(ips) == 0 {
 		return nil, errors.New("no addresses to dial")
@@ -1247,8 +1152,6 @@ func (f *Fronter) dialAny(ctx context.Context, ips []string) (net.Conn, error) {
 	return nil, fmt.Errorf("tcp connect: %w", last)
 }
 
-// namesWithin reports whether the certificate has names and all of them (a
-// wildcard counted by its suffix) are one of domains or below one.
 func namesWithin(c *x509.Certificate, domains []string) bool {
 	if len(c.DNSNames) == 0 {
 		return false

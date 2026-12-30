@@ -1,12 +1,7 @@
-// Package autoconnect holds what the live connection paths share while they
-// pick a transport: progress events for the UI, per-network stall penalties and
-// a short-lived cache of firewall classifications. The dialing, verification
-// and switching themselves live in the callers that own the transports.
 package autoconnect
 
 import "time"
 
-// Stage identifies the current phase of a connection attempt.
 type Stage string
 
 const (
@@ -17,7 +12,6 @@ const (
 	StageConnected       Stage = "connected"
 )
 
-// Event is a concise, user-friendly progress update.
 type Event struct {
 	Stage    Stage     `json:"stage"`
 	Message  string    `json:"message"`

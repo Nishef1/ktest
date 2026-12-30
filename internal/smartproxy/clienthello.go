@@ -10,8 +10,6 @@ func ParseClientHello(f []byte) (sni string, alpn []string, ok bool) {
 	return sni, alpn, ok
 }
 
-// ClientHelloOffersECH reports an outer encrypted_client_hello extension: the
-// SNI is then only the provider's public name, not the real destination.
 func ClientHelloOffersECH(f []byte) bool {
 	_, _, ech, ok := parseClientHello(f)
 	return ok && ech
@@ -39,7 +37,7 @@ func parseClientHello(f []byte) (sni string, alpn []string, ech bool, ok bool) {
 		return "", nil, false, false
 	}
 	if p == recEnd {
-		return "", nil, false, true // TLS 1.2 may omit extensions.
+		return "", nil, false, true
 	}
 	if p+2 > recEnd {
 		return "", nil, false, false
@@ -90,9 +88,9 @@ func parseClientHello(f []byte) (sni string, alpn []string, ech bool, ok bool) {
 			if sni == "" {
 				return "", nil, false, false
 			}
-		case 0xfe0d: // encrypted_client_hello; type 0 is the outer form
+		case 0xfe0d:
 			ech = n > 0 && f[body] == 0
-		case 16: // application_layer_protocol_negotiation
+		case 16:
 			if seenALPN || n < 2 || int(binary.BigEndian.Uint16(f[body:body+2])) != n-2 || n == 2 {
 				return "", nil, false, false
 			}

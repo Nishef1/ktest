@@ -53,7 +53,6 @@ func TestPingEntriesConcurrentSortsAndRespectsIPv6(t *testing.T) {
 	if elapsed > 220*time.Millisecond {
 		t.Fatalf("probes did not run concurrently: took %s", elapsed)
 	}
-	// A ping never claims verification; only a real HTTPS check does.
 	if results[0].ID != "fast" || results[0].Verified || results[0].Status != "reachable" {
 		t.Fatalf("expected reachable fast H3 first, got %+v", results[0])
 	}

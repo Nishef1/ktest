@@ -95,17 +95,9 @@ func parseWindscribeStatus(raw string) (windscribeState, bool) {
 				return windscribeConnecting, false
 			}
 			if state == windscribeDisconnected {
-				// The tunnel state comes from the local Windscribe service;
-				// the API error only says the account server is unreachable,
-				// which on a filtered network is always true before a tunnel
-				// exists. refresh also requires that no VPN adapter is up.
-				// Not logged in: never permission to reconnect.
 				return windscribeDisconnected, false
 			}
 		}
-		// The tunnel state comes from the local Windscribe service and does
-		// not depend on the account, so a known tunnel state is trusted even
-		// when the CLI's login line says otherwise or is absent.
 		if !accountAPIError && state != windscribeUnknown {
 			return state, true
 		}
@@ -114,11 +106,6 @@ func parseWindscribeStatus(raw string) (windscribeState, bool) {
 	return state, true
 }
 
-// normalizeWindscribeStatus maps the newer CLI layout
-// ("Login:", "Connection: Connected to X", "IP: a.b.c.d (VPN)") onto the
-// field names used by 2.25.x ("Login state:", "Connect state: Connected: X",
-// "VPN IP:"). Already-normalized text passes through unchanged. A bare
-// "IP:" without the "(VPN)" marker is the real address and is never mapped.
 func normalizeWindscribeStatus(raw string) string {
 	lines := strings.Split(strings.ReplaceAll(raw, "\r", ""), "\n")
 	for i, line := range lines {
@@ -219,8 +206,8 @@ type windscribeMonitor struct {
 	nextReconnect       time.Time
 	disconnectedSamples int
 	onTCPConnected      func() // optional, once the CLI confirms TCP Connected
-	issue               string // why the last status was unknown
-	verifiedIP          string // VPN IP already checked by the automatic data check
+	issue               string
+	verifiedIP          string
 }
 
 func (m *windscribeMonitor) State() windscribeState {
@@ -288,8 +275,6 @@ func (m *windscribeMonitor) command(ctx context.Context, args ...string) ([]byte
 	defer cancel()
 	cmd := exec.CommandContext(callCtx, m.cli, args...)
 	hideConsole(cmd)
-	// windscribe-cli may start the Windscribe app, which inherits the output
-	// pipe; without WaitDelay the read waits for the app to exit, forever.
 	cmd.WaitDelay = time.Second
 	return cmd.CombinedOutput()
 }
@@ -300,7 +285,7 @@ func (m *windscribeMonitor) command(ctx context.Context, args ...string) ([]byte
 func windscribeObservedState(previous windscribeState, lastValid, now time.Time, parsed windscribeState, loggedIn bool, commandErr error) windscribeState {
 	if commandErr == nil {
 		if !loggedIn && parsed == windscribeDisconnected && vpnAdapterUp() {
-			return windscribeUnknown // the CLI says Disconnected while a tunnel is up
+			return windscribeUnknown
 		}
 		if !loggedIn && parsed != windscribeConnected && parsed != windscribeConnecting && parsed != windscribeDisconnected {
 			return windscribeUnknown
@@ -313,7 +298,6 @@ func windscribeObservedState(previous windscribeState, lastValid, now time.Time,
 	return windscribeUnknown
 }
 
-// vpnAdapterUp reports a running VPN/TUN adapter. A variable for tests.
 var vpnAdapterUp = func() bool { return len(activeVPNAdapters()) > 0 }
 
 func (m *windscribeMonitor) refresh(ctx context.Context) {
@@ -358,7 +342,7 @@ func (m *windscribeMonitor) refresh(ctx context.Context) {
 	if state == windscribeConnected {
 		m.connectedOnce = true
 	} else {
-		m.verifiedIP = "" // check again after any reconnect, even to the same IP
+		m.verifiedIP = ""
 	}
 	if state == windscribeDisconnected {
 		m.disconnectedSamples++
@@ -442,11 +426,6 @@ func (m *windscribeMonitor) refresh(ctx context.Context) {
 	}
 }
 
-// autoVerifyOnce runs the same single-request data check as
-// `windscribe-test -verify-vpn` once per reported VPN IP, shortly after the
-// CLI says Connected, so nobody has to run it by hand. It is read-only: it
-// never reconnects, changes a location or touches the firewall. A routing
-// that needs a moment to settle gets one delayed retry.
 func (m *windscribeMonitor) autoVerifyOnce(ctx context.Context, vpnIP string) {
 	m.mu.Lock()
 	if m.verifiedIP == vpnIP {

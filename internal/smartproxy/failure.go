@@ -14,20 +14,17 @@ import (
 	"github.com/Nishef1/ktest/internal/sockswire"
 )
 
-// FailureKind is what an attempt's failure says about the filter in front of
-// the destination. It is inferred from the stage at which the attempt died and
-// how: it is evidence, not proof (a dead server and an IP block look alike).
 type FailureKind uint8
 
 const (
-	KindNone      FailureKind = iota
-	KindOther                 // local core trouble, TLS alerts, anything unclassified
-	KindIPBlock               // TCP connect timed out or was refused/unreachable
-	KindReset                 // connection reset right after the ClientHello (SNI reset)
-	KindSilent                // ClientHello sent, then silence until the deadline
-	KindBlackhole             // handshake allowed (ServerHello seen), then stalled or cut
-	KindBlockPage             // non-TLS bytes (block page) or a certificate the client refused
-	KindDNSPoison             // only private/reserved answers from the system resolver
+	KindNone FailureKind = iota
+	KindOther
+	KindIPBlock
+	KindReset
+	KindSilent
+	KindBlackhole
+	KindBlockPage
+	KindDNSPoison
 	kindCount
 )
 
@@ -50,7 +47,6 @@ func kindFromKey(key string) FailureKind {
 	return KindNone
 }
 
-// informative kinds describe the filter; KindOther describes our own side.
 func (k FailureKind) informative() bool { return k > KindOther && k < kindCount }
 
 type failureError struct {
@@ -75,8 +71,6 @@ func isTimeout(err error) bool {
 	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout())
 }
 
-// Windows reports WSA error numbers that do not match the POSIX constants, so
-// the message is checked as well.
 func isReset(err error) bool {
 	if errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNABORTED) || errors.Is(err, syscall.EPIPE) {
 		return true
@@ -93,8 +87,6 @@ func isUnreachable(err error) bool {
 	return strings.Contains(s, "refused") || strings.Contains(s, "unreachable")
 }
 
-// classifyConnect explains a failed destination connection (direct dial or the
-// upstream core's SOCKS CONNECT).
 func classifyConnect(err error) FailureKind {
 	var fe *failureError
 	var se socksReplyError
@@ -116,8 +108,6 @@ func classifyConnect(err error) FailureKind {
 	return KindOther
 }
 
-// classifyAfterHello explains a failure while waiting for the server's answer
-// to the first flight. read is how many bytes arrived, first the first of them.
 func classifyAfterHello(err error, read int, first byte) FailureKind {
 	switch {
 	case err == nil || errors.Is(err, context.Canceled) || errors.Is(err, net.ErrClosed):
@@ -128,12 +118,12 @@ func classifyAfterHello(err error, read int, first byte) FailureKind {
 		return KindReset
 	case read == 0:
 		return KindOther
-	case first == 21: // a TLS alert: the server (or a forger) refused the hello
+	case first == 21:
 		return KindOther
 	case first != 22:
 		return KindBlockPage
 	case isTimeout(err):
-		return KindBlackhole // the answer began, then the flow went dark
+		return KindBlackhole
 	case errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || isReset(err):
 		return KindReset
 	}
@@ -163,8 +153,6 @@ func (c *countingReader) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// Method families group routes by the mechanism that defeats the filter, so a
-// lesson learned with one ByeDPI fake strategy carries to the others.
 const (
 	FamilyPlain  = "plain"
 	FamilyFake   = "fake"
@@ -218,20 +206,12 @@ func methodFamily(u Upstream) string {
 	return FamilyOther
 }
 
-// newUpstreamState holds TLS record cuts back as last resorts. A handshake is
-// all the race can judge, and on 2026-12-30 an Iranian filter let a ClientHello
-// cut into records finish its handshake and then stopped the download after a
-// few tens of kilobytes, unblocked sites included. Such a path must not win
-// while another one answers, however fast its ServerHello comes.
 func newUpstreamState(u Upstream) *upstreamState {
 	s := &upstreamState{Upstream: u, family: methodFamily(u)}
 	s.Late = s.Late || s.family == FamilyTLSRec
 	return s
 }
 
-// familyPrior is the network-level tally for one failure kind: on how many
-// destinations each family won or lost. Counts are per destination, not per
-// connection, so one busy site cannot dominate.
 type familyPrior struct {
 	sites        int
 	wins, losses map[string]int
@@ -247,7 +227,7 @@ const (
 func (pr *familyPrior) add(m map[string]int, family string) {
 	m[family]++
 	pr.updated = time.Now()
-	if m[family] > priorCap { // keep adapting when the filter changes
+	if m[family] > priorCap {
 		for _, t := range []map[string]int{pr.wins, pr.losses} {
 			for f := range t {
 				t[f] /= 2
@@ -257,8 +237,6 @@ func (pr *familyPrior) add(m map[string]int, family string) {
 	}
 }
 
-// best is the family that keeps winning against this kind: enough distinct
-// destinations, more wins than losses, and strictly ahead of every other.
 func (pr *familyPrior) best() string {
 	if pr == nil {
 		return ""
@@ -289,14 +267,10 @@ func (p *Proxy) priorLocked(kind FailureKind) *familyPrior {
 	return pr
 }
 
-// priorsApply: protected destinations keep their exact behaviour; priors
-// only reorder an open race.
 func (p *Proxy) priorsApplyLocked(host string) bool {
 	return !p.exitOnly(host)
 }
 
-// noteFailureLocked attaches a classified failure to the destination. The
-// plain route's failure is the most truthful description of the filter.
 func (p *Proxy) noteFailureLocked(m *destinationMemory, u *upstreamState, host string, kind FailureKind) {
 	if !kind.informative() || !p.priorsApplyLocked(host) {
 		return
@@ -313,9 +287,6 @@ func (p *Proxy) noteFailureLocked(m *destinationMemory, u *upstreamState, host s
 	m.failed[u.family] = true
 }
 
-// creditLocked credits the winning family once per destination (and again
-// only when a different family takes over), plus a loss for each family that
-// failed there.
 func (p *Proxy) creditLocked(m *destinationMemory, u *upstreamState, host string) {
 	if m.kind == KindNone || m.winner != u.Name || m.credited == u.family || !p.priorsApplyLocked(host) {
 		return
@@ -334,9 +305,6 @@ func (p *Proxy) creditLocked(m *destinationMemory, u *upstreamState, host string
 	m.credited = u.family
 }
 
-// priorFamily is the family to try first for a destination that just showed
-// kind, or "" when the network has no clear lesson or the destination already
-// has its own winner.
 func (p *Proxy) priorFamily(host, port string, kind FailureKind) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -346,16 +314,12 @@ func (p *Proxy) priorFamily(host, port string, kind FailureKind) string {
 	if m := p.memoryLocked(host, port); m != nil && m.winner != "" {
 		return ""
 	}
-	// A learned record cut would jump its place as a last resort.
 	if family := p.priors[kind].best(); family != FamilyTLSRec {
 		return family
 	}
 	return ""
 }
 
-// FilteringSummary describes, per failure kind seen on this network, which
-// method family wins, e.g. "SNI reset: fake/low-TTL wins (5/6 sites); IP block:
-// exit only (3 sites)". Empty until something was learned.
 func (p *Proxy) FilteringSummary() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -402,7 +366,7 @@ func summarizePriors(priors map[FailureKind]*familyPrior) string {
 		switch {
 		case len(fams) == 0:
 			line = fmt.Sprintf("no working method yet (%d sites)", sites)
-		case len(fams) == 1 && lost && fams[0] == FamilyExit: // no local method works here
+		case len(fams) == 1 && lost && fams[0] == FamilyExit:
 			line = fmt.Sprintf("%s only (%d sites)", familyLabel(fams[0]), pr.wins[fams[0]])
 		case pr.best() != "":
 			line = fmt.Sprintf("%s wins (%d/%d sites)", familyLabel(fams[0]), pr.wins[fams[0]], max(sites, pr.wins[fams[0]]))

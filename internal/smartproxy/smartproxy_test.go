@@ -21,7 +21,6 @@ func clientHello() []byte {
 	return append(rec, body...)
 }
 
-// serverHello answers with a TLS handshake record header plus payload.
 var serverHello = func() []byte {
 	body := append([]byte{3, 3}, make([]byte, 32)...)
 	body = append(body, 0, 0, 0x2f, 0) // session ID, cipher suite, compression
@@ -198,7 +197,6 @@ func TestStoppingProxyClosesActiveSOCKSTunnel(t *testing.T) {
 	}
 }
 
-// destination replies to any first bytes with a ServerHello-looking record.
 func destination(t *testing.T) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -224,8 +222,6 @@ func destination(t *testing.T) string {
 	return l.Addr().String()
 }
 
-// fakeSocks is a SOCKS5 upstream. forward=false simulates a path where the
-// connection is accepted but killed once the ClientHello arrives.
 func fakeSocks(t *testing.T, dest string, forward bool, hits *atomic.Int32) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -249,7 +245,7 @@ func fakeSocks(t *testing.T, dest string, forward bool, hits *atomic.Int32) stri
 				if !forward {
 					buf := make([]byte, 4096)
 					_, _ = c.Read(buf)
-					return // dropped: no server response
+					return
 				}
 				d, err := net.Dial("tcp", dest)
 				if err != nil {
@@ -279,8 +275,6 @@ func startProxy(t *testing.T, ups []Upstream) (*Proxy, string) {
 	return p, l.Addr().String()
 }
 
-// viaProxy opens a SOCKS5 connection to the proxy, sends flight and returns
-// whatever comes back before the deadline.
 func viaProxy(t *testing.T, proxy, host, port string, flight []byte) []byte {
 	t.Helper()
 	c, err := net.Dial("tcp", proxy)
@@ -305,7 +299,6 @@ func TestRaceSkipsBlockedPathAndLearnsWinner(t *testing.T) {
 	var blockedHits, goodHits atomic.Int32
 	blocked := fakeSocks(t, dest, false, &blockedHits)
 	good := fakeSocks(t, dest, true, &goodHits)
-	// The blocked path is listed first, so the first connection must replay.
 	p, addr := startProxy(t, []Upstream{{Name: "blocked", Addr: blocked}, {Name: "good", Addr: good}})
 	host, port, _ := net.SplitHostPort(dest)
 
@@ -319,8 +312,6 @@ func TestRaceSkipsBlockedPathAndLearnsWinner(t *testing.T) {
 	if got := viaProxy(t, addr, "site.example", port, clientHello()); !bytes.Equal(got, serverHello) {
 		t.Fatalf("second connection got %x", got)
 	}
-	// With the winner remembered the blocked path is not tried first; it may
-	// join after the stagger but the good path answers immediately.
 	if now := blockedHits.Load(); now > before+1 {
 		t.Fatalf("blocked path retried too often: %d -> %d", before, now)
 	}
@@ -505,7 +496,6 @@ func TestFallbackDoesNotAccumulateSerialDelays(t *testing.T) {
 		ups = append(ups, Upstream{Name: fmt.Sprintf("dead%d", i), Addr: fakeSocks(t, dest, false, &hits[i])})
 	}
 	ups = append(ups, Upstream{Name: "good", Addr: fakeSocks(t, dest, true, &hits[4])})
-	// One-by-one staggering with this stagger would need 4 * 2s before "good".
 	p, err := New(Config{Upstreams: ups, Stagger: 2 * time.Second, FirstByteTimeout: 1500 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
@@ -542,7 +532,6 @@ func TestOrderPrefersPlainWhenTrackRecordsAreEqualAndDemotesFailingPaths(t *test
 	if got := names(); got[0] != "plain" || got[1] != "external" || got[2] != "cut" {
 		t.Fatalf("static rank order wrong: %v", got)
 	}
-	// Equal success rates must not let an early winner run away with the order.
 	p.record(p.ups[0], "a.example", "443", true, 10*time.Millisecond)
 	p.record(p.ups[2], "a.example", "443", true, 10*time.Millisecond)
 	if got := names(); got[0] != "plain" {
@@ -630,17 +619,14 @@ func TestSoftResolveFallsBackToTheNameWhereHardResolveSkipsThePath(t *testing.T)
 func TestNonTLSUsesOnlyDirectAndExitPathsAndRemembersBlockedDestinations(t *testing.T) {
 	dest := destination(t)
 	var cutHits, exitHits atomic.Int32
-	// A cutting path cannot help a protocol it cannot parse: it must stay unused.
 	cutting := Upstream{Name: "cut", Addr: fakeSocks(t, dest, true, &cutHits), Rank: 2}
 	p, addr := startProxy(t, []Upstream{{Name: "plain", Rank: 0}, cutting})
-	// An exit that joins while the proxy runs.
 	if err := p.Add(Upstream{Name: "exit", Addr: fakeSocks(t, dest, true, &exitHits), Rank: 5, Exit: true}); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.Add(Upstream{Name: "exit", Addr: "127.0.0.1:1"}); err == nil {
 		t.Fatal("duplicate name accepted")
 	}
-	// A destination that refuses direct connections, as one blocked by address does.
 	dead, _ := net.Listen("tcp", "127.0.0.1:0")
 	deadAddr := dead.Addr().String()
 	dead.Close()
@@ -656,7 +642,6 @@ func TestNonTLSUsesOnlyDirectAndExitPathsAndRemembersBlockedDestinations(t *test
 	if exitHits.Load() != 3 {
 		t.Fatalf("exit carried %d of 3 connections", exitHits.Load())
 	}
-	// After the first failure the direct route is no longer tried first.
 	st := p.Stats()
 	for _, s := range st {
 		if s.Name == "plain" && s.Failures != 1 {
@@ -670,7 +655,7 @@ func TestLatePathIsALastResortNotACompetitor(t *testing.T) {
 	var good, late atomic.Int32
 	_, addr := startProxy(t, []Upstream{
 		{Name: "good", Addr: fakeSocks(t, dest, true, &good), Rank: 1},
-		{Name: "late", Addr: fakeSocks(t, dest, true, &late), Rank: 0, Late: true}, // outranks it, yet must wait
+		{Name: "late", Addr: fakeSocks(t, dest, true, &late), Rank: 0, Late: true},
 	})
 	_, port, _ := net.SplitHostPort(dest)
 	for i := 0; i < 3; i++ {
@@ -682,7 +667,6 @@ func TestLatePathIsALastResortNotACompetitor(t *testing.T) {
 		t.Fatalf("the late path competed %d times although a good path answered", late.Load())
 	}
 
-	// When every other path fails, it is tried at once, without waiting for the gate.
 	var bad, last atomic.Int32
 	_, addr2 := startProxy(t, []Upstream{
 		{Name: "bad", Addr: fakeSocks(t, dest, false, &bad), Rank: 1},
@@ -824,7 +808,6 @@ func TestFixedExitReportsConnectFailureBeforeSuccess(t *testing.T) {
 	}
 }
 
-// Loopback test peers use these helpers; production does not.
 func (p *Proxy) hasMemory(host, port string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -832,7 +815,6 @@ func (p *Proxy) hasMemory(host, port string) bool {
 	return m != nil && m.winner != ""
 }
 
-// socksRequest performs the server side of SOCKS5 (no authentication, CONNECT).
 func socksRequest(c net.Conn) (host, port string, err error) {
 	command, host, port, err := socksCommand(c)
 	if err == nil && command != 1 {
@@ -841,7 +823,6 @@ func socksRequest(c net.Conn) (host, port string, err error) {
 	return host, port, err
 }
 
-// Winners returns the preferred upstream per exact host:port (for display only).
 func (p *Proxy) Winners() map[string]string {
 	p.mu.Lock()
 	defer p.mu.Unlock()

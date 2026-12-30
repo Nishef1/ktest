@@ -10,16 +10,6 @@ import (
 	"time"
 )
 
-// Since cloudflare-ech.com was blocked (2026-10-21), the advice for a device
-// without a WARP key is to register once through another working exit: a
-// local proxy of another app (an "exit node"), or with another VPN on.
-// Only a loopback address is accepted, so a typo can never send the
-// registration to a remote host the user did not choose. Aether's --upstream
-// takes SOCKS5 and HTTP proxies (v2.3.2 help).
-
-// ParseEnrollmentProxy normalizes "127.0.0.1:10808", "socks5://127.0.0.1:10808"
-// or "http://127.0.0.1:10809" to an --upstream URL and rejects anything else.
-// A bare host:port means SOCKS5.
 func ParseEnrollmentProxy(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -53,8 +43,6 @@ func ParseEnrollmentProxy(raw string) (string, error) {
 	return scheme + "://" + net.JoinHostPort(ip.String(), port), nil
 }
 
-// ViaProxyRoute is a registration route through a user-chosen local proxy,
-// after checking that something listens there.
 func ViaProxyRoute(ctx context.Context, raw string) (EnrollmentRoute, error) {
 	upstream, err := ParseEnrollmentProxy(raw)
 	if err != nil {
@@ -69,6 +57,4 @@ func ViaProxyRoute(ctx context.Context, raw string) (EnrollmentRoute, error) {
 	return EnrollmentRoute{Label: "your local proxy " + upstream, Args: []string{"--upstream", upstream}, Timeout: 45 * time.Second}, nil
 }
 
-// DirectRoute registers over the device's current network; with another VPN
-// on, that VPN carries it.
 var DirectRoute = EnrollmentRoute{Label: "current network (or another active VPN)", Args: nil, Timeout: 45 * time.Second}

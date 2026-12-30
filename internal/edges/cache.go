@@ -17,16 +17,12 @@ import (
 	"github.com/Nishef1/ktest/internal/probe"
 )
 
-// Verified provider edges are preconnection candidates for a day; a scan of
-// at most this many fastest edges is kept per provider and network.
 const (
 	VerifiedTTL      = 24 * time.Hour
 	maxVerified      = 100
 	maxVerifiedBytes = 128 * 1024
 )
 
-// ScanResult is one scan measurement: only timings and fixed error categories,
-// never response content, headers, resolver diagnostics, URLs, or raw errors.
 type ScanResult struct {
 	IP           string `json:"ip"`
 	TCPMS        int64  `json:"tcp_ms"`
@@ -39,7 +35,6 @@ type ScanResult struct {
 	Error        string `json:"error"`
 }
 
-// ResultOf summarizes a probe of ip as a ScanResult.
 func ResultOf(ip string, r probe.Result) ScanResult {
 	result := ScanResult{IP: ip, TCPMS: r.ConnectMS, TLSMS: r.TLSMS, ElapsedMS: r.ElapsedMS,
 		HTTPStatus: r.Status, TLSVerified: r.TLSVersion != ""}
@@ -78,8 +73,6 @@ func ResultOf(ip string, r probe.Result) ScanResult {
 	return result
 }
 
-// VerifiedCache is the saved scan of one provider on one network. Network is
-// an opaque lowercase-hex key; empty means "any network" (Android's cache).
 type VerifiedCache struct {
 	Provider   string       `json:"provider"`
 	Network    string       `json:"network,omitempty"`
@@ -111,9 +104,6 @@ func verifiedPath(dir, provider, network string, families ...string) (string, bo
 	return filepath.Join(dir, name+".json"), true
 }
 
-// SaveVerified keeps the fastest provider-HTTPS-verified results of a scan.
-// Unverified results are dropped; a scan with none is not saved. Expired
-// caches of other networks are removed so the directory stays small.
 func BetterVerifiedEdge(a, b ScanResult) bool {
 	score := func(r ScanResult) int64 {
 		if r.TCPMS > 0 {
@@ -190,10 +180,6 @@ func pruneVerified(dir string) {
 	}
 }
 
-// LoadVerified returns at most 100 provider-HTTPS-verified edges of this
-// provider measured on this network within VerifiedTTL, fastest first. They
-// are candidates only: callers still verify the actual target before use.
-// A malformed, foreign or stale cache yields nothing.
 func LoadVerified(dir, provider, network string, families ...string) []string {
 	if len(families) > 0 && families[0] != "" {
 		family := families[0]

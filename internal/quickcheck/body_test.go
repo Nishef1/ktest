@@ -19,8 +19,6 @@ func TestTruncatedProbeBodyIsNotGreen(t *testing.T) {
 	}
 }
 
-// A filter that stops a download after the first packets must not be green
-// just because the first 4 KiB arrived.
 func TestLargerReadCatchesAStalledDownload(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", "65536")

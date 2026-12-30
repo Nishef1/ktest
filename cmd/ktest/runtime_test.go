@@ -33,8 +33,6 @@ func TestWaitForPortOutlastsSlowCoreStartup(t *testing.T) {
 	}
 	port := probe.Addr().(*net.TCPAddr).Port
 	probe.Close()
-	// A core that opens its listener late (slow preflight, antivirus scan) must
-	// still be detected: readiness is polling, not a one-shot deadline.
 	go func() {
 		time.Sleep(700 * time.Millisecond)
 		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))

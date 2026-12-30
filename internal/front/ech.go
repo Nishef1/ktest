@@ -13,41 +13,27 @@ import (
 	"time"
 )
 
-// Encrypted Client Hello without DNS.
-//
-// Normally a client learns a site's ECH configuration from a DNS HTTPS record,
-// which is exactly what a poisoned or filtered network denies. But a server
-// that cannot decrypt an ECH extension answers with retry_configs, which the
-// client verifies against the configuration's public name. So ktest sends a
-// well-formed configuration that nobody holds the key to, takes the fresh
-// configuration from the rejection, and handshakes again with it. Cloudflare's
-// public name is cloudflare-ech.com, shared by every site behind it, so one
-// bootstrap serves all of them and the wire only ever shows that name.
-
-// dummyECHConfig builds an ECHConfigList with one X25519/HKDF-SHA256/AES-128-GCM
-// entry for public, whose private key does not exist.
 func dummyECHConfig(public string) []byte {
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
 	return echConfigList(public, key)
 }
 
-// echConfigList encodes a one-entry ECHConfigList for an X25519 public key.
 func echConfigList(public string, key []byte) []byte {
 	id := make([]byte, 1)
 	_, _ = rand.Read(id)
 	var c []byte
 	c = append(c, id[0])
-	c = binary.BigEndian.AppendUint16(c, 0x0020) // DHKEM(X25519, HKDF-SHA256)
+	c = binary.BigEndian.AppendUint16(c, 0x0020)
 	c = binary.BigEndian.AppendUint16(c, uint16(len(key)))
 	c = append(c, key...)
-	c = binary.BigEndian.AppendUint16(c, 4) // one cipher suite: 4 bytes
-	c = binary.BigEndian.AppendUint16(c, 1) // HKDF-SHA256
-	c = binary.BigEndian.AppendUint16(c, 1) // AES-128-GCM
-	c = append(c, 64)                       // maximum_name_length
+	c = binary.BigEndian.AppendUint16(c, 4)
+	c = binary.BigEndian.AppendUint16(c, 1)
+	c = binary.BigEndian.AppendUint16(c, 1)
+	c = append(c, 64)
 	c = append(c, byte(len(public)))
 	c = append(c, public...)
-	c = binary.BigEndian.AppendUint16(c, 0) // no extensions
+	c = binary.BigEndian.AppendUint16(c, 0)
 	var cfg []byte
 	cfg = binary.BigEndian.AppendUint16(cfg, 0xfe0d)
 	cfg = binary.BigEndian.AppendUint16(cfg, uint16(len(c)))
@@ -56,11 +42,8 @@ func echConfigList(public string, key []byte) []byte {
 	return append(list, cfg...)
 }
 
-// echTTL bounds how long an accepted configuration is reused before the
-// next connection relearns it; providers rotate ECH keys (hours, typically).
 const echTTL = time.Hour
 
-// echEntry is a configuration that completed an accepted ECH handshake.
 type echEntry struct {
 	list     []byte
 	accepted time.Time
@@ -77,8 +60,6 @@ func (f *Fronter) echConfig(public string) []byte {
 	return e.list
 }
 
-// storeECH keeps only a configuration that an edge just accepted, never a
-// retry list on its own: a list that does not complete must not stay cached.
 func (f *Fronter) storeECH(public string, list []byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -96,8 +77,6 @@ func (f *Fronter) forgetECH(public string, list []byte) {
 	}
 }
 
-// tryECH reaches name through an ECH service. connect opens a fresh TCP
-// connection to an edge address each time it is called.
 func (f *Fronter) tryECH(ctx context.Context, fr Front, name string, protos []string, connect func() (net.Conn, error)) (net.Conn, error) {
 	list := f.echConfig(fr.ECH)
 	if list == nil {
@@ -139,8 +118,6 @@ func (f *Fronter) tryECH(ctx context.Context, fr Front, name string, protos []st
 		var rej *tls.ECHRejectionError
 		// RFC 9849: never accept a second retry_config after the retry.
 		if errors.As(err, &rej) && len(rej.RetryConfigList) > 0 && round == 0 {
-			// A cached list the edge no longer holds is replaced only once
-			// the retry is accepted (stored above).
 			f.forgetECH(fr.ECH, list)
 			list = rej.RetryConfigList
 			continue
@@ -149,8 +126,6 @@ func (f *Fronter) tryECH(ctx context.Context, fr Front, name string, protos []st
 	}
 }
 
-// shuffled returns a copy of s in random order, so that one dead hint does not
-// stay first for every connection.
 func shuffled(s []string) []string {
 	out := append([]string(nil), s...)
 	mrand.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
@@ -175,18 +150,12 @@ var echBootstrap struct {
 	edge     string
 	err      error
 	at       time.Time
-	inflight chan struct{} // closed when the running fetch has stored its result
+	inflight chan struct{}
 	fetch    func(context.Context) ([]byte, string, error)
 }
 
-// echBootstrapBudget bounds the shared fetch itself: three edges, 5s each.
 const echBootstrapBudget = 16 * time.Second
 
-// SharedCloudflareECH is FetchCloudflareECH with the shared result above. The
-// fetch runs on its own deadline and stores its answer even when this caller
-// stops waiting: a direct Cloudflare ECH retry-config bootstrap that times out
-// otherwise outlasts every short caller and is never remembered.
-// Explicit diagnostics call FetchCloudflareECH to measure afresh.
 func SharedCloudflareECH(ctx context.Context) ([]byte, string, error) {
 	echBootstrap.Lock()
 	age := time.Since(echBootstrap.at)
@@ -231,12 +200,6 @@ func SharedCloudflareECH(ctx context.Context) ([]byte, string, error) {
 	return nil, "", echBootstrap.err
 }
 
-// FetchCloudflareECH asks a Cloudflare edge address for the current ECH
-// configuration without any DNS: a dummy configuration is rejected and the
-// edge answers with the real one. It returns the configuration (the wire
-// ECHConfigList, which is what DNS HTTPS records and Aether's --ech carry) and
-// the address that answered, which can be reused as an address that is known to
-// be reachable.
 func FetchCloudflareECH(ctx context.Context) ([]byte, string, error) {
 	var hints []string
 	for _, f := range DefaultFamilies() {
@@ -276,9 +239,6 @@ func FetchCloudflareECH(ctx context.Context) ([]byte, string, error) {
 	return nil, "", last
 }
 
-// DialECH opens a verified TLS connection to name through Cloudflare's ECH, from
-// ktest itself (no certificate on anyone's side, no proxy): the way to reach a
-// Cloudflare-hosted service such as cloudflare-dns.com without DNS.
 func (f *Fronter) DialECH(ctx context.Context, name string, protos []string) (net.Conn, error) {
 	var hints []string
 	for _, fam := range f.cfg.Families {

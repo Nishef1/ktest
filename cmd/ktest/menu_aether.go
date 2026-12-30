@@ -182,8 +182,6 @@ func (t *terminal) tlsChoiceSummary() string {
 	return summary
 }
 
-// aetherTLSMenu sets F&F (fingerprint, fragment) and the MASQUE server name.
-// Auto, the default, is measured per network; a fixed value is used as given.
 func (t *terminal) aetherTLSMenu(in *input) bool {
 	message := ""
 	for {

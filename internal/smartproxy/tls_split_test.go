@@ -9,11 +9,11 @@ import (
 
 func testClientHello(sni string) []byte {
 	var body bytes.Buffer
-	body.Write([]byte{0x03, 0x03}) // legacy_version
-	body.Write(make([]byte, 32))   // random
-	body.WriteByte(0)              // session_id len
+	body.Write([]byte{0x03, 0x03})
+	body.Write(make([]byte, 32))
+	body.WriteByte(0)
 	body.Write([]byte{0x00, 0x02, 0x13, 0x01})
-	body.Write([]byte{0x01, 0x00}) // compression
+	body.Write([]byte{0x01, 0x00})
 
 	listLen := 1 + 2 + len(sni)
 	extLen := 4 + 2 + listLen

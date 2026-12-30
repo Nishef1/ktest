@@ -17,8 +17,6 @@ func probeTorExit(ctx context.Context, socks string) error {
 	return egresscheck.ProbeTorExit(ctx, socks)
 }
 
-// carriedTorArgs starts a local anti-DPI carrier fed by source and routes the
-// Tor-only core through it.
 func carriedTorArgs(ctx context.Context, args []string, source *smartproxy.Proxy) ([]string, *connectionsession.Session, error) {
 	carrier, err := connectionsession.StartLocalCarrier(ctx, source)
 	if err != nil {
@@ -55,8 +53,6 @@ func startTor(ctx context.Context, o connectOptions, p *smartproxy.Proxy, t *ter
 	args := []string{"--tor-only", "--bind", fmt.Sprintf("127.0.0.1:%d", torOnlyPort), "--log-level", "warn"}
 	stopCarrier := func() {}
 	if o.carrierSource != nil {
-		// Tor's bridges dial through the local anti-DPI carrier; the exit
-		// is still verified as Tor below before anything is registered.
 		carried, carrier, err := carriedTorArgs(torCtx, args, o.carrierSource)
 		if err != nil {
 			t.Note("Tor: local anti-DPI carrier unavailable (%v); dialing directly", err)

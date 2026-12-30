@@ -11,11 +11,6 @@ import (
 	"time"
 )
 
-// DefaultProfiles is the shipped list; profiles/aether-profiles.txt
-// replaces it. {ECH} and {ECHIP} are an ECH configuration and a Cloudflare edge
-// address that ktest fetched itself, with no DNS: they make the calls to the
-// WARP API (the key) possible where the API's name is filtered. A line that uses
-// them is skipped when they could not be fetched.
 const DefaultProfiles = `# Aether profiles, one per line:  label | flags
 # ktest adds the loopback bind address, identity files and registration answers.
 # Community reports on 2026-10-21 say cloudflare-ech.com SNI is filtered on some
@@ -73,10 +68,6 @@ func (p Profile) Has(flag string) bool {
 
 func (p Profile) Psiphon() bool { return p.Has("--psiphon-only") }
 
-// ChainFlag is "--psiphon" or "--tor" for a profile that runs Psiphon or Tor
-// inside its WARP tunnel (Aether first, as Oblivion's "psiphon" mode does), or
-// "" for every other profile. The chain's exit is its own bind address, not the
-// WARP proxy on --bind.
 func (p Profile) ChainFlag() string {
 	switch {
 	case p.Has("--psiphon") && !p.Psiphon():
@@ -87,8 +78,6 @@ func (p Profile) ChainFlag() string {
 	return ""
 }
 
-// ParseProfiles reads "label | flags" lines, substituting the ECH
-// placeholders and dropping lines that need what is not available.
 func ParseProfiles(text, ech, ip string) ([]Profile, error) {
 	var out []Profile
 	seen := map[string]bool{}
@@ -150,8 +139,6 @@ func UsesMASQUE(method string) bool {
 	}
 }
 
-// Method is the profile's method id. A chain (Psiphon or Tor inside WARP) has
-// its own id; Transport is the WARP transport underneath it.
 func (p Profile) Method() string {
 	switch p.ChainFlag() {
 	case "--psiphon":
@@ -162,7 +149,6 @@ func (p Profile) Method() string {
 	return p.Transport()
 }
 
-// Transport is the tunnel, Psiphon or Tor transport the profile starts with.
 func (p Profile) Transport() string {
 	suffix := "-h3"
 	if p.Has("--h2") || p.Has("--http2") {
@@ -263,8 +249,6 @@ func (p Profile) ID() string {
 		if (flag == "--ech" || flag == "--api-address") && i+1 < len(args) {
 			args[i+1] = "<discovered>"
 		}
-		// The MASQUE name and fragment ranges are measured per network
-		// (tlsshape); a new measurement keeps the profile's history.
 		if (flag == "--masque-sni" || flag == "--fragment-size" || flag == "--fragment-delay") && i+1 < len(args) {
 			args[i+1] = "<tuned>"
 		}
@@ -291,10 +275,6 @@ func (p Profile) ID() string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// FilterMethodForMode is FilterMethod plus the Psiphon rule: plain Psiphon does
-// not connect from Iran, so Auto in Psiphon mode uses Psiphon through WARP
-// (checked from an Iranian line: up in about 3 s) and the CDN-fronted profiles.
-// The plain profile stays reachable as an explicit method.
 func FilterMethodForMode(profiles []Profile, method, mode string) []Profile {
 	if mode == "psiphon" && (method == "" || method == "auto") {
 		var auto []Profile
@@ -384,7 +364,7 @@ func IndependentProfilesFirst(profiles []Profile) []Profile {
 	}
 	family := func(p Profile) string {
 		if p.ChainFlag() != "" {
-			return "chain" // Psiphon or Tor inside WARP: Aether first
+			return "chain"
 		}
 		if p.Psiphon() {
 			return "psiphon"
@@ -418,7 +398,6 @@ func IndependentProfilesFirst(profiles []Profile) []Profile {
 		}
 		return false
 	}
-	// Aether (WARP) first, then Psiphon (through WARP before alone), then Tor.
 	kinds := []string{"warp", "chain", "psiphon", "tor"}
 	for _, kind := range kinds {
 		if family(profiles[0]) != kind {
@@ -466,9 +445,6 @@ func DocumentedOptions(help string) map[string]bool {
 	return known
 }
 
-// RunArgs is the full command line of a profile on a local port. Every
-// prompt Aether would ask has a flag here, so it never waits for input; flags
-// the profile sets itself are not repeated.
 func RunArgs(p Profile, port int, stateDir string) []string {
 	args := append([]string(nil), p.Args...)
 	has := func(flags ...string) bool {
@@ -490,14 +466,10 @@ func RunArgs(p Profile, port int, stateDir string) []string {
 			args = append(args, "--startup-secs", "45")
 		}
 		if !has("--quick-reconnect", "--no-quick-reconnect") {
-			// As in PattNG, revalidate the core's remembered endpoints first.
-			// Failed cached peers fall back to scanning; they never prove an exit.
 			args = append(args, "--quick-reconnect")
 		}
 	}
 	if !has("--log-level", "--verbose") {
-		// Scan/selection milestones are INFO in the pinned core. WARN alone
-		// leaves a healthy but unfinished scan with an empty diagnostic log.
 		args = append(args, "--log-level", "info")
 	}
 	return append(args,
@@ -508,9 +480,6 @@ func RunArgs(p Profile, port int, stateDir string) []string {
 	)
 }
 
-// AttemptTimeout includes one complete native gateway scan, subsequent tunnel
-// startup and a readiness margin. --startup-secs only starts AFTER selection.
-// Native retries may continue beyond this bound; timeout is not proof of blocking.
 func AttemptTimeout(p Profile) time.Duration {
 	if p.Has("--tor-only") {
 		return 7 * time.Minute
@@ -538,8 +507,6 @@ func AttemptTimeout(p Profile) time.Duration {
 	return scanTimeout(p) + startup + 20*time.Second
 }
 
-// These scan deadlines come from v2.3.1 prober.rs / wg_prober.rs, the core
-// pinned by PattNG and KTest. Forced peers skip discovery in that core.
 func scanTimeout(p Profile) time.Duration {
 	wg := p.Transport() == "wireguard" || p.Transport() == "wiw"
 	if p.Has("--peer") || (wg && p.Has("--wg-peer")) {

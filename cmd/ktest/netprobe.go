@@ -14,8 +14,6 @@ import (
 	"github.com/Nishef1/ktest/internal/smartproxy"
 )
 
-// cutConn routes the first Write (the ClientHello) through a cutting family,
-// so a normal crypto/tls handshake exercises that family.
 type cutConn struct {
 	net.Conn
 	send func(net.Conn, []byte) error
@@ -33,8 +31,6 @@ func (c *cutConn) Write(p []byte) (int, error) {
 	return c.Conn.Write(p)
 }
 
-// handshake opens ip:443, sends the ClientHello cut by send (nil = untouched)
-// and requires a certificate-verified TLS handshake for sni.
 func handshake(ctx context.Context, ip, sni string, send func(net.Conn, []byte) error) error {
 	d := net.Dialer{Timeout: 5 * time.Second}
 	raw, err := d.DialContext(ctx, "tcp", net.JoinHostPort(ip, "443"))
@@ -72,8 +68,6 @@ func shortErr(err error) string {
 	return s
 }
 
-// systemDNS asks the operating system's resolver and says whether the answer is
-// a private block-page address, which is what a poisoning resolver returns.
 func systemDNS(ctx context.Context, host string) (ip string, poisoned bool, err error) {
 	rctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
@@ -87,7 +81,6 @@ func systemDNS(ctx context.Context, host string) (ip string, poisoned bool, err 
 	return ips[0].String(), smartproxy.Bogus(ips[0]), nil
 }
 
-// netReport is what the network characterization measured.
 type netReport struct {
 	dns         []dnsRow
 	doh         []string
@@ -95,25 +88,19 @@ type netReport struct {
 	googleIP    string
 	families    []string
 	snis        []string
-	cells       [][]error // [sni][family]
+	cells       [][]error
 	verdict     tone
 	verdictText string
 }
 
 type dnsRow struct {
 	host, ip string
-	state    string // ok, poisoned, none
+	state    string
 	err      string
 }
 
-// probeNetwork characterizes the current network without any proxy: what the
-// resolver returns, whether the usual DoH endpoints are reachable, and which
-// ClientHello shapes get through to Google for an unblocked and a blocked SNI.
-// It uses one connection per cell and sends no HTTP. step is told when each of
-// the three stages is done.
 func probeNetwork(ctx context.Context, step func(done int)) netReport {
 	var r netReport
-	// 1. What the system resolver says.
 	for _, host := range []string{"www.google.com", "www.youtube.com", "example.org"} {
 		ip, poisoned, err := systemDNS(ctx, host)
 		switch {
@@ -130,7 +117,6 @@ func probeNetwork(ctx context.Context, step func(done int)) netReport {
 	}
 	step(1)
 
-	// 2. Encrypted DNS by IP literal: reachable at all, no DNS needed.
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	for _, ep := range smartproxy.DefaultDoH {
@@ -154,7 +140,6 @@ func probeNetwork(ctx context.Context, step func(done int)) netReport {
 	sort.Strings(r.doh)
 	step(2)
 
-	// 3. ClientHello shapes to Google, unblocked vs blocked SNI.
 	if r.googleIP == "" {
 		r.verdict, r.verdictText = toneWarn, "No usable address for www.google.com, so ClientHello shapes could not be compared."
 		step(3)
@@ -214,7 +199,6 @@ func probeNetwork(ctx context.Context, step func(done int)) netReport {
 	return r
 }
 
-// print renders the report.
 func (r netReport) print(u *term) {
 	for _, d := range r.dns {
 		switch d.state {

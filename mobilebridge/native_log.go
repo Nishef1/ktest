@@ -9,9 +9,6 @@ import (
 	"github.com/Nishef1/ktest/internal/aether"
 )
 
-// stageLog keeps the last few warnings of the native core, with addresses and
-// identifiers removed, so a failed start can say which stage broke (WARP API,
-// gateway scan, Psiphon) without exposing raw core output.
 type stageLog struct {
 	mu            sync.Mutex
 	partial       []byte
@@ -147,8 +144,6 @@ func (l *stageLog) last() string {
 	return l.lines[len(l.lines)-1]
 }
 
-// NativeLog returns redacted warnings and allowlisted milestones of the last native core
-// (Aether, Psiphon or Tor), newest last, one per line.
 func NativeLog() string {
 	nativeLogMu.Lock()
 	l := nativeLog

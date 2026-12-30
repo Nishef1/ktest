@@ -26,9 +26,6 @@ func TestModeCatalogIsUniqueAndFaithfulToCLI(t *testing.T) {
 	}
 }
 
-// No site is singled out in any mode: AI and TikTok route like the rest.
-// Psiphon and Tor send everything through their exit; Aether carries
-// everything on any working exit, and so does Windscribe through Aether.
 func TestConfigureMatchesCLIForAllModes(t *testing.T) {
 	for _, id := range []string{"balanced", "fast", "windscribe", "windscribe-aether", "aether", "psiphon", "tor"} {
 		var cfg smartproxy.Config
@@ -57,8 +54,6 @@ func TestConfigureMatchesCLIForAllModes(t *testing.T) {
 	}
 }
 
-// Exit modes start with no upstream: their exits (WARP, Psiphon, Tor) join
-// once found. Each must still build a proxy, or connect stops at once.
 func TestExitModesStartWithoutUpstreams(t *testing.T) {
 	for _, id := range []string{"aether", "windscribe-aether", "psiphon", "tor"} {
 		var cfg smartproxy.Config

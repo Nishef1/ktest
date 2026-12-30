@@ -168,11 +168,6 @@ func probeUploadWithClient(ctx context.Context, client *http.Client, cfg UploadP
 		}
 	}()
 
-	// Per-chunk stall watchdog: once bytes are flowing, a gap longer than
-	// StallTimeout means the path stopped accepting upload data. Before the
-	// first chunk, allow a longer grace for dial/TLS through a tunnel. After
-	// the last chunk it stops: socket buffers can hold the whole body while a
-	// slow link drains them, so only TotalTimeout bounds the wait for an answer.
 	var stalled atomic.Bool
 	stopWatchdog := make(chan struct{})
 	go func() {

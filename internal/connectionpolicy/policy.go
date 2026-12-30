@@ -18,7 +18,6 @@ type Mode struct {
 	Details    string `json:"details,omitempty"`
 }
 
-// allModes is every CLI mode with its shared title, in terminal order.
 func allModes() []Mode {
 	return []Mode{
 		{"balanced", "Balanced", "Local routes first; automatic Aether / Psiphon / Tor fallback", true,
@@ -54,10 +53,6 @@ func allModes() []Mode {
 	}
 }
 
-// AndroidModes is what the phone offers: the CLI modes that actually work
-// there, with the terminal's names and order. Windscribe needs the desktop
-// bridge and its own app's cooperation, so it is not listed at all rather
-// than shown as a disabled card.
 func AndroidModes() []Mode {
 	byID := make(map[string]Mode)
 	for _, m := range allModes() {
@@ -97,8 +92,6 @@ func Configure(id string, cfg *smartproxy.Config) {
 	case "balanced", "fast":
 		cfg.MaxParallel = 6
 		cfg.RecoverPinnedExit = true
-		// A short head start: the learned or tested first choice usually
-		// answers at once, and otherwise the next methods are already racing.
 		if cfg.Stagger == 0 || cfg.Stagger > 200*time.Millisecond {
 			cfg.Stagger = 200 * time.Millisecond
 		}
@@ -114,10 +107,6 @@ func Configure(id string, cfg *smartproxy.Config) {
 		cfg.RejectExits = true
 		cfg.LocalOnly = true
 	case "aether", "windscribe-aether":
-		// Like PattNG: a working WARP carries every destination, wherever
-		// its IP geolocates. No site is singled out; the user decides.
-		// Windscribe through Aether has no direct path at all: its OpenVPN
-		// rides the WARP carrier, which Windscribe then wraps.
 		cfg.ExitRequired = func(string) bool { return true }
 		cfg.FixedExit = id == "aether"
 	case "psiphon", "tor", "lantern", "mozilla":

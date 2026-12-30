@@ -46,7 +46,6 @@ func TestFilteredResolverFallsBackToTheProvidersInventory(t *testing.T) {
 			t.Fatalf("dialed %s outside the provider inventory", addr)
 		}
 	}
-	// A host only its own servers can serve never gets a stand-in edge.
 	_, _ = f.try(context.Background(), fam, Front{SNI: "front.example"}, "video.site.example", []string{"h2"})
 	mu.Lock()
 	defer mu.Unlock()

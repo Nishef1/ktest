@@ -25,7 +25,7 @@ func connectionCoverage(o connectOptions) string {
 }
 
 const (
-	ModeBalanced         ConnectionMode = "balanced"          // local routes first, exits on demand
+	ModeBalanced         ConnectionMode = "balanced"
 	ModeFast             ConnectionMode = "fast"              // fastest usable; identity may change
 	ModeWindscribe       ConnectionMode = "windscribe"        // bootstrap, real VPN is external
 	ModeWindscribeAether ConnectionMode = "windscribe-aether" // explicit WARP carrier for OpenVPN TCP
@@ -52,9 +52,6 @@ func (m ConnectionMode) allowsXray() bool {
 	return !m.exitOnly()
 }
 
-// tunUDP: in Aether every destination rides an exit, and Aether relays SOCKS5
-// UDP ASSOCIATE through the tunnel, so the system tunnel sends UDP there
-// instead of rejecting it. Other modes have no guaranteed UDP-capable exit.
 func (m ConnectionMode) tunUDP() bool { return m == ModeAether }
 
 func (m ConnectionMode) isWindscribe() bool { return m == ModeWindscribe || m == ModeWindscribeAether }

@@ -23,13 +23,6 @@ import (
 	"github.com/Nishef1/ktest/internal/aether"
 )
 
-// The WARP exit is the one path that does not depend on what a site's CDN
-// accepts: Aether (an open-source Rust core, AGPL-3.0, run as a separate
-// process like Xray and ByeDPI) tunnels MASQUE over HTTP/2 to Cloudflare WARP
-// and serves SOCKS5. Traffic that uses it leaves from a Cloudflare address, so
-// destinations that are blocked by address (Telegram) and sites that no front
-// reaches open too. It is opt-in because it registers a free, anonymous WARP
-// identity on this PC and sends the traffic that uses it through Cloudflare.
 const aetherBasePort = 10830
 
 var aetherVersion = aether.DesktopVersion()
@@ -48,7 +41,6 @@ func aetherHasModernCLI(ctx context.Context, binary string) bool {
 		bytes.Contains(output, []byte("--masque-sni"))
 }
 
-// warpDir keeps the WARP identity per user, never in the portable folder.
 func warpDir() string {
 	if d := os.Getenv("KTEST_WARP_DIR"); d != "" {
 		return d
@@ -260,8 +252,6 @@ func fetchAether(ctx context.Context, url, sha, base string) error {
 	}
 	target := aetherVersionDir(base)
 	if _, err := os.Stat(target); err == nil && !aetherVersionReady(base) {
-		// An incomplete or differently pinned generation would otherwise block
-		// every later install; move it aside (never delete it) first.
 		_ = os.Rename(target, fmt.Sprintf("%s.incomplete-%s", target, time.Now().Format("20060102-150405")))
 	}
 	if err := os.Rename(stage, target); err != nil {
@@ -313,9 +303,6 @@ func extractZipFile(f *zip.File, dest string) error {
 	return fmt.Errorf("refusing non-regular or oversized Aether archive entry %s", f.Name)
 }
 
-// warpEnable makes the WARP exit available: the core, then the identity.
-// via, when set, is a local SOCKS5 proxy of another app (an exit node) to
-// register through first; see aether.ParseEnrollmentProxy.
 func warpEnable(ctx context.Context, u *term, base, proxy, via string) int {
 	var viaRoute *enrollmentRoute
 	if via != "" {
@@ -351,8 +338,6 @@ func warpEnable(ctx context.Context, u *term, base, proxy, via string) int {
 	_, wgErr := os.Stat(wireguardIdentityFile())
 	if errors.Is(masqueErr, os.ErrNotExist) || errors.Is(wgErr, os.ErrNotExist) {
 		if viaRoute != nil {
-			// The user's own exit first; with ECH blocked it is the route
-			// most likely to reach the WARP API.
 			routes = append(routes, *viaRoute)
 		}
 		routes = append(routes, enrollmentRoutes(ctx, base, proxy, "", "")...)
@@ -466,7 +451,6 @@ const warpUsage = `usage: ktest warp [-enable | -upgrade | -disable | -backup FI
   -restore    restore missing valid identities; never overwrite current keys
 `
 
-// runWarp is `ktest warp`.
 func runWarp(args []string) int {
 	fs := flag.NewFlagSet("warp", flag.ContinueOnError)
 	base := fs.String("base", defaultBase(), "")
@@ -511,8 +495,6 @@ func runWarp(args []string) int {
 	return 0
 }
 
-// setup is the menu screen for the two optional pieces: the certificate that
-// enables domain fronting and the WARP exit.
 func (t *terminal) setup(base string, in *input) bool {
 	u := t.ui
 	message := ""

@@ -15,9 +15,6 @@ func overMasque(p aether.Profile) bool {
 	return aether.UsesMASQUE(p.Transport())
 }
 
-// chosenSNI is the name the profiles carry: the user's single name, else the
-// measured best of the user's list or of the built-in candidates, else the
-// first of the user's list; "" leaves the core's default.
 func chosenSNI(o Options, r *Result) string {
 	if o.SNI != Auto && !strings.Contains(o.SNI, ",") {
 		return o.SNI
@@ -42,13 +39,6 @@ func chosenSNI(o Options, r *Result) string {
 	return ""
 }
 
-// Apply gives Aether's MASQUE profiles the chosen server name, fragment range
-// and fingerprint. With the fingerprint left to auto, every direct MASQUE
-// HTTP/2 profile keeps the core's Chrome hello and gains an F&F twin with the
-// measured best other fingerprint (Patterniha's semi-python when nothing was
-// measured); WithExitNodesOptions then gives the twin the tlshello-0-len mask, which
-// is F&F exactly as Patterniha publishes it for MASQUE H2. ECH profiles keep
-// their name: with ECH the visible name is the ECH key's, not --masque-sni.
 func Apply(profiles []aether.Profile, o Options, r *Result) []aether.Profile {
 	manifest, err := aether.AndroidBundleManifest()
 	modern := err == nil && SupportsModernCore(manifest.Version)
@@ -364,7 +354,6 @@ func applyProfiles(profiles []aether.Profile, o Options, r *Result, multiSNI boo
 		twin := q
 		twin.Label += ", F&F " + altFP.Name
 		twin.Args = append(append([]string(nil), q.Args...), altFP.Args()...)
-		// The network answered the twin and not Chrome: try the twin first.
 		if r != nil && predict(*r, q) == predictFail && predict(*r, twin) == predictPass {
 			emit(twin)
 			emit(q)
@@ -443,8 +432,6 @@ const (
 	predictFail
 )
 
-// shapeOf is the measured shape a profile's MASQUE hello would have, or false
-// when the calibration does not model it (HTTP/3, ECH, KTest's own carrier).
 func shapeOf(p aether.Profile) (Shape, bool) {
 	switch p.Transport() {
 	case "masque-h2", "gool-h2", "mim-h2":
@@ -497,9 +484,6 @@ func predict(r Result, p aether.Profile) int {
 	return predictFail
 }
 
-// Order puts the profiles whose hello this network answered first, those it
-// did not last, and keeps every other order. Per-network measurements of real
-// tunnels are applied after this and override it.
 func Order(profiles []aether.Profile, r *Result) []aether.Profile {
 	if r == nil || !r.Reached() {
 		return profiles

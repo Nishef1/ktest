@@ -26,7 +26,6 @@ func fileOK(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-// runDoctor is `ktest doctor`: diagnose, change nothing.
 func runDoctor(args []string) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	base := fs.String("base", defaultBase(), "portable folder holding cores/ and profiles/")
@@ -51,9 +50,6 @@ func runDoctor(args []string) int {
 	return 0
 }
 
-// runDoctorMode inspects the package and the network without starting a core or
-// changing anything, and says which layer to look at first. It reports whether
-// a blocking problem was found.
 func runDoctorMode(ctx context.Context, u *term, base string, noNet bool, mode ConnectionMode) (failed bool) {
 	return runDoctorModeUpload(ctx, u, base, noNet, mode, false, false)
 }
@@ -85,7 +81,6 @@ func runDoctorModeUpload(ctx context.Context, u *term, base string, noNet bool, 
 		return name
 	}
 
-	// 1. Package contents.
 	section("Package")
 	xray := filepath.Join(cores, exeName("xray"))
 	needs := []struct{ name, path string }{
@@ -142,7 +137,6 @@ func runDoctorModeUpload(ctx context.Context, u *term, base string, noNet bool, 
 		}
 	}
 
-	// 2. Local ports.
 	section("Local ports")
 	for _, p := range []struct {
 		port int
@@ -205,7 +199,6 @@ func runDoctorModeUpload(ctx context.Context, u *term, base string, noNet bool, 
 		return failed
 	}
 
-	// 3. The network, measured without any proxy.
 	if !noNet {
 		section("Network")
 		cli, _ := windscribeCLIPath("")
@@ -286,7 +279,6 @@ func runDoctorModeUpload(ctx context.Context, u *term, base string, noNet bool, 
 		u.Note("Network checks skipped (-no-net).")
 	}
 
-	// Result.
 	if ctx.Err() != nil {
 		u.Note("Diagnostics cancelled.")
 		return failed
@@ -317,8 +309,6 @@ func activeKtestTUNs() []string {
 	return names
 }
 
-// activeVPNAdapters lists up adapters of VPN clients and TUN cores by name.
-// It only reads interfaces; it never runs or wakes a VPN client.
 func activeVPNAdapters() []string {
 	ifaces, _ := net.Interfaces()
 	var names []string

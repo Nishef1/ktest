@@ -1,11 +1,5 @@
 package com.nishef.ktest
 
-// Phase B2: Routes tab. Lives under ui/routes for organization but keeps
-// package com.nishef.ktest (see ConnectPanels.kt header) so the existing
-// internal panels and state classes need no import/visibility changes.
-// The protocol tester sits above a segmented control holding the routing
-// explanation, RouteTargetsPanel and SplitAppsPanel.
-
 import android.content.SharedPreferences
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween

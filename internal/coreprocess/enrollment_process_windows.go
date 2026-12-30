@@ -16,7 +16,7 @@ func KillTree(pid int) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	kill := exec.CommandContext(ctx, "taskkill.exe", "/PID", strconv.Itoa(pid), "/T", "/F")
-	kill.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000} // CREATE_NO_WINDOW
+	kill.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000}
 	_ = kill.Run()
 }
 

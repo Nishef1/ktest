@@ -21,8 +21,6 @@ type Result struct {
 // It only measures this moment's reachability; UDP 53 is not encrypted.
 func CheckGoogleDNS(ctx context.Context) Result {
 	r := Result{}
-	// Both transports are probed at once: on a network that silently drops
-	// 8.8.8.8 the preflight costs one timeout, not two.
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() { defer wg.Done(); r.UDP = check(ctx, "udp", "8.8.8.8:53") }()

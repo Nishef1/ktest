@@ -68,7 +68,6 @@ func (t *terminal) chooseCoverage(in *input) bool {
 	}
 }
 
-// isYes is the one confirmation word: y (or yes) in any case.
 func isYes(answer string) bool {
 	switch strings.ToLower(strings.TrimSpace(answer)) {
 	case "y", "yes":
@@ -77,8 +76,6 @@ func isYes(answer string) bool {
 	return false
 }
 
-// backHint labels the Back row of a list menu: Enter on a list with no stated
-// default always goes back, never starts something.
 const backHint = ""
 
 // Back is available at every submenu prompt; Enter keeps its stated default.

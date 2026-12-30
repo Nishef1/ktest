@@ -29,7 +29,7 @@ type ProtocolEntry struct {
 	IPVersion  string `json:"ip_version"`
 	TargetHost string `json:"-"`
 	TargetAddr string `json:"-"`
-	ProbeKind  string `json:"probe_kind"` // stun, tls, udp, kernel, tcp, none
+	ProbeKind  string `json:"probe_kind"`
 	SNI        string `json:"sni,omitempty"`
 	Note       string `json:"note,omitempty"`
 }
@@ -126,7 +126,6 @@ func ProtocolPingStatus() string {
 	return string(raw)
 }
 
-// CancelProtocolPing cancels any in-flight ping run or real verification.
 func CancelProtocolPing() {
 	protoPingMu.Lock()
 	cancel, verify := protoPingCancel, protoVerifyCancel
@@ -299,7 +298,6 @@ func defaultProtocolProbe(parent context.Context, e ProtocolEntry) ProtocolPingR
 			return baseResult(e, "unreachable", -1, "UDP dial failed")
 		}
 		_ = conn.Close()
-		// Opening a UDP socket sends nothing, so there is no round trip to report.
 		return baseResult(e, "degraded", -1, "UDP cannot be pinged · use Verify")
 
 	case "none":

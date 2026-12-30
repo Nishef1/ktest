@@ -157,8 +157,6 @@ func TestSendHelpersRejectNilConn(t *testing.T) {
 	}
 }
 
-// ExtractClientHelloSNI parses the server_name extension from a single-record
-// TLS ClientHello.
 func ExtractClientHelloSNI(rec []byte) (string, bool) {
 	if len(rec) < 47 || rec[0] != 0x16 || rec[5] != 0x01 {
 		return "", false
@@ -167,7 +165,7 @@ func ExtractClientHelloSNI(rec []byte) (string, bool) {
 	if end > len(rec) {
 		return "", false
 	}
-	p := 43 // record(5) + hs(4) + ver(2) + random(32)
+	p := 43
 	skip := func(n int) bool {
 		if p+n > end {
 			return false

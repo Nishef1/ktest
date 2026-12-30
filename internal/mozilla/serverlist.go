@@ -194,7 +194,6 @@ func ParseServerList(raw []byte) ([]Country, error) {
 	return out, nil
 }
 
-// isCountryCode drops the server list's non-country entries (such as "REC").
 func isCountryCode(cc string) bool {
 	return len(cc) == 2 && cc[0] >= 'a' && cc[0] <= 'z' && cc[1] >= 'a' && cc[1] <= 'z'
 }

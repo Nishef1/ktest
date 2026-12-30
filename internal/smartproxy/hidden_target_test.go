@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// echExtension is an outer (type 0) or inner (type 1) encrypted_client_hello.
 func echExtension(kind byte) []byte {
 	return clientHelloExtension(0xfe0d, append([]byte{kind}, make([]byte, 40)...))
 }
@@ -25,7 +24,7 @@ func dnsResponse(name string, ips ...net.IP) []byte {
 		if data == nil {
 			typ, data = 28, ip.To16()
 		}
-		m = append(m, 0xc0, 12) // compression pointer to the question
+		m = append(m, 0xc0, 12)
 		m = binary.BigEndian.AppendUint16(m, typ)
 		m = append(m, 0, 1, 0, 0, 0, 60)
 		m = binary.BigEndian.AppendUint16(m, uint16(len(data)))
@@ -83,7 +82,6 @@ func TestHiddenECHTargetDecision(t *testing.T) {
 	if p.hiddenTargetProtected("104.18.32.47") {
 		t.Fatal("an address known only for ordinary names was treated as protected")
 	}
-	// A shared CDN address is protected once any protected name used it.
 	p.learnDNS(dnsResponse("chatgpt.com", net.ParseIP("104.18.32.47")))
 	if !p.hiddenTargetProtected("104.18.32.47") {
 		t.Fatal("shared address of a protected name was not protected")
@@ -98,8 +96,6 @@ func TestHiddenECHTargetDecision(t *testing.T) {
 	}
 }
 
-// An address-only ECH connection to a protected service must never take the
-// local path just because its outer SNI is a provider's public name.
 func TestAddressOnlyECHNeverUsesLocalPathForUnknownTarget(t *testing.T) {
 	requested := make(chan string, 4)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -162,7 +158,6 @@ func TestAddressOnlyECHNeverUsesLocalPathForUnknownTarget(t *testing.T) {
 	if !p.exitOnly("104.18.32.47") {
 		t.Fatal("hidden address not held as protected")
 	}
-	// A known ordinary address keeps its normal route.
 	p.learnDNS(dnsResponse("example.org", net.ParseIP("104.18.32.48")))
 	go send([4]byte{104, 18, 32, 48}, helloWithExtensions(append(sniExtension("cloudflare-ech.com"), echExtension(0)...)))
 	select {
@@ -213,8 +208,6 @@ func TestAetherUDPCarrierOnlyForKnownOrdinaryDestinations(t *testing.T) {
 	}
 }
 
-// No exit-only names: the working carrier takes UDP to any
-// destination, addresses included; live test 2026-10-21 found it took none.
 func TestAetherUDPWithoutProtectedNamesUsesCarrier(t *testing.T) {
 	p, err := New(Config{
 		Upstreams:    []Upstream{{Name: "carrier", Addr: "127.0.0.1:9", Exit: true}},

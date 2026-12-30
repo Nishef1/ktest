@@ -10,7 +10,6 @@ import (
 
 func HideConsole(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000} }
 
-// Layout of JOBOBJECT_EXTENDED_LIMIT_INFORMATION (winnt.h).
 type jobIOCounters struct{ a, b, c, d, e, f uint64 }
 
 type jobBasicLimits struct {
@@ -34,14 +33,8 @@ type jobExtendedLimits struct {
 	PeakJobMemoryUsed     uintptr
 }
 
-// job is kept open for the life of the process: when ktest ends for any reason
-// (including its console window being closed or the process being killed),
-// Windows closes the handle and kills every core still running in the job.
 var job syscall.Handle
 
-// KillChildrenOnExit puts ktest into a kill-on-close job object. Child
-// processes started afterwards (Xray, ByeDPI, sing-box) inherit the job, so a
-// crash can no longer leave orphaned cores holding the local ports.
 func KillChildrenOnExit() {
 	kernel := syscall.NewLazyDLL("kernel32.dll")
 	create := kernel.NewProc("CreateJobObjectW")

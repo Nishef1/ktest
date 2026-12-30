@@ -20,10 +20,6 @@ type routeCheck struct {
 	Note      string              `json:"note"`
 }
 
-// CheckRoute tests TLS-verified HTTPS through the actual local SOCKS listener.
-// The Android app runs it after a Fast or Balanced connection, so the sites are
-// tried before the user opens them and the proxy learns which route works; it
-// is bounded and not proof of anonymous or VPN-wide routing.
 func CheckRoute() (string, error) {
 	proxyMu.Lock()
 	if activeProxy == nil {

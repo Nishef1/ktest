@@ -1,9 +1,3 @@
-# THE build workflow: runs on every push to main and by hand. One run builds
-# the Windows ZIP and the Android ARMv8 APK together.
-# One run, one version: builds the Android ARMv8 preview APK and the Windows
-# portable ZIP in parallel (the same workflows that run on push, called with an
-# explicit version), then lists both files. Optionally keeps them in a draft
-# prerelease so they do not expire with the Actions artifacts (14 days).
 name: "Build ALL (Windows + Android ARMv8)"
 run-name: ${{ inputs.version && format('Build ALL v{0}', inputs.version) || 'Build ALL (Windows + Android ARMv8) · push' }}
 on:

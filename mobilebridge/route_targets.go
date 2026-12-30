@@ -28,8 +28,6 @@ const routeTargetsFile = "route-targets.json"
 
 var routeTargetsMu sync.Mutex
 
-// Fronting false excludes the exact host from family-wide fronting; the URL path is only for tests.
-// It neither extends the local CA nor changes protected-domain routing policy.
 type routeTarget struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
@@ -227,11 +225,6 @@ func routeTargetsRevision(targets []routeTarget) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// With fronting enabled, every host of a fronting family (Google, YouTube,
-// X, Meta, Fastly sites) may be fronted, as on Windows: YouTube alone needs
-// googlevideo, ytimg and ggpht hosts no one lists by hand. A saved target
-// with fronting switched off is the exception for its exact host. An app that
-// refuses the CA only loses fronting for that host; other routes take over.
 func routeFrontingAllowed(targets []routeTarget, host string) bool {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	if front.Lookup(front.DefaultFamilies(), host) == nil {

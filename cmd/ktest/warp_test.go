@@ -80,7 +80,6 @@ func TestFetchAetherVerifiesTheChecksumAndExtractsOnlyKnownFiles(t *testing.T) {
 		t.Fatalf("only three executables and one pinned archive marker may be staged, got %v", names)
 	}
 
-	// An archive without the core is refused even with a matching checksum.
 	empty := zipOf(t, map[string]string{"readme.txt": "x"})
 	esum := sha256.Sum256(empty)
 	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write(empty) }))
@@ -172,15 +171,11 @@ func TestDefaultProfilesCoverTheTransportsAndSkipWhatNeedsECH(t *testing.T) {
 	for _, p := range all {
 		joined += strings.Join(p.Args, " ") + "\n"
 	}
-	// HTTP/2 and HTTP/3 MASQUE, WireGuard, IPv6 and Psiphon: networks differ in
-	// which of them gets through.
 	for _, want := range []string{"--h2", "--h3", "--wg", "-6", "--psiphon-only", "--ech CFG", "--api-address 1.2.3.4", "--fragment"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("default profiles lack %q", want)
 		}
 	}
-	// Without a fetched configuration only the lines that do not need it remain,
-	// and Psiphon, which needs neither the key nor WARP, is among them.
 	few, err := parseAetherProfiles(defaultAetherProfiles, "", "")
 	if err != nil {
 		t.Fatal(err)
@@ -455,8 +450,6 @@ func TestDesktopAetherAndTorModesCannotCrossNativeBackends(t *testing.T) {
 	}
 }
 
-// A half-written generation (e.g. power loss, or an older pin of the same
-// version) must not block every later install; it is moved aside, not deleted.
 func TestAetherInstallReplacesIncompleteGenerationWithoutDeletingIt(t *testing.T) {
 	base := t.TempDir()
 	stale := filepath.Join(aetherVersionDir(base), aetherName())

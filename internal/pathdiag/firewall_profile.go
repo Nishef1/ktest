@@ -169,8 +169,6 @@ func BuildRecommendedPlan(p FirewallProfile) (string, []RecommendedMethod) {
 	}
 }
 
-// DefaultFirewallProber executes lightweight, stdlib-only network probes.
-// The zero value uses public STUN servers for the UDP flow probe.
 type DefaultFirewallProber struct{ STUNServers []string }
 
 func (DefaultFirewallProber) ProbeIPv6(ctx context.Context) (bool, string) {

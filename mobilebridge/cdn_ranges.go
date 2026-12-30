@@ -56,7 +56,6 @@ func describeRanges(set *cdnranges.Set, reports []cdnranges.Report, err error) s
 	return string(raw)
 }
 
-// CDNRanges reports the complete CDN inventory used by scans and fronting.
 func CDNRanges(privateFilesDir string) string {
 	if !realPrivateDirectory(privateFilesDir) {
 		return describeRanges(cdnranges.Current(), nil, errors.New("private files directory required"))
@@ -64,9 +63,6 @@ func CDNRanges(privateFilesDir string) string {
 	return describeRanges(cdnranges.Load(privateFilesDir), nil, nil)
 }
 
-// UpdateCDNRanges refreshes every provider from its official list (RIPEstat
-// ASN data where none exists or it is blocked), directly and then through a
-// running ktest session. Failed providers keep their previous inventory.
 func UpdateCDNRanges(privateFilesDir string) (string, error) {
 	if !realPrivateDirectory(privateFilesDir) {
 		return "", errors.New("private files directory required")

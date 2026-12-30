@@ -46,7 +46,6 @@ func TestStreamingCandidatesSeedThenCoverTheWholeProviderInventory(t *testing.T)
 			seen[ip] = true
 			order = append(order, ip)
 		}
-		// Eight seeds, then two hosts per /30 and the single published edge.
 		want := 8 + 2 + 2 + 1
 		if budget > 0 {
 			want = budget

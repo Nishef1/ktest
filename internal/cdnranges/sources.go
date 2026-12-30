@@ -12,9 +12,6 @@ import (
 	"time"
 )
 
-// asns are the autonomous systems registered to each provider. Every one is
-// rechecked against RIPEstat's registered holder before its prefixes count,
-// so a reassigned number cannot leak someone else's network into the list.
 var asns = map[string][]int{
 	"cloudflare": {13335},
 	"fastly":     {54113},
@@ -125,8 +122,6 @@ func fastlyOfficial(ctx context.Context, client *http.Client) ([]string, error) 
 	return append(list.Addresses, list.IPv6Addresses...), nil
 }
 
-// Google's documented way to find its service (front end) addresses is the
-// full Google list minus the Cloud customer list.
 func googleOfficial(ctx context.Context, client *http.Client) ([]string, error) {
 	type ranges struct {
 		Prefixes []struct {
@@ -193,8 +188,6 @@ func gcoreOfficial(ctx context.Context, client *http.Client) ([]string, error) {
 	return append(list.Addresses, list.AddressesV6...), nil
 }
 
-// announced unions the prefixes announced by the provider's ASNs, each
-// confirmed to be registered to the provider.
 func announced(ctx context.Context, client *http.Client, provider string) ([]string, error) {
 	var mu sync.Mutex
 	var out []string

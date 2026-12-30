@@ -19,7 +19,6 @@ import (
 // Keep the editable CLI file and Android on the same built-in catalog.
 var defaultStrategies = byedpi.DefaultStrategies
 
-// strategiesFile is the editable ByeDPI strategy list inside the portable folder.
 func strategiesFile(base string) string {
 	return filepath.Join(base, "profiles", "byedpi-strategies.txt")
 }
@@ -30,7 +29,6 @@ func parseStrategies(r io.Reader) ([]byeDPIStrategy, error) {
 	return byedpi.ParseStrategies(r)
 }
 
-// loadStrategies uses the editable file when present, else the built-in list.
 func loadStrategies(base string) (list []byeDPIStrategy, source string, err error) {
 	path := strategiesFile(base)
 	f, openErr := os.Open(path)
@@ -57,7 +55,6 @@ func byeDPIBinary(base string) string {
 	return bin
 }
 
-// byeDPILauncher runs ciadpi on the given local port until ctx ends.
 func byeDPILauncher(bin string, port int, strategy []string, output io.Writer) launcher {
 	args := append([]string{"-i", "127.0.0.1", "-p", fmt.Sprint(port)}, strategy...)
 	return func(ctx context.Context, _ *dnscheck.Result) error {
@@ -75,8 +72,6 @@ func byeDPILauncher(bin string, port int, strategy []string, output io.Writer) l
 	}
 }
 
-// runStrategies lists the effective ByeDPI strategies, or writes the editable
-// file once so users can add their own.
 func runStrategies(args []string) int {
 	fs := flag.NewFlagSet("strategies", flag.ContinueOnError)
 	base := fs.String("base", defaultBase(), "portable folder holding cores/ and profiles/")

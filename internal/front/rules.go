@@ -7,18 +7,10 @@ import (
 	"strings"
 )
 
-// Front is one way to reach a family: which server name to show on the wire
-// and which machine to connect to.
 type Front struct {
-	// SNI is the server name sent in the ClientHello. Empty sends none.
-	SNI string
-	// Dial is the name whose address is connected to. Empty means the address
-	// of the site itself (what the application asked for).
+	SNI  string
 	Dial string
-	// ECH, when set, is the public name of an Encrypted Client Hello service
-	// (Cloudflare's is cloudflare-ech.com): the wire shows that name and the real
-	// one travels encrypted. SNI is then unused.
-	ECH string
+	ECH  string
 }
 
 func (f Front) String() string {
@@ -38,37 +30,17 @@ func (f Front) String() string {
 	return sni + " @ " + f.Dial
 }
 
-// Family is a group of sites that one CDN edge serves regardless of the server
-// name in the ClientHello. That is the property domain fronting relies on: the
-// name on the wire (what a censor reads) and the name in the request (what the
-// edge routes by) may differ.
 type Family struct {
-	Name string
-	// Domains are covered with their subdomains.
-	Domains []string
-	Fronts  []Front
-	// Verify are names the edge's certificate may be valid for, besides the
-	// front's SNI and the site itself. Fronting to an edge that answers with its
-	// default certificate cannot be verified against the requested name.
-	Verify []string
-	// H1Only are domains whose traffic must stay on HTTP/1.1 through the front.
-	H1Only []string
-	// Hints are edge addresses used only when no trusted address for the site
-	// can be had (system DNS poisoned, encrypted DNS filtered). Any address of
-	// the family's edge serves every site of the family, so a stale hint still
-	// works as long as it is an edge address at all.
-	Hints []string
-	// Provider names the CDN inventory (internal/cdnranges) whose addresses
-	// serve every domain of the family; empty when only customer-specific
-	// addresses do.
-	Provider string
-	// NoStandIn are domains that only their own servers can serve: a front that
-	// dials another machine (the www.google.com stand-in) would connect, verify
-	// and then answer 404, which looks like success and hides the real failure.
+	Name      string
+	Domains   []string
+	Fronts    []Front
+	Verify    []string
+	H1Only    []string
+	Hints     []string
+	Provider  string
 	NoStandIn []string
 }
 
-// Match reports whether host belongs to the family.
 func (f *Family) Match(host string) bool {
 	host = normalize(host)
 	if host == "" || net.ParseIP(host) != nil {
@@ -104,13 +76,6 @@ func (f *Family) noStandIn(host string) bool {
 
 func normalize(h string) string { return strings.ToLower(strings.TrimSuffix(h, ".")) }
 
-// DefaultFamilies is the built-in table. It is derived from what the public
-// MITM-DomainFronting project and its issue tracker report as working for
-// Iranian networks (Google, Meta and Fastly-hosted sites) and from direct tests
-// of the Google edge. The SNI choices are the part that goes stale: a name
-// that is open on one operator is closed on the next (the project's python.org
-// vs pypi.org story), so every family lists several and ktest learns which
-// one the current network lets through. profiles/fronts.txt can add more.
 func DefaultFamilies() []Family {
 	return []Family{
 		{
@@ -128,10 +93,8 @@ func DefaultFamilies() []Family {
 				{SNI: "www.gstatic.com", Dial: "www.google.com"},
 				{SNI: "www.googleapis.com", Dial: "www.google.com"},
 			},
-			Verify: []string{"www.google.com", "www.youtube.com", "www.googlevideo.com", "www.gstatic.com", "www.googleapis.com", "dns.google"},
-			// The video servers were kept on HTTP/1.1 in the reference project.
-			H1Only: []string{"googlevideo.com"},
-			// Video comes from cache servers, not from the front ends.
+			Verify:    []string{"www.google.com", "www.youtube.com", "www.googlevideo.com", "www.gstatic.com", "www.googleapis.com", "dns.google"},
+			H1Only:    []string{"googlevideo.com"},
 			NoStandIn: []string{"googlevideo.com"},
 		},
 		{
@@ -153,9 +116,6 @@ func DefaultFamilies() []Family {
 			},
 		},
 		{
-			// Fastly serves X's static files, photos and video on customer-specific
-			// addresses, so the site's own address (or these hints) is needed;
-			// the edge answers with its *.twimg.com certificate whatever the SNI is.
 			Name:    "twimg",
 			Domains: []string{"abs.twimg.com", "abs-0.twimg.com", "pbs.twimg.com", "video.twimg.com", "ton.twimg.com"},
 			Fronts:  []Front{{SNI: "pypi.org"}, {SNI: "www.python.org"}},
@@ -165,18 +125,12 @@ func DefaultFamilies() []Family {
 			H1Only: []string{"pbs.twimg.com"},
 		},
 		{
-			// Discord's address also answers without a server name (same date).
-			// It refuses a different one.
 			Name:    "discord",
 			Domains: []string{"discord.com", "discord.gg", "discordapp.com"},
 			Fronts:  []Front{{}},
 			Verify:  []string{"discord.com"},
 		},
 		{
-			// Cloudflare refuses a request whose Host differs from the SNI, so plain
-			// fronting is impossible here. Encrypted Client Hello hides the real name
-			// instead. Any Cloudflare address serves any Cloudflare site, so the hints
-			// make this work without any DNS.
 			Name:     "cloudflare",
 			Provider: "cloudflare",
 			Domains: []string{
@@ -187,11 +141,6 @@ func DefaultFamilies() []Family {
 			Hints:  []string{"162.159.140.229", "172.66.0.227", "188.114.99.0", "172.66.157.237", "104.18.37.127"},
 		},
 		{
-			// Listed after the ECH family above, so this is the fallback: Discord's
-			// own address answers a ClientHello with no server name
-			// (measured on an Iranian fixed line, 2026-12-30), which keeps a way in
-			// when the ECH name is filtered, as it was from 2026-10-21. Full pages
-			// came through over HTTP/2; over HTTP/1.1 the download stopped part way.
 			Name:    "discord",
 			Domains: []string{"discord.com", "discord.gg", "discordapp.com"},
 			Fronts:  []Front{{}},
@@ -219,10 +168,8 @@ func DefaultFamilies() []Family {
 	}
 }
 
-// CloudflareECH is the public name Cloudflare's Encrypted Client Hello uses.
 const CloudflareECH = "cloudflare-ech.com"
 
-// PermittedDomains is what the CA's name constraints are built from.
 func PermittedDomains(fams []Family) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -237,7 +184,6 @@ func PermittedDomains(fams []Family) []string {
 	return out
 }
 
-// Lookup returns the first family that covers host, or nil.
 func Lookup(fams []Family, host string) *Family {
 	for i := range fams {
 		if fams[i].Match(host) {
@@ -247,8 +193,6 @@ func Lookup(fams []Family, host string) *Family {
 	return nil
 }
 
-// LookupAll returns every family that covers host: a site such as twimg.com is
-// served by more than one CDN, and each has its own way in.
 func LookupAll(fams []Family, host string) []*Family {
 	var out []*Family
 	for i := range fams {
@@ -259,8 +203,6 @@ func LookupAll(fams []Family, host string) []*Family {
 	return out
 }
 
-// Uncovered lists the domains of fams that a CA's constraints do not permit,
-// which is what a CA created by an older ktest looks like.
 func Uncovered(fams []Family, permitted []string) []string {
 	have := map[string]bool{}
 	for _, p := range permitted {
@@ -275,14 +217,6 @@ func Uncovered(fams []Family, permitted []string) []string {
 	return out
 }
 
-// ParseFronts reads user-supplied fronts, one per line:
-//
-//	family  sni  [dial]
-//
-// sni "-" sends no server name; dial "@own" (or an omitted third column with
-// sni "-") connects to the site's own address, otherwise an omitted dial means
-// the sni's own address. They are tried before the built-in ones. This is the
-// file to edit when a name stops working on your operator.
 func ParseFronts(text string) (map[string][]Front, error) {
 	out := map[string][]Front{}
 	sc := bufio.NewScanner(strings.NewReader(text))
@@ -316,7 +250,6 @@ func ParseFronts(text string) (map[string][]Front, error) {
 	return out, sc.Err()
 }
 
-// WithFronts puts extra fronts ahead of each family's built-in ones.
 func WithFronts(fams []Family, extra map[string][]Front) []Family {
 	out := make([]Family, len(fams))
 	copy(out, fams)

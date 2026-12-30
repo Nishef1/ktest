@@ -46,7 +46,6 @@ func TestConnectionStatusStates(t *testing.T) {
 		!strings.Contains(strings.Join(v.lines, "\n"), "sing-box / gvisor") {
 		t.Fatalf("connected = %+v", v)
 	}
-	// Plain output: one box per state, and the change is logged.
 	if got := out.String(); strings.Count(got, "CONNECTING") != 1 || strings.Count(got, "CONNECTED") != 1 || !strings.Contains(got, "Connected\n") {
 		t.Fatalf("transcript:\n%s", got)
 	}

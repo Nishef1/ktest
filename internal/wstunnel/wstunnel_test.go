@@ -67,7 +67,6 @@ func TestDialReportsTCPFailureWithoutLosingCause(t *testing.T) {
 	}
 }
 
-// readClientFrame reads one masked client frame.
 func readClientFrame(r *bufio.Reader) (byte, []byte, error) {
 	var h [2]byte
 	if _, err := io.ReadFull(r, h[:]); err != nil {
@@ -113,8 +112,6 @@ func serverFrame(op byte, p []byte) []byte {
 	return append(f, p...)
 }
 
-// wsEcho is a WStunnel-like server: it upgrades only on wantPath, pings once,
-// then echoes every binary message back.
 func wsEcho(t *testing.T, wantPath string, hosts chan<- string) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -180,7 +177,7 @@ func TestRoundTripCarriesStreamAndAnswersPing(t *testing.T) {
 	if h := <-hosts; h != "203.0.113.7" {
 		t.Fatalf("Host header %q", h)
 	}
-	want := make([]byte, 100<<10) // larger than one frame
+	want := make([]byte, 100<<10)
 	rand.Read(want)
 	go c.Write(want)
 	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
@@ -271,7 +268,7 @@ func TestStealthCarriesRawStreamOverTLS(t *testing.T) {
 			return
 		}
 		defer c.Close()
-		_, _ = io.Copy(c, c) // echo
+		_, _ = io.Copy(c, c)
 	}()
 	c, err := DialStealth(context.Background(), Config{Addr: l.Addr().String(), SNI: "www.speedtest.net", Dial: dialTCP})
 	if err != nil {

@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// KTEST_UPDATE_CDN_SNAPSHOT=1 go test ./internal/cdnranges -run Snapshot
-// refreshes the embedded inventory from the providers' live sources.
 func TestUpdateEmbeddedSnapshot(t *testing.T) {
 	if os.Getenv("KTEST_UPDATE_CDN_SNAPSHOT") == "" {
 		t.Skip("set KTEST_UPDATE_CDN_SNAPSHOT=1 to refresh snapshot.json")

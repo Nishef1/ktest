@@ -21,8 +21,8 @@ of approved previous pins. Version 2.21.0 further reduces idle-session memory,
 adds an early timeout for unreplied UDP sessions, disables TCP Nagle on both
 relay sides, fixes small-write stalls and hardens adapter shutdown;
 the Xray TUN adapter remains primary and HEV remains the automatic fallback.
-Aether v2.4.0 and ByeDPI v0.17.3 remain their latest reviewed releases.
-Both platforms target Xray v26.12.15. The standalone Serverless subscription is retired; normal local Xray fragmentation, DNS and VPN adapter logic remain independent of it. Android has a separate SNI Spoof mode and optional helper, pending device acceptance.
+Aether v2.5.4, ByeDPI v0.17.3 and HEV 2.21.0 are the latest reviewed releases.
+Both platforms target Xray v26.12.27. The standalone Serverless subscription is retired; normal local Xray fragmentation, DNS and VPN adapter logic remain independent of it. Android has a separate SNI Spoof mode and optional helper, pending device acceptance.
 
 This is source/build integration, not evidence of live ISP bypass.
 Re-run Windows packaging and Android APK CI, plus device TCP/UDP/DNS/IPv6,
@@ -34,6 +34,13 @@ KTest does not update a live tunnel in-place. Release pins are explicit in
 source control, and the Windows portable and Android builds independently
 verify the artifacts they distribute. KTest never fetches an unsigned
 "latest" Aether binary at connection time.
+
+## Aether v2.5.4, Xray v26.12.27, sing-box 1.14.12, Zapret2 1.0.9 (2026-12-30)
+
+The checked-in Android lock now matches what the APK build compiles: Aether
+v2.5.4 (STUN opener, `--handshake-via`, `--nat64`, server name lists). Before
+this, tests ran the v2.4 rules while the APK ran v2.5. Xray v26.12.27 carries
+the Decoy222 fixes; Zapret2 comes from zapret-win-bundle 12ca924.
 
 ## Aether v2.4.0 (2026-10-24)
 

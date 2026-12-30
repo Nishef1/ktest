@@ -22,7 +22,6 @@ func TestAutoConnectStatusReportsWinnerAndResets(t *testing.T) {
 		t.Fatalf("unexpected snapshot: %+v", snap)
 	}
 
-	// A new connection must not inherit the previous session's transport.
 	resetAutoConnectStatus()
 	snap = autoConnectState{}
 	if err := json.Unmarshal([]byte(AutoConnectStatus()), &snap); err != nil {

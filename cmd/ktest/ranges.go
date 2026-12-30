@@ -12,8 +12,6 @@ import (
 	"github.com/Nishef1/ktest/internal/cdnranges"
 )
 
-// rangesClient fetches provider lists directly, or through a local SOCKS
-// listener (ktest's own Connect proxy) when the direct route is filtered.
 func rangesClient(socks string) *http.Client {
 	transport := &http.Transport{Proxy: nil, TLSHandshakeTimeout: 15 * time.Second}
 	if socks != "" {
@@ -23,8 +21,6 @@ func rangesClient(socks string) *http.Client {
 	return &http.Client{Transport: transport, Timeout: 60 * time.Second}
 }
 
-// runRanges shows or refreshes the complete CDN address inventory used by
-// scans and fronting.
 func runRanges(args []string) int {
 	fs := flag.NewFlagSet("ranges", flag.ContinueOnError)
 	update := fs.Bool("update", false, "refresh every provider from its official list (or RIPEstat ASN data)")
@@ -71,9 +67,6 @@ func runRanges(args []string) int {
 	return 0
 }
 
-// refreshRangesInBackground keeps the inventory current once a session is up,
-// fetching through the session's own SOCKS listener so filtered provider
-// pages still arrive.
 func refreshRangesInBackground(ctx context.Context, socks string, logf func(string, ...any)) {
 	dir := warpDir()
 	if dir == "" || !cdnranges.Load(dir).Stale() {

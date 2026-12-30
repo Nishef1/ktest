@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -30,6 +31,7 @@ type automaticExit struct {
 	demand     chan struct{}
 	changed    chan struct{}
 	waiters    atomic.Int32
+	grace      time.Duration
 	mode       string
 	options    nativeOptions
 	proxy      *smartproxy.Proxy
@@ -63,7 +65,7 @@ func mobileHistory(mode, dir string) (string, string) {
 func newAutomaticExit(mode, libraryDir, stateDir, key string) *automaticExit {
 	setAutoConnectStoreDir(stateDir)
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &automaticExit{ctx: ctx, cancel: cancel, done: make(chan struct{}), demand: make(chan struct{}, 1), changed: make(chan struct{}), mode: mode, historyKey: key,
+	a := &automaticExit{ctx: ctx, cancel: cancel, done: make(chan struct{}), demand: make(chan struct{}, 1), changed: make(chan struct{}), mode: mode, historyKey: key, grace: foreignExitGrace,
 		options: nativeOptions{libraryDir: libraryDir, stateDir: filepath.Join(stateDir, "aether"), privateDir: stateDir}}
 	a.attempt = func(ctx context.Context, p aether.Profile) (*nativeCore, observedExit, error) {
 		o, err := a.optionsForProfile(p)
@@ -77,11 +79,7 @@ func newAutomaticExit(mode, libraryDir, stateDir, key string) *automaticExit {
 			return nil, observedExit{}, err
 		}
 		stop := context.AfterFunc(ctx, n.cancel)
-		verifyMode := mode
-		if p.Has("--tor-only") {
-			verifyMode = "tor"
-		}
-		checked, err := waitNative(ctx, verifyMode, n)
+		checked, err := waitNative(ctx, exitVerifyMode(mode, p.Method()), n)
 		if !stop() && err == nil {
 			err = ctx.Err()
 		}
@@ -98,6 +96,18 @@ func newAutomaticExit(mode, libraryDir, stateDir, key string) *automaticExit {
 		return n, checked, nil
 	}
 	return a
+}
+
+const foreignExitGrace = 30 * time.Second
+
+func exitVerifyMode(mode, method string) string {
+	switch {
+	case strings.HasPrefix(method, "tor"):
+		return "tor"
+	case strings.HasPrefix(method, "psiphon"):
+		return mode
+	}
+	return "aether"
 }
 
 func (a *automaticExit) lockColdIdentity(p aether.Profile, dir string) func() {
@@ -160,7 +170,7 @@ func (a *automaticExit) ensure(ctx context.Context) error {
 		a.mu.Lock()
 		changed := a.changed
 		a.mu.Unlock()
-		if a.proxy.HasVerifiedExit() {
+		if a.proxy.HasWorkingExit() {
 			return nil
 		}
 		select {
@@ -318,16 +328,31 @@ func (a *automaticExit) discover(profiles []aether.Profile) *nativeResult {
 	}
 	finished := make(chan struct{})
 	go func() { workers.Wait(); close(results); close(finished) }()
-	var selected *nativeResult
+	var selected, fallback *nativeResult
+	var grace *time.Timer
 	for r := range results {
-		if selected == nil && a.ctx.Err() == nil {
+		switch {
+		case selected != nil || a.ctx.Err() != nil:
+			r.core.stop()
+		case a.mode != "balanced" || foreignRegion(r.checked):
 			selected = &r
 			cancel()
-		} else {
+		case fallback == nil:
+			fallback = &r
+			grace = time.AfterFunc(a.grace, cancel)
+		default:
 			r.core.stop()
 		}
 	}
 	<-finished
+	if grace != nil {
+		grace.Stop()
+	}
+	if selected == nil {
+		selected = fallback
+	} else if fallback != nil {
+		fallback.core.stop()
+	}
 	if selected != nil && a.ctx.Err() != nil {
 		selected.core.stop()
 		return nil
@@ -380,11 +405,12 @@ func (a *automaticExit) run() {
 			if !a.waitForDemand() {
 				return
 			}
+			refreshMobileTLSShape(a.ctx, a.options.privateDir, true)
 			refresh()
 			continue
 		}
 		name := "Exit: " + r.profile.Label
-		if err := a.proxy.Add(smartproxy.Upstream{Name: name, Addr: r.core.address, Exit: true, AIEligible: true, Late: true, Rank: 9}); err != nil {
+		if err := a.proxy.Add(smartproxy.Upstream{Name: name, Addr: r.core.address, Exit: true, AIEligible: foreignRegion(r.checked), Late: true, Rank: 9}); err != nil {
 			r.core.stop()
 			continue
 		}
@@ -431,11 +457,7 @@ func (a *automaticExit) watch(n *nativeCore) {
 				continue
 			}
 			ctx, stop := context.WithTimeout(a.ctx, 10*time.Second)
-			mode := a.mode
-			if n.method == "tor" {
-				mode = "tor"
-			}
-			checked, err := n.verifyExit(ctx, mode, n.address)
+			checked, err := n.verifyExit(ctx, exitVerifyMode(a.mode, n.method), n.address)
 			stop()
 			if err != nil {
 				failures++

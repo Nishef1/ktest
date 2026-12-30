@@ -82,7 +82,6 @@ func TestAetherTLSOptionsValidated(t *testing.T) {
 	if err := validateConnectOptions(o); err != nil {
 		t.Fatal(err)
 	}
-	// Carried across UAC with every other option.
 	joined := strings.Join(elevatedConnectArgs(o), " ")
 	for _, want := range []string{"-aether-fingerprint=semi-python", "-masque-sni=a.example.com,b.example.com", "-aether-fragment=off"} {
 		if !strings.Contains(joined, want) {
@@ -91,8 +90,6 @@ func TestAetherTLSOptionsValidated(t *testing.T) {
 	}
 }
 
-// By default (auto, nothing measured yet) Aether mode carries Patterniha's
-// MASQUE F&F: semi-python with the tlshello-0-len exit-node.
 func TestDefaultProfilesCarryFF(t *testing.T) {
 	profiles, err := loadAetherProfiles(t.TempDir(), "", "", ModeAether)
 	if err != nil {

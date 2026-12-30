@@ -172,7 +172,7 @@ func (s *userSettings) rememberFlags(flags *flag.FlagSet) bool {
 	changed := false
 	flags.Visit(func(f *flag.Flag) {
 		if f.Name == "cert" || f.Name == "save" {
-			return // actions, never saved defaults
+			return
 		}
 		if s.Connect == nil {
 			s.Connect = map[string]string{}

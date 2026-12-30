@@ -15,10 +15,6 @@ import (
 	utls "github.com/refraction-networking/utls"
 )
 
-// Gateways are WARP's MASQUE-over-HTTP/2 gateways (TCP 443) tried when the
-// core has none of its own to offer, spread over the range Aether found
-// working on a filtered Iranian ISP on 2026-10-20/21 (where .1 itself was
-// unreachable while .8, .23 and .32 answered).
 var Gateways = []string{"162.159.198.8:443", "162.159.198.23:443", "162.159.198.32:443", "162.159.198.189:443",
 	"162.159.198.249:443", "162.159.198.1:443", "162.159.198.2:443", "162.159.198.64:443", "162.159.198.100:443", "162.159.198.150:443"}
 
@@ -26,8 +22,6 @@ var IPv6Gateways = []string{"[2606:4700:103::1]:443", "[2606:4700:103::2]:443"}
 
 var gatewayPattern = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}:443\b|\[[0-9a-fA-F:]+\]:443`)
 
-// CandidatesFrom lists the HTTP/2 gateways named in the core's last-connection
-// file (masque-lastconn.toml: the peer and its recent ones), then Gateways.
 func CandidatesFrom(lastConn string) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -52,9 +46,6 @@ func CandidatesFrom(lastConn string) []string {
 	return out
 }
 
-// ReachableGateways connects to the candidates in parallel over plain TCP and
-// returns up to want of them that accepted, in candidate order. A hello can
-// only be measured against an address the network lets through at all.
 func ReachableGateways(ctx context.Context, candidates []string, want int) []string {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
@@ -81,23 +72,19 @@ func ReachableGateways(ctx context.Context, candidates []string, want int) []str
 	return out
 }
 
-// NoFragment and the exit-node preset name are the non-range fragments.
 const (
 	NoFragment   = "none"
 	ExitNodeMask = exitnode.PresetTLSHelloZero
 )
 
-// Shape is one way the MASQUE ClientHello leaves this machine.
 type Shape struct {
 	SNI         string `json:"sni"`
 	Fingerprint string `json:"fingerprint"`
-	// Fragment is NoFragment, ExitNodeMask, or an Aether "size/delay" range.
-	Fragment string `json:"fragment"`
+	Fragment    string `json:"fragment"`
 }
 
 func (s Shape) String() string { return s.Fingerprint + " · " + s.SNI + " · " + s.Fragment }
 
-// Trial is the outcome of one shape against the gateways.
 type Trial struct {
 	Shape
 	Attempts int     `json:"attempts"`
@@ -106,24 +93,18 @@ type Trial struct {
 	Failure  string  `json:"failure,omitempty"`
 }
 
-// Result is a calibration of one network for one set of options. Its choices
-// are the best measured value of each axis; "" means none passed.
 type Result struct {
-	Options     string    `json:"options"`
-	Checked     time.Time `json:"checked"`
-	SNI         string    `json:"sni,omitempty"`
-	Fingerprint string    `json:"fingerprint,omitempty"`
-	// AltFingerprint is the best non-Chrome fingerprint: the F&F variant.
-	AltFingerprint string `json:"alt_fingerprint,omitempty"`
-	// Fragment is the best Aether --fragment range, "size/delay".
-	Fragment string `json:"fragment,omitempty"`
-	// Gateways are the addresses measured; none means TCP itself was refused.
-	Gateways []string `json:"gateways,omitempty"`
-	Trials   []Trial  `json:"trials"`
-	IPv6     *Result  `json:"ipv6,omitempty"`
+	Options        string    `json:"options"`
+	Checked        time.Time `json:"checked"`
+	SNI            string    `json:"sni,omitempty"`
+	Fingerprint    string    `json:"fingerprint,omitempty"`
+	AltFingerprint string    `json:"alt_fingerprint,omitempty"`
+	Fragment       string    `json:"fragment,omitempty"`
+	Gateways       []string  `json:"gateways,omitempty"`
+	Trials         []Trial   `json:"trials"`
+	IPv6           *Result   `json:"ipv6,omitempty"`
 }
 
-// Reached reports whether any shape completed a handshake.
 func (r Result) Reached() bool {
 	if r.IPv6 != nil && r.IPv6.Reached() {
 		return true
@@ -136,7 +117,6 @@ func (r Result) Reached() bool {
 	return false
 }
 
-// Lookup finds the trial of a shape.
 func (r Result) Lookup(s Shape) (Trial, bool) {
 	normalize := func(shape Shape) Shape {
 		if shape.Fingerprint == None {
@@ -155,29 +135,17 @@ func (r Result) Lookup(s Shape) (Trial, bool) {
 	return selected, found
 }
 
-// ProbeFunc runs one handshake of a shape against a gateway.
 type ProbeFunc func(ctx context.Context, gateway string, s Shape) (time.Duration, error)
 
-// Config is how a calibration reaches the network.
 type Config struct {
-	// Gateways are measured as given; Candidates (default Gateways) are
-	// first checked for a TCP answer when Gateways is empty.
 	Gateways     []string
 	Candidates   []string
 	Probe        ProbeFunc
 	SkipIPv6     bool // local carrier has no IPv6 default route
 	GatewayLimit int
-	// Progress, when set, is told each finished trial.
-	Progress func(Trial)
+	Progress     func(Trial)
 }
 
-// Calibrate measures, on this network, which server name, fingerprint and
-// fragment let the MASQUE ClientHello through. It honors the user's fixed
-// choices and measures only what was left to it. Three short stages, each in
-// parallel: names (with the default ClientHello), then fingerprints with the
-// best name, then fragments with both. A handshake counts once the gateway
-// answered it, including a refusal of the missing client certificate: that is
-// the gateway itself, past the filter.
 func Calibrate(ctx context.Context, o Options, c Config) Result {
 	// Explicit test inventories remain single-family. Production discovery
 	// measures the two carrier families independently, in parallel.
@@ -284,8 +252,6 @@ func calibrateFamily(ctx context.Context, o Options, c Config) Result {
 		return out
 	}
 
-	// 1. Names. When no name passes whole, the filter may be reading the
-	// name itself: ask again with the exit-node's cut ClientHello.
 	byName := run(shapes(names, func(n string) Shape { return Shape{n, fp, baseFragment} }))
 	if best(byName, DefaultSNI, func(t Trial) string { return t.SNI }) == "" && baseFragment == NoFragment && o.Fragment != "off" && ctx.Err() == nil {
 		byName = run(shapes(names, func(n string) Shape { return Shape{n, fp, ExitNodeMask} }))
@@ -297,7 +263,6 @@ func calibrateFamily(ctx context.Context, o Options, c Config) Result {
 		sni = names[0]
 	}
 
-	// 2. Fingerprints, PattNG's four.
 	if o.Fingerprint == Auto && ctx.Err() == nil {
 		var all []string
 		for _, f := range Fingerprints {
@@ -325,7 +290,6 @@ func calibrateFamily(ctx context.Context, o Options, c Config) Result {
 		fp = r.Fingerprint
 	}
 
-	// 3. Fragments: Aether's ranges and the exit-node's tlshello-0-len.
 	switch {
 	case o.Fragment == Auto && ctx.Err() == nil:
 		candidates := append(append([]string(nil), FragmentCandidates...), ExitNodeMask)
@@ -337,8 +301,6 @@ func calibrateFamily(ctx context.Context, o Options, c Config) Result {
 			}
 		}
 		r.Fragment = best(ranges, DefaultFragment, func(t Trial) string { return t.Fragment })
-		// F&F as Patterniha gives it for MASQUE H2: semi-python and the
-		// exit-node mask together, measured even when another won.
 		if fp != SemiPython && o.Fingerprint == Auto {
 			run([]Shape{{sni, SemiPython, ExitNodeMask}})
 		}
@@ -355,8 +317,6 @@ func calibrateFamily(ctx context.Context, o Options, c Config) Result {
 	return r
 }
 
-// best picks the value whose trials passed most often, then fastest; the
-// preferred value only wins an exact tie, never a slower measured result.
 func best(trials []Trial, preferred string, key func(Trial) string) string {
 	ok := make([]Trial, 0, len(trials))
 	for _, t := range trials {
@@ -417,14 +377,8 @@ func trial(ctx context.Context, c Config, s Shape, limit chan struct{}) Trial {
 	return t
 }
 
-// ProbeTimeout bounds one handshake, fragment delays included.
 const ProbeTimeout = 6 * time.Second
 
-// Probe dials a gateway directly and runs the MASQUE ClientHello of a shape:
-// the fingerprint's TLS 1.2 suites after BoringSSL's TLS 1.3 ones, GREASE as
-// the fingerprint has it, Aether's groups (P-256 first, with its key share)
-// and ALPN h2, cut as the fragment says. It is a close model of the core's
-// ClientHello, not its bytes; a live tunnel still decides which profile wins.
 func Probe(ctx context.Context, gateway string, s Shape) (time.Duration, error) {
 	f, ok := FingerprintByName(s.Fingerprint)
 	if !ok {
@@ -474,8 +428,6 @@ func Probe(ctx context.Context, gateway string, s Shape) (time.Duration, error) 
 	return time.Since(start), nil
 }
 
-// gatewayAnswered: WARP's gateway asks for the client certificate the
-// registered key would give; refusing its absence proves the hello arrived.
 func gatewayAnswered(err error) bool {
 	text := err.Error()
 	if !strings.Contains(text, "remote error: tls: ") {
@@ -552,8 +504,6 @@ func helloSpec(f Fingerprint) (utls.ClientHelloSpec, error) {
 	return spec, nil
 }
 
-// chunkConn is Aether's --fragment: the first flight goes out in chunks of
-// a size in the range, with a delay in the range between them.
 type chunkConn struct {
 	net.Conn
 	size, delay Range

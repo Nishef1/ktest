@@ -154,8 +154,6 @@ func splitStrategyArgs(input string) ([]string, error) {
 	return args, nil
 }
 
-// ParseStrategies reads "label | arguments" lines. Blank lines and lines
-// starting with # are ignored. A line without "|" uses its arguments as label.
 func ParseStrategies(r io.Reader) ([]Strategy, error) {
 	var out []Strategy
 	seen := map[string]bool{}

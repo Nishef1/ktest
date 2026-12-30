@@ -43,7 +43,7 @@ type wsNode struct {
 	IP3             string `json:"ip3"`
 	Hostname        string `json:"hostname"`
 	Group           string `json:"group"`
-	Country         string `json:"-"`  // provider location label, never IP geolocation
+	Country         string `json:"-"`
 	ForceDisconnect int    `json:"fd"` // 1: draining node; no new sessions
 }
 

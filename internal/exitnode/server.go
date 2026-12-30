@@ -12,9 +12,6 @@ import (
 	"time"
 )
 
-// Server is a loopback SOCKS5 exit-node: Xray's freedom outbound with a
-// finalMask, as PattNG gives every Aether core. It serves CONNECT and
-// UDP ASSOCIATE, without authentication, on a loopback address only.
 type Server struct {
 	mask     Mask
 	listener net.Listener
@@ -25,7 +22,6 @@ type Server struct {
 	listenUP func() (net.PacketConn, error)
 }
 
-// Start listens on address, which must be loopback (port 0 picks one).
 func Start(parent context.Context, address string, mask Mask) (*Server, error) {
 	host, _, err := net.SplitHostPort(address)
 	if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {
@@ -45,10 +41,8 @@ func Start(parent context.Context, address string, mask Mask) (*Server, error) {
 	return s, nil
 }
 
-// Addr is the loopback SOCKS5 address for --upstream socks5://<Addr>.
 func (s *Server) Addr() string { return s.listener.Addr().String() }
 
-// Stop closes the listener and every relayed connection.
 func (s *Server) Stop() {
 	s.cancel()
 	s.wg.Wait()
@@ -158,8 +152,6 @@ func closeWrite(c net.Conn) {
 	}
 }
 
-// associate opens a loopback relay; datagrams leave through one masked
-// socket and replies return with their origin. It ends with the control conn.
 func (s *Server) associate(control net.Conn) error {
 	relay, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {

@@ -33,7 +33,6 @@ func TestAutomaticDiscoveryLetsFirstWorkersFinishNativeScans(t *testing.T) {
 	if got := m.searchBudget([]int{0, 1, 2}); got < 200*time.Second {
 		t.Fatalf("automatic wave cancels initial native scans: %s", got)
 	}
-	// A later deep-scan variant must not inflate the current worker wave.
 	m.profs = append(m.profs, recoveryProfile("deep", "--masque", "--thorough"))
 	if got := m.searchBudget([]int{0, 1, 2, 3}); got > 4*time.Minute {
 		t.Fatalf("unscheduled deep scan inflated first wave: %s", got)

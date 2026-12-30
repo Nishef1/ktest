@@ -1,16 +1,3 @@
-// Package smartproxy is a local SOCKS5 front end that races several upstream
-// paths (local proxy cores, each with a different anti-DPI method) for the
-// first TLS flight of every connection and keeps the one that really answers.
-//
-// Why: censorship differs per site and per network, and a method that works
-// today may fail tomorrow. Instead of the user picking one global method, each
-// new TLS connection is offered to the paths in a learned order, staggered so
-// the common case costs one connection. The decisive property is that nothing
-// has reached the application before an upstream produced a TLS record: a
-// failed attempt can be replayed on another path transparently.
-//
-// It does not weaken TLS (end-to-end handshake, the application verifies the
-// certificate), does not install certificates and changes no system setting.
 package smartproxy
 
 import (
@@ -32,42 +19,19 @@ import (
 	"github.com/Nishef1/ktest/internal/sockswire"
 )
 
-// Upstream is a SOCKS5 proxy without authentication. An empty Addr is the
-// ordinary system route (local DNS, no proxy).
 type Upstream struct {
-	Name string
-	Addr string
-	// LocalDNS marks upstreams that resolve host names with the system
-	// resolver (ByeDPI, the direct route). On a network that poisons DNS those
-	// would connect to a bogus address, so the proxy resolves the name itself
-	// through Config.Resolve and hands them an IP. Name-resolving upstreams
-	// (Xray) keep receiving the name.
+	Name     string
+	Addr     string
 	LocalDNS bool
-	// Send, when set, writes the first flight instead of a plain Write. It is
-	// how built-in desync families cut the ClientHello.
-	Send func(c net.Conn, flight []byte) error
+	Send     func(c net.Conn, flight []byte) error
 	// Dial is an optional local packet-desync dialer. Trusted DNS and the
 	// destination policy are applied before it receives an address.
-	Dial func(context.Context, string, string) (net.Conn, error)
-	// Network is "tcp" (default) or "tcp6". IPv6 paths matter because some
-	// networks filter the IPv4 and IPv6 data planes differently.
-	Network string
-	// SoftResolve makes a failed or poisoned lookup non-fatal: the path then
-	// receives the name and resolves it itself (Xray has its own DNS and fake-IP
-	// routing), instead of being skipped like a path that can only use system DNS.
+	Dial        func(context.Context, string, string) (net.Conn, error)
+	Network     string
 	SoftResolve bool
-	// Rank is the static preference when two paths have the same track record:
-	// lower first. Plain connections are the least intrusive, cut ones the most.
-	Rank int
-	// Match, when set, restricts the path to the hosts it accepts. It is how a
-	// path that only works for some sites (domain fronting) stays out of the way
-	// of all the others.
-	Match func(host string) bool
-	// Exit marks a path that leaves from another address (a WARP or VPN exit).
-	// Cutting or fronting cannot help a destination that is blocked by address,
-	// so for traffic that is not TLS these are the only paths besides the direct
-	// one worth trying.
-	Exit bool
+	Rank        int
+	Match       func(host string) bool
+	Exit        bool
 	// AIEligible means the remote exit IP was independently checked as non-Iran.
 	// An external SOCKS listener opening is not sufficient to set this flag.
 	AIEligible bool
@@ -75,32 +39,13 @@ type Upstream struct {
 	// destination themselves via the user's network, never via a foreign exit.
 	// It is NOT inferred from a loopback address, which can hide a VPN.
 	LocalBypass bool
-	// Late keeps the path out of the race until every other path has failed or
-	// lateAfter has passed, unless it is the remembered first choice. An exit
-	// that carries everything through a third party should be the last resort,
-	// not a competitor of the paths that reach the site directly.
-	Late bool
-	// Takeover, when set, replaces the relay: the path speaks TLS to the
-	// application itself (it terminates the connection and re-originates it
-	// toward the site). Prepare must do everything that can fail without the
-	// application noticing, such as reaching the site, so that a failure here
-	// leaves the other paths free to answer the unchanged ClientHello.
-	Takeover func(ctx context.Context, host, port string, flight []byte) (Session, error)
-	// Family names the anti-DPI mechanism (FamilyFake, FamilyOOB, ...). Empty
-	// infers it from the other fields and the name. Network-level priors are
-	// learned per family, so all fake-TTL strategies share one lesson.
-	Family string
+	Late        bool
+	Takeover    func(ctx context.Context, host, port string, flight []byte) (Session, error)
+	Family      string
 }
 
-// Session is a prepared takeover: the upstream side is ready, the application
-// has not been answered yet.
 type Session interface {
-	// Serve answers the application, whose first flight (the ClientHello that
-	// was already read) is flight, and relays until either side ends. It
-	// returns an error when the application refused the connection, for
-	// example because it does not trust the certificate that was presented.
 	Serve(client net.Conn, flight []byte) error
-	// Close releases the upstream side of a session that lost the race.
 	Close()
 }
 
@@ -113,11 +58,7 @@ type Config struct {
 	Upstreams         []Upstream
 	// ExitOnly forces matched names to use only verified foreign exits.
 	// If none is present, fail closed instead of silently revealing the ISP IP.
-	ExitOnly func(string) bool
-	// ExitRequired keeps matched names on exits (never a direct or local
-	// route) without demanding a non-Iran exit: a working carrier whose IP
-	// geolocates to Iran may carry them. ExitOnly names still need a foreign
-	// exit; this only widens what the remaining names may use.
+	ExitOnly     func(string) bool
 	ExitRequired func(string) bool
 	// VerifyExit rechecks a previously eligible exit using a neutral destination.
 	// Protected connections wait for a fresh successful check before dialing.
@@ -148,15 +89,10 @@ type Config struct {
 	MaxSpeculativeAttempts int
 	// MaxConnections bounds accepted SOCKS control connections across all
 	// listeners of this proxy. Zero uses the conservative default.
-	MaxConnections int
-	// ConnectTimeout bounds dial plus SOCKS handshake; FirstByteTimeout bounds
-	// the wait for the server's first TLS record after the flight was sent.
+	MaxConnections   int
 	ConnectTimeout   time.Duration
 	FirstByteTimeout time.Duration
-	// StallTimeout is how long a relayed TLS flow may stay silent after the
-	// ServerHello, or after the client's first flight that followed it, before
-	// the route counts as blackholed. The connection itself is left alone.
-	StallTimeout time.Duration
+	StallTimeout     time.Duration
 	// MemoryTTL bounds exact host:port history and initial sibling hints.
 	MemoryTTL time.Duration
 	// RecheckInterval lets live Balanced/Fast traffic occasionally try an
@@ -173,10 +109,8 @@ type Config struct {
 	// RecoverPinnedExit permits mixed modes to recover after the selected
 	// process is removed. A healthy session never rotates its protected exit.
 	RecoverPinnedExit bool
-	// Resolve (A records) and Resolve6 (AAAA records) are used for LocalDNS
-	// upstreams; nil leaves them on system DNS.
-	Resolve  Resolver
-	Resolve6 Resolver
+	Resolve           Resolver
+	Resolve6          Resolver
 	// ExchangeDNS forwards complete DNS messages over an encrypted transport.
 	// UDP port 53 is intercepted here and never sent to the system resolver.
 	ExchangeDNS func(context.Context, []byte) ([]byte, error)
@@ -184,8 +118,7 @@ type Config struct {
 	// unlike Windows sing-box fake-IP DNS. Only when explicitly enabled can a
 	// valid ClientHello SNI recover the target name for routing and fronting.
 	RecoverIPHostSNI bool
-	// Logf receives one line per decision; nil is silent.
-	Logf func(format string, args ...any)
+	Logf             func(format string, args ...any)
 	// OnEvent reports raced outcomes and unverified local TCP establishment;
 	// it must not block.
 	OnEvent func(Event)
@@ -197,30 +130,22 @@ type Event struct {
 	Host        string
 	Site        string // grouped domain for aggregate reporting; never the exact history key
 	Port        string
-	TLSResponse bool   // a complete, structurally valid ServerHello was received
-	Prepared    bool   // takeover prepared; application TLS acceptance is still pending
-	EarlyClose  bool   // route ended before post-hello response data; not a second request
-	Path        string // winning path; empty when none answered
+	TLSResponse bool // a complete, structurally valid ServerHello was received
+	Prepared    bool // takeover prepared; application TLS acceptance is still pending
+	EarlyClose  bool // route ended before post-hello response data; not a second request
+	Path        string
 	Egress      string // route class; never a fabricated destination-observed IP
 	Took        time.Duration
 	ConnectMS   int64 // destination TCP/SOCKS establishment, excluding TLS response
 	OK          bool
-	Err         string // last failure reason when no path answered
+	Err         string
 	// TCPOnly means only the upstream TCP/SOCKS handshake succeeded. It must
 	// not be counted as an answered application connection or a working VPN.
-	TCPOnly bool
-	// Rejected marks a connection that a takeover path prepared but the
-	// application then refused (it does not trust the certificate presented).
+	TCPOnly  bool
 	Rejected bool
-	// Failure is the classified filtering kind behind Err or EarlyClose
-	// (for example "SNI reset" or "post-handshake blackhole").
-	Failure string
-	// Stall marks a relayed flow that went silent after the handshake while
-	// still open; it is scored like an early close.
-	Stall bool
-	// Blocked: the mode's policy permits no route for this host (for example
-	// AI with no exit outside Iran). Deliberate, not a network failure.
-	Blocked bool
+	Failure  string
+	Stall    bool
+	Blocked  bool
 }
 
 func (c *Config) defaults() {
@@ -253,7 +178,6 @@ func (c *Config) defaults() {
 	}
 }
 
-// Stat summarizes one upstream since start.
 type Stat struct {
 	Name     string
 	Wins     int
@@ -293,12 +217,12 @@ type Proxy struct {
 	started         time.Time // do not challenge a cached winner during cold startup
 	lastRecheck     time.Time // cap exploration across all destinations
 	saved           map[string]savedDestination
-	exitGeneration  uint64          // changes when the DNS-capable exit inventory changes
+	exitGeneration  uint64
 	aiPinned        string          // first working AI exit stays selected until this session ends
 	bootstrapPinned string          // legacy verified foreign-exit dialer; never used for local bypass
 	localAttempts   map[string]memo // last local method attempted per exact host:port
 	priors          map[FailureKind]*familyPrior
-	resolved        resolvedNames // DNS answers, for address-only ECH targets
+	resolved        resolvedNames
 }
 
 func allowedLocalOnly(u Upstream) bool {
@@ -353,7 +277,6 @@ func New(cfg Config) (*Proxy, error) {
 			cfg.HistoryKey += ":" + cfg.DestinationFamily
 		}
 	}
-	// Exit modes may start empty: their exits are added once found.
 	if len(cfg.Upstreams) == 0 && cfg.ExitOnly == nil && cfg.ExitRequired == nil {
 		return nil, errors.New("at least one upstream is required")
 	}
@@ -393,7 +316,6 @@ func (p *Proxy) logf(format string, args ...any) {
 	}
 }
 
-// Stats returns per-upstream results, best first.
 func (p *Proxy) Stats() []Stat {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -467,8 +389,6 @@ func (p *Proxy) Remove(name string) {
 	}
 }
 
-// ExitCarriers is a current snapshot for neutral, certificate-verified DNS
-// requests. It does not grant AI eligibility or change any pinned identity.
 func (p *Proxy) ExitCarriers() ([]string, uint64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -593,8 +513,6 @@ func (p *Proxy) DialVerifiedExit(ctx context.Context, host, port string) (net.Co
 	return p.dialManagedExit(ctx, host, port, true)
 }
 
-// Windscribe's authenticated VPN can use a proven WARP carrier even when that
-// carrier exits in Iran. It never carries an exit-only destination.
 func (p *Proxy) DialExitCarrier(ctx context.Context, host, port string) (net.Conn, error) {
 	if p.exitOnly(host) {
 		return p.DialVerifiedExit(ctx, host, port)
@@ -662,7 +580,6 @@ func (p *Proxy) dialManagedExit(ctx context.Context, host, port string, foreign 
 	return nil, errors.New("Windscribe bootstrap exit changed; reconnect ktest explicitly to select another")
 }
 
-// Serve accepts SOCKS5 clients until ctx ends.
 func (p *Proxy) Serve(ctx context.Context, l net.Listener) error {
 	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(ctx, func() { _ = l.Close() })
@@ -738,8 +655,6 @@ func (p *Proxy) handle(ctx context.Context, client net.Conn) {
 		p.serveFixedExit(ctx, client, host, port)
 		return
 	}
-	// Success is announced before any upstream is known: a TLS client only
-	// sends its ClientHello after this reply.
 	if _, err := client.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0}); err != nil {
 		return
 	}
@@ -771,17 +686,11 @@ func (p *Proxy) handle(ctx context.Context, client net.Conn) {
 		name := p.nameFor(host, flight)
 		if ip := net.ParseIP(host); ip != nil && !Bogus(ip) && p.cfg.ExitOnly != nil && !p.cfg.ExitOnly(name) &&
 			ClientHelloOffersECH(flight) && p.hiddenTargetProtected(host) {
-			// The real name is encrypted and the outer SNI is only a
-			// provider's public name: route the address itself as
-			// protected, never as that public name over a local path.
 			p.resolved.markHidden(host, time.Now())
 			p.logf("%s offers ECH with a hidden name; routing it as protected", host)
 			name = host
 		}
 		if ip := net.ParseIP(host); ip != nil && name != host && !Bogus(ip) {
-			// The SNI decides routing (protected sites, fronting families), but
-			// the client chose this address: dial it, never a re-resolved name.
-			// Gateways and pinned edges (e.g. Aether, custom CDN IPs) depend on it.
 			ctx = context.WithValue(ctx, dialAddrKey{}, host)
 		}
 		host = name
@@ -887,10 +796,6 @@ func (p *Proxy) serveNativeLocal(ctx context.Context, client net.Conn, host, por
 	pipe(client, conn)
 }
 
-// nameFor returns the name a connection is about: the SOCKS host, except when
-// the application resolved the name itself and got a poisoned (private) answer,
-// in which case the SNI of its ClientHello is the only truthful name left. This
-// is what lets an application that ignores "proxy DNS" still work.
 func (p *Proxy) nameFor(host string, flight []byte) string {
 	if sni, _, ok := ParseClientHello(flight); ok && sni != "" && p.cfg.ExitOnly != nil && p.cfg.ExitOnly(sni) {
 		return sni
@@ -917,8 +822,6 @@ type outcome struct {
 	err  error
 }
 
-// winner is what a successful attempt hands to handle: either an upstream
-// connection that already produced a TLS record, or a prepared takeover.
 type winner struct {
 	conn        net.Conn
 	first       []byte
@@ -964,8 +867,6 @@ func (p *Proxy) race(parent context.Context, host, port string, flight []byte) (
 		return winner{}, err
 	}
 	order = p.maybeRecheckRoute(host, port, order)
-	// Late paths go to the back, behind a gate that opens when everything else
-	// has failed or after lateAfter.
 	remembered := p.rememberedName(host, port)
 	recovering := p.recoveringBlackhole(host, port)
 	var ordered, late []*upstreamState
@@ -976,7 +877,7 @@ func (p *Proxy) race(parent context.Context, host, port string, flight []byte) (
 			ordered = append(ordered, u)
 		}
 	}
-	if len(ordered) == 0 { // nothing but last resorts exists: they are the race
+	if len(ordered) == 0 {
 		ordered, late = late, nil
 	}
 	limit := len(ordered)
@@ -1035,8 +936,6 @@ func (p *Proxy) race(parent context.Context, host, port string, flight []byte) (
 	var lastErr error
 	lastKind := KindNone
 	priorTried := false
-	// tryPrior moves the family this network taught for kind to the front of
-	// the untried routes and starts it now, before the rest of the race.
 	tryPrior := func(kind FailureKind) {
 		family := p.priorFamily(host, port, kind)
 		if priorTried || family == "" {
@@ -1068,7 +967,7 @@ func (p *Proxy) race(parent context.Context, host, port string, flight []byte) (
 	}
 	for pending > 0 || next < len(order) || exitResult != nil || (!exitRequested && p.cfg.EnsureExit != nil) {
 		if pending == 0 && next >= limit && limit < len(order) {
-			limit = len(order) // everything else failed: the last resort may go
+			limit = len(order)
 			expanded = true
 			refill()
 		}
@@ -1159,7 +1058,6 @@ func (p *Proxy) race(parent context.Context, host, port string, flight []byte) (
 	return winner{}, lastErr
 }
 
-// lateAfter is how long a Late path waits behind the others at most.
 const lateAfter = 3 * time.Second
 
 func (p *Proxy) emit(ctx context.Context, e Event) {
@@ -1208,7 +1106,6 @@ func siteKey(host string) string {
 	return strings.Join(labels[n-2:], ".")
 }
 
-// drain closes connections of attempts that lost the race.
 func drain(results <-chan outcome, pending int) {
 	for ; pending > 0; pending-- {
 		r := <-results
@@ -1246,7 +1143,7 @@ func (p *Proxy) attempt(ctx context.Context, u *upstreamState, host, port string
 		if err != nil {
 			return winner{}, err
 		}
-		if ctx.Err() != nil { // the race was decided elsewhere meanwhile
+		if ctx.Err() != nil {
 			sess.Close()
 			return winner{}, context.Canceled
 		}
@@ -1280,7 +1177,7 @@ func (p *Proxy) attempt(ctx context.Context, u *upstreamState, host, port string
 		}
 		return fail(withKind(classifyAfterHello(err, counted.n, counted.first), err))
 	}
-	if !stop() { // ctx already ended, the race was decided elsewhere
+	if !stop() {
 		_ = conn.Close()
 		return winner{}, context.Canceled
 	}
@@ -1288,13 +1185,6 @@ func (p *Proxy) attempt(ctx context.Context, u *upstreamState, host, port string
 	return winner{conn: conn, first: response, tls: true, connectTook: connectTook}, nil
 }
 
-// plain handles non-TLS traffic: nothing cuts a protocol it cannot parse, so
-// only the direct route and exit paths are tried, in learned order. The outcome
-// is remembered per destination, so a destination that is blocked goes to the
-// exit first the next time.
-//
-// TCP establishment is not application success. Never replay raw data to
-// another route to test whether it is blocked.
 func (p *Proxy) plain(ctx context.Context, host, port string, flight []byte) (winner, error) {
 	// Connect before sending application data. Unknown protocols may carry
 	// non-idempotent operations: never replay after any attempted write.
@@ -1368,10 +1258,6 @@ func (p *Proxy) plainAttempt(ctx context.Context, host, port string) (winner, er
 		}
 	}
 	var lastErr error
-	// The ClientHello cutters do nothing to other traffic, so on one address
-	// family they all open the same direct socket. Dial it once: repeating it
-	// for an address-blocked destination held back the exit by one connect
-	// timeout per cutter.
 	direct := map[string]error{}
 	for _, u := range cands {
 		began := time.Now()
@@ -1406,8 +1292,6 @@ func (p *Proxy) plainAttempt(ctx context.Context, host, port string) (winner, er
 	return winner{}, lastErr
 }
 
-// Add joins an upstream to the race while the proxy runs, for paths that take
-// a while to come up (a tunnel that has to scan first).
 func (p *Proxy) Add(u Upstream) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -1504,8 +1388,6 @@ func (p *Proxy) dial(ctx context.Context, u *upstreamState, host, port string) (
 			case u.SoftResolve && ctx.Err() == nil:
 				p.logf("%s: no trusted address (%v); %s resolves it itself", host, err, u.Name)
 			case errors.Is(err, ErrPoisoned):
-				// Connecting to a block-page address would only look like a
-				// network failure; say what it is and let other paths try.
 				return nil, err
 			case ctx.Err() != nil:
 				return nil, ctx.Err()
@@ -1540,7 +1422,7 @@ func (p *Proxy) dial(ctx context.Context, u *upstreamState, host, port string) (
 }
 
 func isTLSFlight(b []byte) bool {
-	return len(b) >= 6 && b[0] == 0x16 && b[1] == 3 && b[5] == 0x01 // handshake, ClientHello
+	return len(b) >= 6 && b[0] == 0x16 && b[1] == 3 && b[5] == 0x01
 }
 
 func socksCommand(c net.Conn) (command byte, host, port string, err error) {
@@ -1621,13 +1503,10 @@ func socksConnect(c net.Conn, host, port string) error {
 	return sockswire.Connect(c, host, port)
 }
 
-// DialVia opens host:port through a SOCKS5 proxy at socksAddr.
 func DialVia(ctx context.Context, socksAddr, host, port string, timeout time.Duration) (net.Conn, error) {
 	return sockswire.Dial(ctx, socksAddr, host, port, timeout)
 }
 
-// resolve asks the trusted resolver. It waits a bounded time; the lookup keeps
-// running detached and fills the cache for later attempts.
 func (p *Proxy) resolve(ctx context.Context, resolver Resolver, host string) (string, error) {
 	rctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
@@ -1641,6 +1520,4 @@ func (p *Proxy) resolve(ctx context.Context, resolver Resolver, host string) (st
 	return "", err
 }
 
-// dialAddrKey carries the client's original numeric destination when the
-// routing name was recovered from the ClientHello SNI.
 type dialAddrKey struct{}

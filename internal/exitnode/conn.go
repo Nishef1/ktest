@@ -6,7 +6,6 @@ import (
 	"time"
 )
 
-// fragmentConn is Xray's finalmask/fragment client conn.
 type fragmentConn struct {
 	net.Conn
 	cfg   Fragment
@@ -62,8 +61,6 @@ func (c *fragmentConn) Write(p []byte) (int, error) {
 	}
 }
 
-// writeTLSHello splits the first TLS handshake record into several records.
-// With delays exactly ["0"] the records are merged into one write.
 func (c *fragmentConn) writeTLSHello(p []byte) (int, error) {
 	if c.count != 1 || len(p) <= 5 || p[0] != 22 {
 		return c.Conn.Write(p)
@@ -117,7 +114,6 @@ func (c *fragmentConn) writeTLSHello(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// wrapTCP stacks the masks the way Xray does: the first wraps the socket.
 func wrapTCP(conn net.Conn, masks []Fragment) net.Conn {
 	for _, m := range masks {
 		conn = &fragmentConn{Conn: conn, cfg: m}
@@ -125,16 +121,11 @@ func wrapTCP(conn net.Conn, masks []Fragment) net.Conn {
 	return conn
 }
 
-// noiseConn is Xray's finalmask/noise client conn: before the first datagram
-// to an address, and again once it was idle longer than Reset seconds, it
-// sends the configured noise datagrams to that address.
 type noiseConn struct {
 	net.PacketConn
-	cfg  Noise
-	mu   sync.Mutex
-	next map[string]time.Time
-	// outer marks the outermost layer, which alone sends the STUN opener, so
-	// it goes out once however many noise layers a datagram crosses.
+	cfg        Noise
+	mu         sync.Mutex
+	next       map[string]time.Time
 	outer      bool
 	stunOpener STUNOpenerConfig
 	stunNext   map[string]time.Time
@@ -167,13 +158,11 @@ func (it NoiseItem) build() []byte {
 	}
 	b := make([]byte, randBetween(it.Rand.Min, it.Rand.Max))
 	for i := range b {
-		b[i] = byte(randBetween(it.RandRange.Min, it.RandRange.Max+1)) // Xray's range is inclusive
+		b[i] = byte(randBetween(it.RandRange.Min, it.RandRange.Max+1))
 	}
 	return b
 }
 
-// wrapUDP stacks the noise masks over conn, first innermost. With no noise
-// masks and no STUN opener it returns conn itself.
 func wrapUDP(conn net.PacketConn, mask Mask) net.PacketConn {
 	masks := mask.UDP
 	if len(masks) == 0 {
@@ -190,6 +179,4 @@ func wrapUDP(conn net.PacketConn, mask Mask) net.PacketConn {
 	return conn
 }
 
-// WrapTCP gives an outgoing TCP connection this mask's TCP fragments, as the
-// exit-node's own dials carry them (used to measure a mask before using it).
 func (m Mask) WrapTCP(conn net.Conn) net.Conn { return wrapTCP(conn, m.TCP) }

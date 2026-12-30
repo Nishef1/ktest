@@ -51,8 +51,6 @@ func CloudflareCandidates(max int) ([]string, error) {
 // selected inventory/budget is exhausted. It is consumed by one goroutine.
 type CandidateIterator func(context.Context) (ip string, ok bool, err error)
 
-// prefixIterator permutes every block of a provider inventory and interleaves
-// the blocks, so a short scan already covers many prefixes.
 func prefixIterator(prefixes []string, budget int) (CandidateIterator, error) {
 	type block struct {
 		base         uint32
@@ -86,8 +84,6 @@ func prefixIterator(prefixes []string, budget int) (CandidateIterator, error) {
 				offset := (b.cursor*2654435761 + 1) % b.size
 				b.cursor++
 				addr := b.base + uint32(offset)
-				// Single published edges (/32, /31) are hosts; larger blocks
-				// skip their network, broadcast and .0/.255 addresses.
 				if b.size >= 4 && (offset == 0 || offset == b.size-1 || addr&255 == 0 || addr&255 == 255) {
 					continue
 				}

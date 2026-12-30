@@ -79,10 +79,6 @@ func Run(parent context.Context, cfg Config) (res Result, runErr error) {
 	start := time.Now()
 	res = Result{TargetHost: u.Hostname(), Network: cfg.Network, ConnectOverride: cfg.ConnectAddr != "", DNSStatus: "not_run", TCPStatus: "not_run", TLSStatus: "not_run"}
 
-	// DNS is measured independently even with a pinned TCP address: a DNS
-	// failure is not allowed to mask a functional, explicitly pinned route.
-	// With a pinned address the lookup runs concurrently, so a resolver that
-	// hangs (common on filtered networks) cannot consume the TCP/TLS budget.
 	dnsDone := make(chan dnsOutcome, 1)
 	go func() { dnsDone <- lookupHost(ctx, u.Hostname()) }()
 	collectDNS := func() error {
@@ -97,7 +93,6 @@ func Run(parent context.Context, cfg Config) (res Result, runErr error) {
 		return nil
 	}
 	if cfg.ConnectAddr == "" {
-		// Without a pinned address the dial depends on this lookup.
 		if collectDNS() != nil {
 			res.TCPStatus, res.TLSStatus, res.Outcome = "skipped", "skipped", "dns_unresolved"
 			res.TotalDurationMS = time.Since(start).Milliseconds()

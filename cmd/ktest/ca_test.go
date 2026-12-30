@@ -135,7 +135,6 @@ func TestFronterStaysOffWithoutATrustedCA(t *testing.T) {
 	if f != nil || !strings.Contains(note, "ktest ca -install") {
 		t.Fatalf("no CA: %v %q", f, note)
 	}
-	// A CA exists but nothing trusts it: still off, unless forced.
 	if _, err := front.Create(caDir()+"/x", []string{"example.com"}); err != nil {
 		t.Fatal(err)
 	}

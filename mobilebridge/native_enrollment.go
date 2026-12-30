@@ -13,8 +13,6 @@ import (
 	"github.com/Nishef1/ktest/internal/front"
 )
 
-// identityCheckBudget leaves room for the two-gateway rejection quorum; a
-// filtered path ends after two gateways without TLS (8s each).
 const identityCheckBudget = 30 * time.Second
 
 // bootstrapAndroidWARP gives a phone with no VPN several bounded paths to
@@ -35,10 +33,6 @@ func bootstrapAndroidWARP(ctx context.Context, o nativeOptions, paths aether.And
 	identity := req[0]
 	path := filepath.Join(o.stateDir, identity.Name)
 	if identity.Protocol == "masque" && aether.CheckIdentity(path, "masque") == nil {
-		// A key can be intact on disk and refused by every gateway; then it
-		// never connects. Set it aside (never deleted) and register anew.
-		// Two credential refusals are needed; a refusal arrives seconds after
-		// TLS, and a gateway without TLS is abandoned after 8s.
 		checkCtx, stopCheck := context.WithTimeout(ctx, identityCheckBudget)
 		verdict, checkErr := aether.ProbeMasqueIdentity(checkCtx, paths.Aether, path)
 		stopCheck()
@@ -53,13 +47,9 @@ func bootstrapAndroidWARP(ctx context.Context, o nativeOptions, paths aether.And
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	// First registration: the plain network first (cheap where it works), then
-	// anti-DPI carriers, then Psiphon, which needs nothing from Cloudflare.
 	routes := []aether.EnrollmentRoute{{Label: "current network", Timeout: 15 * time.Second}}
 	carrier := o.carrier
 	if carrier == "" && o.libraryDir != "" {
-		// The Fast carrier is otherwise optional for Aether; without a key it is
-		// the best way to reach the registration API, so start one just for this.
 		if temp, err := startFastCarrier(ctx, o.libraryDir, o.privateDir); err == nil {
 			defer temp.stop()
 			carrier = temp.address
@@ -98,8 +88,6 @@ func bootstrapAndroidWARP(ctx context.Context, o nativeOptions, paths aether.And
 			routes = append(routes, psiphon("Psiphon through anti-DPI", "--upstream", "socks5://"+carrier))
 		}
 	}
-	// Each route has its own bound; the whole transaction gets their sum so
-	// the last fallback (Psiphon) is always reached.
 	probeCtx, cancel := context.WithTimeout(ctx, aether.EnrollmentBudget(routes))
 	defer cancel()
 	err := aether.EnrollIdentity(probeCtx, aether.EnrollmentOptions{

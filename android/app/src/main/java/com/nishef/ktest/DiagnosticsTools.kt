@@ -47,7 +47,6 @@ import org.json.JSONObject
 import java.io.File
 import kotlin.math.roundToInt
 
-/** Tool inputs and results outlive tab switches; network calls run on the app scope. */
 internal class ToolsState {
     var expanded by mutableStateOf<String?>(null)
 
@@ -567,8 +566,6 @@ private fun CDNScanTool(s: ToolsState, scope: CoroutineScope, onCopy: (String) -
         { s.cdnFamily = it }, enabled = !controlsBusy)
     Note(if (s.cdnFamily == "ipv6") "IPv6-only scan. Requires a working IPv6 route; no IPv4 fallback is attempted."
         else "IPv4-only scan. Choose IPv6 to test the provider's IPv6 inventory.")
-    // Complete provider inventories (official lists or RIPEstat ASN data),
-    // refreshed automatically while connected; this updates them now.
     var rangesInfo by remember { mutableStateOf<JSONObject?>(null) }
     var rangesBusy by s::rangesBusy
     LaunchedEffect(Unit) {

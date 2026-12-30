@@ -9,8 +9,6 @@ import (
 )
 
 const (
-	// PenaltyTTL lets a profile that once stalled be tried again later: ISP
-	// throttling changes from day to day.
 	PenaltyTTL    = 24 * time.Hour
 	maxCachedNets = 32
 )
@@ -25,8 +23,6 @@ type penaltyFile struct {
 	Networks map[string]map[string]penalty `json:"networks"`
 }
 
-// Store persists stall penalties per network fingerprint. An empty path keeps
-// state purely in memory.
 type Store struct {
 	mu     sync.Mutex
 	path   string
@@ -37,7 +33,6 @@ type Store struct {
 
 const penaltyFileVersion = 2
 
-// NewStore creates a penalty store backed by path (or memory if empty).
 func NewStore(path string) *Store {
 	return &Store{
 		path: path,
@@ -87,7 +82,6 @@ func (s *Store) saveLocked() error {
 	return nil
 }
 
-// Penalties returns the unexpired penalties for networkKey.
 func (s *Store) Penalties(networkKey string) map[string]int {
 	if s == nil || networkKey == "" {
 		return nil
@@ -104,7 +98,6 @@ func (s *Store) Penalties(networkKey string) map[string]int {
 	return out
 }
 
-// RecordPenalty adds delta to id's penalty for networkKey.
 func (s *Store) RecordPenalty(networkKey, id string, delta int) error {
 	if s == nil || networkKey == "" || id == "" || delta <= 0 {
 		return nil
@@ -126,7 +119,6 @@ func (s *Store) RecordPenalty(networkKey, id string, delta int) error {
 	return s.saveLocked()
 }
 
-// Forgive drops id's penalty after it proved healthy on networkKey.
 func (s *Store) Forgive(networkKey, id string) error {
 	if s == nil || networkKey == "" {
 		return nil

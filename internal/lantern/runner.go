@@ -142,8 +142,6 @@ func Start(parent context.Context, opts Options) (*Instance, error) {
 		args = append(args, "--country", country, "--fallback-auto")
 	}
 
-	// parent only bounds startup: callers cancel it once the connection is up,
-	// while the core has to keep running until Cancel or Stop.
 	ctx, cancel := context.WithCancel(context.Background())
 	stopStartupCancel := context.AfterFunc(parent, cancel)
 	defer stopStartupCancel()

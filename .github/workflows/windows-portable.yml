@@ -17,7 +17,7 @@ jobs:
   package-windows:
     runs-on: windows-latest
     env:
-      SING_BOX_VERSION: '1.14.9'
+      SING_BOX_VERSION: '1.14.12'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
@@ -41,7 +41,7 @@ jobs:
             $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant()
             if ($actual -ne $sha256) { throw "SHA-256 mismatch for $path" }
           }
-          DownloadVerified "https://github.com/patterniha/Xray-core/releases/download/v26.12.15/Xray-windows-64.zip" "build/xray.zip" "2b622763cb0035c5a3fb02a5951ec6c611c157a3a302e8a4340c5f993d3c23a9"
+          DownloadVerified "https://github.com/patterniha/Xray-core/releases/download/v26.12.27/Xray-windows-64.zip" "build/xray.zip" "d141fefbebfa3e298067407c23f7685fba2aaf5ddbfbd04b1348d4f637d2b05b"
           Expand-Archive -LiteralPath build/xray.zip -DestinationPath build/xray -Force
           $xray = Get-ChildItem -Path build/xray -Filter xray.exe -File -Recurse | Select-Object -First 1
           if ($null -eq $xray) { throw "Official Xray zip did not contain xray.exe" }
@@ -56,7 +56,7 @@ jobs:
           $bye = Get-ChildItem -Path build/byedpi -Filter ciadpi.exe -File -Recurse | Select-Object -First 1
           if ($null -eq $bye) { throw "Official ByeDPI zip did not contain ciadpi.exe" }
           Copy-Item $bye.FullName portable/ktest/cores/ciadpi.exe
-          DownloadVerified "https://github.com/SagerNet/sing-box/releases/download/v$($env:SING_BOX_VERSION)/sing-box-$($env:SING_BOX_VERSION)-windows-amd64.zip" "build/singbox.zip" "51fe912f6b357aca1863a747e9e521603c922fdc1557eecbef5f1271186c76f1"
+          DownloadVerified "https://github.com/SagerNet/sing-box/releases/download/v$($env:SING_BOX_VERSION)/sing-box-$($env:SING_BOX_VERSION)-windows-amd64.zip" "build/singbox.zip" "9ac21f14aa2b5e7c9f93109959403fcdbce16932af774e134c34f0ee0da89a47"
           Expand-Archive -LiteralPath build/singbox.zip -DestinationPath build/singbox -Force
           $sb = Get-ChildItem -Path build/singbox -Filter sing-box.exe -File -Recurse | Select-Object -First 1
           if ($null -eq $sb) { throw "Official sing-box zip did not contain sing-box.exe" }
@@ -94,16 +94,16 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $revision = "caf11b2d799325453e7eb9faa7217f771a268bfb"
+          $revision = "12ca9245f2bac518ad412268e1387698f12e89d5"
           $destination = "portable/ktest/cores/zapret2"
           New-Item -ItemType Directory -Force -Path $destination, "$destination/lua" | Out-Null
           $files = @(
-            @{ src="zapret-winws/winws2.exe"; dest="winws2.exe"; blob="183107fa1586912f17b3c140eaef81fdd9586d48" },
+            @{ src="zapret-winws/winws2.exe"; dest="winws2.exe"; blob="80a290d9ceebca5e07a1837504e04027144fcec8" },
             @{ src="zapret-winws/cygwin1.dll"; dest="cygwin1.dll"; blob="1bb2e05c6d5458ad7987859a17172b635e87b9c5" },
             @{ src="zapret-winws/WinDivert.dll"; dest="WinDivert.dll"; blob="2c55eeb6921351a6cad292a900f4b8d7d41c4bcc" },
             @{ src="zapret-winws/WinDivert64.sys"; dest="WinDivert64.sys"; blob="218ccaf423ef0a67696226f9ef3a09149e4441d0" },
-            @{ src="zapret-winws/lua/zapret-lib.lua"; dest="lua/zapret-lib.lua"; blob="92fb6a01b78597f673cc20dd869a9d1bf7d41b27" },
-            @{ src="zapret-winws/lua/zapret-antidpi.lua"; dest="lua/zapret-antidpi.lua"; blob="9022555c59d7e986a7385c2ecae524130ae9cc7b" }
+            @{ src="zapret-winws/lua/zapret-lib.lua"; dest="lua/zapret-lib.lua"; blob="b64fd4f06f5e5b4a2958570486d31c3b2008e6d6" },
+            @{ src="zapret-winws/lua/zapret-antidpi.lua"; dest="lua/zapret-antidpi.lua"; blob="c4936fd475684fb34042dc3ab4949faf2f8d3506" }
           )
           foreach ($f in $files) {
             $path = Join-Path $destination $f.dest
@@ -117,7 +117,7 @@ jobs:
           }
           $driver = Get-AuthenticodeSignature -FilePath "$destination/WinDivert64.sys"
           if ($driver.Status -ne "Valid") { throw "WinDivert64.sys driver signature is not valid: $($driver.Status)" }
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/bol-van/zapret2/v1.0.8/docs/LICENSE.txt" -OutFile "portable/ktest/THIRD_PARTY/Zapret2-MIT.txt"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/bol-van/zapret2/v1.0.9/docs/LICENSE.txt" -OutFile "portable/ktest/THIRD_PARTY/Zapret2-MIT.txt"
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/basil00/WinDivert/v2.2.2/LICENSE" -OutFile "portable/ktest/THIRD_PARTY/WinDivert-LICENSE.txt"
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/gcc-mirror/gcc/2d1f1bc18a59c0f106c551304ac459ad7781a711/COPYING3" -OutFile "portable/ktest/THIRD_PARTY/Cygwin-GPL-3.0.txt"
           $env:KTEST_ZAPRET_DIR = (Resolve-Path $destination).Path
@@ -170,7 +170,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           & ./portable/ktest/ktest.exe strategies -write
           if ($LASTEXITCODE -ne 0) { throw "Could not write the editable ByeDPI strategy list" }
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/patterniha/Xray-core/v26.12.15/LICENSE" -OutFile portable/ktest/THIRD_PARTY/Xray-MPL-2.0.txt
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/patterniha/Xray-core/v26.12.27/LICENSE" -OutFile portable/ktest/THIRD_PARTY/Xray-MPL-2.0.txt
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/hufrea/byedpi/v0.17.3/LICENSE" -OutFile portable/ktest/THIRD_PARTY/ByeDPI-MIT.txt
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/SagerNet/sing-box/v$($env:SING_BOX_VERSION)/LICENSE" -OutFile portable/ktest/THIRD_PARTY/sing-box-GPL-3.0.txt
           Copy-Item docs/THIRD_PARTY_NOTICES.md portable/ktest/THIRD_PARTY/NOTICES.md
@@ -201,7 +201,6 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           $ErrorActionPreference = "Stop"
-          # A release run names its version; any other run is a development build.
           $version = if ($env:INPUT_VERSION) { $env:INPUT_VERSION } else { "dev-" + $env:GITHUB_SHA.Substring(0, 7) }
           "ktest $version`ncommit $env:GITHUB_SHA" | Set-Content -Encoding ascii portable/ktest/VERSION.txt
           $zip = "ktest-windows-portable-v$version.zip"

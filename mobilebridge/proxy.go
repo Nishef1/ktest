@@ -51,7 +51,7 @@ type proxyDiagnostics struct {
 	dnsError        string
 	tcpAttempts     int
 	tcpFailures     int
-	tcpBlocked      int // refused by the mode's policy, not the network
+	tcpBlocked      int
 	tlsResponses    int
 	udpAssociations int
 	udpFailures     int
@@ -59,22 +59,20 @@ type proxyDiagnostics struct {
 	lastPath        string // method label only; no destination, credentials, or payloads
 	lastRouteMS     int64
 	lastConnectMS   int64
-	lastFailure     string // classified filtering kind only, e.g. "SNI reset"
+	lastFailure     string
 }
 
 type proxyReport struct {
-	Generation        uint64 `json:"generation"`
-	DestinationFamily string `json:"destination_family,omitempty"`
-	Running           bool   `json:"running"`
-	Mode              string `json:"mode,omitempty"`
-	Socks             string `json:"socks,omitempty"`
-	HTTP              string `json:"http,omitempty"`
-	Coverage          string `json:"coverage"`
-	Detail            string `json:"detail"`
-	Upstream          string `json:"upstream,omitempty"`
-	ExitLocation      string `json:"exit_location,omitempty"`
-	// AIExit: a verified non-Iran exit exists, so AI/TikTok can connect.
-	// An Iran-located WARP still carries ordinary sites in Aether.
+	Generation          uint64 `json:"generation"`
+	DestinationFamily   string `json:"destination_family,omitempty"`
+	Running             bool   `json:"running"`
+	Mode                string `json:"mode,omitempty"`
+	Socks               string `json:"socks,omitempty"`
+	HTTP                string `json:"http,omitempty"`
+	Coverage            string `json:"coverage"`
+	Detail              string `json:"detail"`
+	Upstream            string `json:"upstream,omitempty"`
+	ExitLocation        string `json:"exit_location,omitempty"`
 	AIExit              bool   `json:"ai_exit"`
 	Phase               string `json:"phase"`
 	Error               string `json:"error,omitempty"`
@@ -106,10 +104,8 @@ type proxyReport struct {
 	NativeCDNCandidates int    `json:"native_cdn_candidates,omitempty"`
 	XrayReady           bool   `json:"xray_ready"`
 	XrayError           string `json:"xray_error,omitempty"`
-	// Filtering is the network-level summary of failure kinds and the method
-	// families that beat them; LastFailure the latest classified kind.
-	Filtering   string `json:"filtering,omitempty"`
-	LastFailure string `json:"last_failure,omitempty"`
+	Filtering           string `json:"filtering,omitempty"`
+	LastFailure         string `json:"last_failure,omitempty"`
 }
 
 type proxyStartup struct {
@@ -642,8 +638,6 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 			if targetErr != nil {
 				return "", targetErr
 			}
-			// Both connection modes retain in-family hedging and exact-host
-			// fronting consent.
 			u := fronter.Upstream()
 			originalMatch := u.Match
 			u.Match = func(host string) bool {
@@ -655,8 +649,6 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 		}
 	}
 	if upstream != "" {
-		// VerifyExit guards AI destinations and stays foreign-only; the
-		// carrier check serves ordinary sites in Aether (ExitRequired).
 		config.VerifyExit = func(ctx context.Context, _ smartproxy.Upstream) error {
 			if family != "both" {
 				if _, _, err := egresscheck.ProbeForeignExitFamily(ctx, upstream, family); err != nil {
@@ -758,8 +750,6 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 		}()
 	}
 	if managed != nil && (mode == "aether" || mode == "psiphon" || mode == "tor") {
-		// The process can outlive its tunnel (network change, dropped QUIC or
-		// WireGuard session). End the session so automatic recovery rebuilds it.
 		go superviseNativeLiveness(ctx, managed, mode, managed.verifyExit, func() {
 			stopFailedProxySession(session, "Native tunnel stopped answering; reconnecting")
 		})
@@ -802,8 +792,6 @@ func stopLocked() {
 	}
 }
 
-// CancelProxyStart is non-blocking so Android can cancel a blocking JNI startup
-// from its main thread; the worker then calls StopProxy to finish cleanup.
 func CancelProxyStart() {
 	proxyMu.Lock()
 	defer proxyMu.Unlock()

@@ -22,12 +22,11 @@ import (
 
 type nativeOptions struct {
 	method, libraryDir, stateDir string
-	// viaFast carries Aether through a private Fast proxy (carrier address).
-	viaFast       bool
-	privateDir    string
-	carrier       string
-	ensureCarrier func(context.Context) (string, error)
-	profile       *aether.Profile // automatic discovery preserves exact variants
+	viaFast                      bool
+	privateDir                   string
+	carrier                      string
+	ensureCarrier                func(context.Context) (string, error)
+	profile                      *aether.Profile // automatic discovery preserves exact variants
 	// Only sequential session launchers set this map. Parallel discovery
 	// deliberately keeps its existing identity serialization.
 	identityChecks       map[string]error
@@ -72,7 +71,7 @@ type nativeCore struct {
 	tlsSummary           string
 	cancel               context.CancelFunc
 	done                 chan struct{}
-	err                  error // read only after done closes
+	err                  error
 	log                  *stageLog
 	advanceOnScanFailure bool // automatic MASQUE attempts yield after a full native scan fails
 	usesExternalCarrier  bool
@@ -81,10 +80,6 @@ type nativeCore struct {
 	cdnCandidates        int
 }
 
-// StartNativeProxy runs the packaged Aether core, including its existing Tor
-// and Psiphon backends. The core owns enrollment, gateway scans and reconnect;
-// KTest owns process lifetime and the existing fail-closed route policy.
-// Both paths come from Android ApplicationInfo/filesDir, never a download.
 func StartNativeProxy(mode, method, libraryDir, stateDir string) (string, error) {
 	if mode != "aether" && mode != "tor" && mode != "psiphon" && mode != "lantern" && mode != "mozilla" {
 		return "", errors.New("managed native startup requires Aether, Mozilla, Tor, Psiphon or Lantern mode")
@@ -592,8 +587,6 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 		}
 	}
 	if edges := psiphonEdges(p, o.privateDir); len(edges) > 0 {
-		// Edges this network verified in CDN scans are tried first by
-		// Psiphon's fronting; its own built-in lists still follow.
 		withEdges := aether.Profile{Label: p.Label, Args: append(append([]string(nil), p.Args...), "--psiphon-cdn-ips", strings.Join(edges, ",")), MTU: p.MTU}
 		if ok, inspectErr := inspectNativeProfiles(ctx, o.profileHelp, paths.Aether, []aether.Profile{withEdges}); inspectErr == nil && len(ok) > 0 {
 			p = ok[0]
@@ -606,7 +599,7 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
 	address := listener.Addr().String()
-	_ = listener.Close() // Aether binds its own socket; no inherited-fd API.
+	_ = listener.Close()
 	args := paths.ProfileArgs(p, port, o.stateDir)
 	attachCarrier := o.carrier != "" && !p.Has("--upstream") && mode != "aether" &&
 		(p.Psiphon() || p.Has("--tor-only") || strings.HasSuffix(p.Transport(), "-h2"))
@@ -666,7 +659,7 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 	n.gatewayMemory = gatewayMemory
 	n.diagnostic = o.diagnostic
 	n.cdnCandidates = cdnCandidates
-	n.advanceOnScanFailure = (mode == "aether" || p.ChainFlag() == "--psiphon") && o.profile != nil && !p.Has("--peer") && !p.Has("--wg-peer") &&
+	n.advanceOnScanFailure = (mode == "aether" || mode == "fast" || mode == "balanced" || p.ChainFlag() == "--psiphon") && o.profile != nil && !p.Has("--peer") && !p.Has("--wg-peer") &&
 		(p.Transport() == "masque-h2" || p.Transport() == "masque-h3" || p.Transport() == "wireguard")
 	go func() {
 		defer close(n.done)
@@ -674,15 +667,11 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 		if ownedNodeCancel != nil {
 			defer ownedNodeCancel()
 		}
-		// Raw native output can contain identifiers or credentials. Only
-		// redacted warnings reach the UI; nothing goes to logcat or storage.
 		n.err = aether.RunWithMTU(runCtx, paths.Aether, args, p.RequestedMTU(), n.log)
 	}()
 	return n, nil
 }
 
-// psiphonEdges are recently verified CDN edges of providers Psiphon fronts
-// through, best providers first, bounded so the command line stays short.
 func psiphonEdges(p aether.Profile, privateDir string) []string {
 	if !p.Psiphon() || p.Has("--psiphon-cdn-ips") || privateDir == "" {
 		return nil
@@ -701,14 +690,12 @@ func psiphonEdges(p aether.Profile, privateDir string) []string {
 
 func (n *nativeCore) stop() {
 	n.cancel()
-	<-n.done // shared runner bounds Wait and terminates owned descendants
+	<-n.done
 }
 
 func verifyModeUpstream(ctx context.Context, mode, address string) (observedExit, error) {
 	verify := verifyLocalUpstream
 	if mode == "aether" {
-		// Like the desktop and PattNG: a working WARP counts even when its IP
-		// geolocates to Iran; AI stays on foreign exits (connectionpolicy).
 		verify = verifyLocalCarrier
 	}
 	checked, err := verify(ctx, address)

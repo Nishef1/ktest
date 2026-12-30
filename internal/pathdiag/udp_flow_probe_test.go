@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// stunResponder answers the first limit requests (all when limit < 0).
 func stunResponder(t *testing.T, limit int) string {
 	t.Helper()
 	conn, err := net.ListenPacket("udp4", "127.0.0.1:0")
@@ -25,7 +24,7 @@ func stunResponder(t *testing.T, limit int) string {
 			if limit >= 0 && seen >= limit || n < 20 {
 				continue
 			}
-			buf[0], buf[1] = 0x01, 0x01 // Binding Success Response
+			buf[0], buf[1] = 0x01, 0x01
 			_, _ = conn.WriteTo(buf[:n], addr)
 		}
 	}()

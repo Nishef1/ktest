@@ -10,19 +10,13 @@ import (
 )
 
 type EnrollmentRoute struct {
-	Label string
-	Args  []string
-	// Timeout bounds this route alone; zero means DefaultRouteTimeout. A slow
-	// failure of one route never spends the budget of the routes after it.
+	Label   string
+	Args    []string
 	Timeout time.Duration
 }
 
-// DefaultRouteTimeout bounds one registration route.
 const DefaultRouteTimeout = 60 * time.Second
 
-// EnrollmentBudget is the time all routes may take together, plus slack for
-// staging and validation; callers bounding the whole transaction use it so a
-// later fallback is never starved by an earlier slow route.
 func EnrollmentBudget(routes []EnrollmentRoute) time.Duration {
 	total := 5 * time.Second
 	for _, r := range routes {

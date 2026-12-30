@@ -345,7 +345,6 @@ internal fun KField(
     )
 }
 
-/** Compact single-choice control for 2–4 short options. */
 @Composable
 internal fun Segmented(
     options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit,
@@ -480,7 +479,6 @@ internal fun KeyValue(label: String, value: String, valueColor: Color = Color.Un
     }
 }
 
-/** Ok/fail/neutral result badge for diagnostic stages. */
 @Composable
 internal fun ResultBadge(ok: Boolean?, text: String) {
     val colors = LocalNoirColors.current
@@ -523,12 +521,6 @@ internal fun formatDuration(seconds: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
 }
 
-/**
- * Runs [block] only while the activity is at least STARTED and cancels it when
- * the app goes to the background, restarting it on return. Polling loops that
- * only feed on-screen state must use this so they do not keep waking the CPU
- * (and the Go bridge) while the screen is off or the app is not visible.
- */
 @Composable
 internal fun WhileVisible(block: suspend CoroutineScope.() -> Unit) {
     val owner = LocalLifecycleOwner.current

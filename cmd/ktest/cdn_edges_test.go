@@ -42,7 +42,6 @@ func TestDesktopUsesEdgesVerifiedOnThisNetwork(t *testing.T) {
 		t.Fatalf("windscribe candidates = %v", got)
 	}
 
-	// Another network, or none identified, reuses nothing.
 	t.Setenv("KTEST_NETWORK_ID", "cafe")
 	if got := frontPreferredEdges(context.Background()); len(got) != 0 {
 		t.Fatalf("edges leaked to another network: %v", got)

@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// TestMain lets the test binary stand in for the Lantern core: with the env
-// flag set it only opens the requested SOCKS port and stays alive.
 func TestMain(m *testing.M) {
 	if os.Getenv("KTEST_FAKE_LANTERN") == "1" {
 		for i, arg := range os.Args {
@@ -46,7 +44,6 @@ func TestInstanceOutlivesStartupContext(t *testing.T) {
 	}
 	defer inst.Stop()
 
-	// The caller cancels its startup budget once the connection is up.
 	cancel()
 	select {
 	case <-inst.Done():

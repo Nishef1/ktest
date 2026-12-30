@@ -254,9 +254,6 @@ func TestBalancedUDPUsesOnlyTheVerifiedExit(t *testing.T) {
 	}
 }
 
-// Aether mode: a working WARP carrier that geolocates to Iran relays UDP
-// (QUIC, calls) for ordinary names, end to end through SOCKS5 UDP ASSOCIATE,
-// while protected names never reach it.
 func TestAetherUDPRidesWorkingCarrierEndToEnd(t *testing.T) {
 	_, upstream, _ := packetProxy(t, Config{Upstreams: PlainUpstreams(),
 		ExchangeDNS: func(_ context.Context, b []byte) ([]byte, error) { return b, nil },

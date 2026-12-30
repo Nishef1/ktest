@@ -11,18 +11,6 @@ import (
 	"github.com/Nishef1/ktest/internal/packetdesync"
 )
 
-// This file is ktest's own, dependency-free ClientHello desync: it needs no
-// raw sockets, no administrator rights and no external core. Each connection
-// draws fresh random cut points and delays, so there is no fixed byte or
-// timing pattern for a classifier to learn, and the race (not the user)
-// decides which family works on the current network.
-//
-// Everything sent is valid TLS/TCP: a ClientHello may legally be split over
-// several TLS records (RFC 8446 section 5.1) and over several TCP segments.
-// Servers that do not accept it simply lose the race.
-
-// sniRange returns the byte range of the host name inside a ClientHello flight
-// (a single TLS handshake record), or ok=false if there is none.
 func sniRange(f []byte) (start, end int, ok bool) {
 	if len(f) < 9 || f[0] != 0x16 || f[5] != 0x01 {
 		return 0, 0, false
@@ -31,7 +19,7 @@ func sniRange(f []byte) (start, end int, ok bool) {
 	if recEnd > len(f) {
 		return 0, 0, false
 	}
-	p := 5 + 4 + 2 + 32 // record header, handshake header, version, random
+	p := 5 + 4 + 2 + 32
 	skip := func(lenBytes int) bool {
 		if p+lenBytes > recEnd {
 			return false
@@ -43,7 +31,7 @@ func sniRange(f []byte) (start, end int, ok bool) {
 		p += lenBytes + n
 		return p <= recEnd
 	}
-	if !skip(1) || !skip(2) || !skip(1) { // session id, cipher suites, compression
+	if !skip(1) || !skip(2) || !skip(1) {
 		return 0, 0, false
 	}
 	if p+2 > recEnd {
@@ -61,7 +49,7 @@ func sniRange(f []byte) (start, end int, ok bool) {
 		if body+n > extEnd {
 			return 0, 0, false
 		}
-		if typ == 0 && n >= 5 { // server_name: list length, type, name length, name
+		if typ == 0 && n >= 5 {
 			nameLen := int(binary.BigEndian.Uint16(f[body+3 : body+5]))
 			if body+5+nameLen <= body+n && nameLen > 0 {
 				return body + 5, body + 5 + nameLen, true
@@ -73,9 +61,6 @@ func sniRange(f []byte) (start, end int, ok bool) {
 	return 0, 0, false
 }
 
-// splitRecords re-encodes the single handshake record of f as several records
-// whose payloads are cut at the given absolute offsets (ascending, inside the
-// payload).
 func splitRecords(f []byte, cuts []int) ([][]byte, error) {
 	if len(f) < 6 || f[0] != 0x16 {
 		return nil, errors.New("not a handshake record")
@@ -99,8 +84,6 @@ func splitRecords(f []byte, cuts []int) ([][]byte, error) {
 	return out, nil
 }
 
-// cutsInSNI picks n distinct random offsets strictly inside the host name,
-// falling back to early offsets when no SNI is present.
 func cutsInSNI(f []byte, n int) []int {
 	start, end, ok := sniRange(f)
 	if !ok || end-start < n+1 {
@@ -117,7 +100,7 @@ func cutsInSNI(f []byte, n int) []int {
 	for c := range set {
 		cuts = append(cuts, c)
 	}
-	for i := 1; i < len(cuts); i++ { // tiny insertion sort
+	for i := 1; i < len(cuts); i++ {
 		for j := i; j > 0 && cuts[j] < cuts[j-1]; j-- {
 			cuts[j], cuts[j-1] = cuts[j-1], cuts[j]
 		}
@@ -127,8 +110,6 @@ func cutsInSNI(f []byte, n int) []int {
 
 func jitter() time.Duration { return time.Duration(8+rand.IntN(40)) * time.Millisecond }
 
-// writeSegments sends each piece as its own TCP segment with a short random
-// pause (TCP_NODELAY is on by default for Go connections).
 func writeSegments(c net.Conn, pieces [][]byte) error {
 	for i, piece := range pieces {
 		if i > 0 {
@@ -149,8 +130,6 @@ func concat(parts [][]byte) []byte {
 	return out
 }
 
-// DesyncUpstreams are direct (system route, encrypted-DNS-resolved) paths that
-// differ only in how the ClientHello is cut. They add no external process.
 func DesyncUpstreams() []Upstream {
 	v4 := []Upstream{
 		{Name: "self: SNI-midpoint split (tls_split)", LocalDNS: true, Send: func(c net.Conn, f []byte) error {
@@ -182,8 +161,6 @@ func DesyncUpstreams() []Upstream {
 			return writeSegments(c, recs)
 		}},
 	}
-	// IPv6 twins of the record-splitting families: field reports show some
-	// networks treat the two address families differently.
 	out := append([]Upstream(nil), v4...)
 	for i := range out {
 		out[i].Rank = 3
@@ -259,9 +236,6 @@ func packetDesyncSend(c net.Conn, tc *net.TCPConn, f []byte, send func(*net.TCPC
 	return nil
 }
 
-// PlainUpstreams is the baseline: an ordinary connection with the ClientHello
-// sent untouched. Some networks punish any cut ClientHello, even for sites
-// that are not blocked, so the uncut path must always take part in the race.
 func PlainUpstreams() []Upstream {
 	return []Upstream{
 		{Name: "plain: no cutting", LocalDNS: true, Rank: 0},

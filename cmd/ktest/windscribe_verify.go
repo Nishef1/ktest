@@ -20,8 +20,6 @@ type wsCLIStatus struct {
 func windscribeStatusIssue(raw string, state windscribeState, loggedIn bool) string {
 	raw = normalizeWindscribeStatus(raw)
 	if !loggedIn {
-		// The account's login is Windscribe's business, never reported here:
-		// only whether the CLI told us the tunnel state.
 		for _, line := range strings.Split(strings.ReplaceAll(raw, "\r", ""), "\n") {
 			field, value, ok := strings.Cut(strings.TrimSpace(line), ":")
 			if ok && strings.EqualFold(strings.TrimSpace(field), "Login state") &&

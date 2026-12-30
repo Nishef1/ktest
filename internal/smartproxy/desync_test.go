@@ -17,13 +17,12 @@ import (
 	"github.com/Nishef1/ktest/internal/packetdesync"
 )
 
-// capturedClientHello returns the first flight a real Go TLS client sends.
 func capturedClientHello(t *testing.T, serverName string) []byte {
 	t.Helper()
 	a, b := net.Pipe()
 	go func() {
 		c := tls.Client(a, &tls.Config{ServerName: serverName, InsecureSkipVerify: true})
-		_ = c.Handshake() // fails once b is closed; only the first flight matters
+		_ = c.Handshake()
 	}()
 	buf := make([]byte, 16*1024)
 	_ = b.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -69,8 +68,6 @@ func TestSplitRecordsPreserveThePayload(t *testing.T) {
 	}
 }
 
-// A real TLS server must complete the handshake for every family: this is
-// what proves the cut flights are valid TLS, not just well-formed bytes.
 func TestEveryDesyncFamilyCompletesARealHandshake(t *testing.T) {
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) }))
 	srv.EnableHTTP2 = false
@@ -101,7 +98,6 @@ func TestEveryDesyncFamilyCompletesARealHandshake(t *testing.T) {
 	}
 }
 
-// firstWriteConn routes the first Write (the ClientHello) through the family.
 type firstWriteConn struct {
 	net.Conn
 	send func(net.Conn, []byte) error

@@ -53,8 +53,6 @@ func ScanCandidates(ctx context.Context, provider string, limit int) (Preset, er
 var prefixOverride map[string][]string
 var prefixOverrideV6 map[string][]string
 
-// prefixesFor is the provider's complete IPv4 inventory: the refreshed
-// cdnranges cache or its embedded snapshot.
 func prefixesFor(provider string) []string {
 	if p, ok := prefixOverride[provider]; ok {
 		return p

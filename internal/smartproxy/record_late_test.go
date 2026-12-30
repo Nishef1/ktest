@@ -2,9 +2,6 @@ package smartproxy
 
 import "testing"
 
-// A record-cut ClientHello can finish its handshake and then stall, so it only
-// runs when nothing else answers, and a learned network prior never brings it
-// forward.
 func TestTLSRecordCutsAreLastResorts(t *testing.T) {
 	p, err := New(Config{Upstreams: append(PlainUpstreams(), DesyncUpstreams()...)})
 	if err != nil {

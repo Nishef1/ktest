@@ -11,8 +11,6 @@ import (
 	"strings"
 )
 
-// NormalizeRegion validates a Psiphon exit country (two letters, e.g. DE) and
-// returns it in upper case. Empty means Psiphon's own choice.
 func NormalizeRegion(code string) (string, error) {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	if code == "" {
@@ -24,8 +22,6 @@ func NormalizeRegion(code string) (string, error) {
 	return code, nil
 }
 
-// WithPsiphonRegion adds the exit country to a Psiphon profile; other profiles
-// and profiles that already name a country are returned unchanged.
 func WithPsiphonRegion(p Profile, region string) Profile {
 	if region == "" || !(p.Psiphon() || p.ChainFlag() == "--psiphon") || p.Has("--psiphon-region") {
 		return p
@@ -33,10 +29,6 @@ func WithPsiphonRegion(p Profile, region string) Profile {
 	return Profile{Label: p.Label, Args: append(append([]string(nil), p.Args...), "--psiphon-region", region), MTU: p.MTU}
 }
 
-// StandaloneProfiles are the Psiphon or Tor profiles of a mode and method, in
-// the order both the terminal and Android try them: through WARP first (Aether
-// first, as in Oblivion), then on their own. In Psiphon mode Auto leaves out
-// plain Psiphon, which does not connect from Iran.
 func StandaloneProfiles(mode, method string) ([]Profile, error) {
 	profiles, err := ParseProfiles(DefaultProfiles, "", "")
 	if err != nil {
@@ -52,11 +44,6 @@ func StandaloneProfiles(mode, method string) ([]Profile, error) {
 	return profiles, nil
 }
 
-// ExposeChain makes a Psiphon or Tor chain profile (see Profile.ChainFlag)
-// answer on the given port. Aether serves the WARP exit on --bind and the chain
-// on --psiphon-bind or --tor-bind; KTest verifies and routes through the chain,
-// so the WARP proxy moves to a spare loopback port. Other profiles are returned
-// unchanged.
 func ExposeChain(p Profile, args []string, port int) ([]string, error) {
 	flag := p.ChainFlag()
 	if flag == "" {
@@ -67,7 +54,7 @@ func ExposeChain(p Profile, args []string, port int) ([]string, error) {
 		return nil, err
 	}
 	inner := spare.Addr().String()
-	_ = spare.Close() // Aether binds its own socket
+	_ = spare.Close()
 	bind := "--psiphon-bind"
 	if flag == "--tor" {
 		bind = "--tor-bind"

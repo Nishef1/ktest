@@ -8,16 +8,13 @@ import (
 	"unsafe"
 )
 
-// enableVT turns on ANSI escape processing and UTF-8 output for an interactive
-// console and reports whether f is one. Windows Terminal and PowerShell 7
-// already allow it; the legacy console host needs the flag.
 func enableVT(f *os.File) bool {
 	kernel := syscall.NewLazyDLL("kernel32.dll")
 	getMode := kernel.NewProc("GetConsoleMode")
 	setMode := kernel.NewProc("SetConsoleMode")
 	var mode uint32
 	if r, _, _ := getMode.Call(f.Fd(), uintptr(unsafe.Pointer(&mode))); r == 0 {
-		return false // not a console: a pipe or a file
+		return false
 	}
 	const enableVirtualTerminalProcessing = 0x0004
 	if mode&enableVirtualTerminalProcessing == 0 {
