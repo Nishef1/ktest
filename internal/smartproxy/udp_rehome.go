@@ -20,7 +20,7 @@ const (
 var (
 	metaRanges          = prefixes("31.13.64.0/18", "57.144.0.0/14", "157.240.0.0/16", "163.70.128.0/17", "185.60.216.0/22")
 	metaQUICNets        = []string{"57.144.244", "57.144.0", "57.145.22", "57.144.222"}
-	cloudflareQUICEdges = []string{"104.18.32.47", "104.16.124.96", "172.64.41.4"}
+	cloudflareQUICEdges = []string{"104.18.32.47", "162.159.135.232", "172.64.41.4"}
 )
 
 func isMeta(ip netip.Addr) bool {
