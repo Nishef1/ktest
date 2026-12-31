@@ -77,6 +77,7 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 		if err != nil {
 			continue
 		}
+		p.traffic.up.Add(int64(len(payload)))
 		_ = socket.SetReadDeadline(time.Now().Add(idle))
 		if client == nil {
 			clientPort, client = source.Port, source
@@ -104,6 +105,7 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 				p.learnDNS(response)
 				packet, err := udpPacket(destination, dstPort, response)
 				if err == nil {
+					p.traffic.down.Add(int64(len(response)))
 					_, _ = socket.WriteToUDP(packet, source)
 				}
 			}()
@@ -162,6 +164,7 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 						packet, err := udpPacket(host, port, buf[:n])
 						if err == nil {
 							_ = socket.SetReadDeadline(time.Now().Add(idle))
+							p.traffic.down.Add(int64(n))
 							_, _ = socket.WriteToUDP(packet, target)
 						}
 					}
@@ -253,12 +256,13 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 					if err != nil {
 						return
 					}
-					if host, _, _, err := parseUDPPacket(buf[:n]); err == nil &&
+					if host, _, payload, err := parseUDPPacket(buf[:n]); err == nil &&
 						(!p.singleFamily() || net.ParseIP(host) != nil && p.familyAllows(host)) {
 						if received != nil {
 							received.Store(time.Now().UnixNano())
 						}
 						_ = socket.SetReadDeadline(time.Now().Add(idle))
+						p.traffic.down.Add(int64(len(payload)))
 						_, _ = socket.WriteToUDP(buf[:n], target)
 					}
 				}

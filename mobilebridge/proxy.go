@@ -243,6 +243,25 @@ func ProxyRunning() bool {
 	return activeProxy != nil
 }
 
+func proxyTraffic() (down, up int64) {
+	proxyMu.Lock()
+	defer proxyMu.Unlock()
+	if activeProxy == nil || activeProxy.core == nil || activeProxy.core.Proxy == nil {
+		return 0, 0
+	}
+	return activeProxy.core.Proxy.Traffic()
+}
+
+func ProxyDownloadedBytes() int64 {
+	down, _ := proxyTraffic()
+	return down
+}
+
+func ProxyUploadedBytes() int64 {
+	_, up := proxyTraffic()
+	return up
+}
+
 // ProxyStatus can be polled by Android without changing the network.
 func ProxyStatus() string {
 	proxyMu.Lock()

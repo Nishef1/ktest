@@ -569,7 +569,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                             vpnReport = vpnCapability, ipv6RouteInstalled = vpnSnapshot.ipv6RouteInstalled,
                             destinationFamily = proxySnapshot.activeSettings?.family ?: destinationFamily,
                             onCopy = copy,
-                            firstScreen = (this@BoxWithConstraints.maxHeight - bottomSpace - 62.dp).coerceAtLeast(0.dp),
+                            firstScreen = (this@BoxWithConstraints.maxHeight - bottomSpace - 48.dp).coerceAtLeast(0.dp),
                             onPower = onPower, controls = connectControls
                         )
                         TAB_PROTOCOLS -> {

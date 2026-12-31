@@ -3,7 +3,6 @@ package com.nishef.ktest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -11,6 +10,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -56,6 +56,10 @@ class ProxyService : Service() {
         const val ACTION_REFRESH_NOTIFICATION = "com.nishef.ktest.REFRESH_STATUS"
         private val mutableSnapshot = MutableStateFlow(ProxyServiceSnapshot())
         internal val snapshot = mutableSnapshot.asStateFlow()
+        private val mutableTraffic = MutableStateFlow(TrafficSample())
+        internal val traffic = mutableTraffic.asStateFlow()
+        @Volatile internal var sessionTitle = "KTest"
+            private set
         private val destructionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         var destinationFamily: String
@@ -314,6 +318,7 @@ class ProxyService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "KTest connection", NotificationManager.IMPORTANCE_LOW)
         )
+        worker.launch { publishTraffic() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -825,51 +830,36 @@ class ProxyService : Service() {
     }
 
     private fun notification(title: String): Notification {
-        val current = snapshot.value
-        val activeLabel = activeConnectionLabel(current, KTestVpnService.snapshot.value)
-        val healthy = current.connectionState in setOf("connected", "limited") &&
-            activeLabel in setOf("Connected", "VPN active")
-        val label = when {
-            current.cleanupPending || current.connectionState == "disconnecting" -> "Disconnecting"
-            current.connectionState == "recovering" -> "Recovering"
-            current.connectionState == "failed" -> "Connection failed"
-            current.connectionState in setOf("connected", "limited") -> activeLabel
-            else -> "Connecting"
+        sessionTitle = title
+        return connectionNotification(this)
+    }
+
+    private suspend fun publishTraffic() {
+        val power = getSystemService(PowerManager::class.java)
+        var before: TrafficSample? = null
+        var sampledAt = 0L
+        while (true) {
+            val connected = connectionState in setOf("connected", "limited")
+            if (!connected || !power.isInteractive) {
+                before = null
+                if (!connected) mutableTraffic.value = TrafficSample()
+            } else {
+                val now = SystemClock.elapsedRealtime()
+                val sample = nextTraffic(before, Mobilebridge.proxyDownloadedBytes(),
+                    Mobilebridge.proxyUploadedBytes(), now - sampledAt)
+                before = sample
+                sampledAt = now
+                if (mutableTraffic.value != sample) {
+                    mutableTraffic.value = sample
+                    withContext(Dispatchers.Main) {
+                        if (wanted && !stopping && connectionState in setOf("connected", "limited")) {
+                            getSystemService(NotificationManager::class.java)
+                                .notify(NOTIFICATION_ID, connectionNotification(this@ProxyService))
+                        }
+                    }
+                }
+            }
+            delay(2_000L)
         }
-        val open = PendingIntent.getActivity(
-            this, 1, Intent(this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val stop = PendingIntent.getService(
-            this, 2, Intent(this, ProxyService::class.java).apply { action = ACTION_STOP },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_ktest)
-            .setColor(0xFF5EF2C4.toInt())
-            .setContentTitle("$label · $title")
-            .setContentText(when (label) {
-                "Connected" -> "Public HTTPS exit verified"
-                "VPN active" -> "Packet VPN active; proxy HTTPS exit verified"
-                "Unverified" -> "Local route active; public Internet not confirmed"
-                "VPN inactive" -> "Requested device VPN is not active"
-                "Disconnecting" -> "Releasing network resources"
-                "Recovering" -> "Restoring the connection"
-                "Connection failed" -> current.lastError ?: "Connection stopped"
-                else -> "Starting and verifying the route…"
-            })
-            .setShowWhen(healthy)
-            .setUsesChronometer(healthy)
-            .setWhen(System.currentTimeMillis() -
-                if (healthy) (SystemClock.elapsedRealtime() - current.connectedAt).coerceAtLeast(0L) else 0L)
-            .setContentIntent(open)
-            .setOngoing(true)
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setCategory(Notification.CATEGORY_SERVICE)
-            .setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(null,
-                if (current.connectionState in setOf("connected", "limited")) "Disconnect" else "Cancel", stop).build())
-            .build()
     }
 }

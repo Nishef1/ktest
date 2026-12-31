@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nishef.ktest.ui.theme.LocalNoirColors
 import com.nishef.ktest.ui.theme.Motion
 import com.nishef.ktest.ui.theme.glassSurface
@@ -164,7 +165,7 @@ internal fun ConnectHero(
         brokenNode == PathNode.Vpn -> "The Android VPN did not turn on"
         brokenNode == PathNode.Exit -> "No test page loaded through it"
         state == LinkState.Disconnecting -> "Closing the connection"
-        state == LinkState.Idle && !connectBlocked -> "Tap to connect"
+        state == LinkState.Idle -> "Traffic uses your normal network"
         else -> ""
     }
 
@@ -182,8 +183,10 @@ internal fun ConnectHero(
 
     val code = countryCode.trim().uppercase(Locale.US)
     val step = nodes.indexOf(liveNode)
+    val traffic by ProxyService.traffic.collectAsStateWithLifecycle()
     val subtitle = when {
-        connected -> listOfNotNull(formatDuration(elapsedSeconds), "$rttMs ms".takeIf { rttMs > 0L }).joinToString(" · ")
+        connected -> listOfNotNull(formatDuration(elapsedSeconds), "$rttMs ms".takeIf { rttMs > 0L },
+            "↓ ${formatBytes(traffic.down)}", "↑ ${formatBytes(traffic.up)}").joinToString("   ")
         step >= 0 -> "Step ${step + 1} of ${nodes.size} · $pathNote"
         else -> pathNote
     }
@@ -192,6 +195,7 @@ internal fun ConnectHero(
     val orb = if (minHeight >= 520.dp) 212.dp else 168.dp
 
     Column(Modifier.fillMaxWidth().heightIn(min = minHeight), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.weight(1f))
         Text(
             title,
             color = if (heroFailed) colors.error else colors.textPrimary,
@@ -204,8 +208,7 @@ internal fun ConnectHero(
         )
         Text(subtitle, color = colors.textSecondary, fontSize = 15.sp, lineHeight = 20.sp, minLines = 1,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-        Spacer(Modifier.height(16.dp))
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(24.dp))
         ConnectOrb(state, look, connectBlocked, nodes.size, step, nodes.indexOf(brokenNode), code, orb, onPower)
         Column(Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 44.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -217,7 +220,7 @@ internal fun ConnectHero(
                     fontFamily = K.mono, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
             }
         }
-        Spacer(Modifier.weight(0.6f))
+        Spacer(Modifier.weight(0.35f))
         Spacer(Modifier.height(12.dp))
         controls()
     }

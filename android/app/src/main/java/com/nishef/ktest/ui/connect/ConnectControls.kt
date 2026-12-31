@@ -47,7 +47,7 @@ internal fun ConnectControls(
             Text(protocolTitle(mode, method), color = colors.textPrimary, fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f))
-            Text("Change", color = colors.accent, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            if (choosing) Text("Change", color = colors.accent, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
             Icon(KIcons.ChevronRight, null, tint = colors.accent, modifier = Modifier.size(18.dp))
         }
         Segmented(listOf("vpn" to "Whole device (VPN)", "proxy" to "Proxy only"),

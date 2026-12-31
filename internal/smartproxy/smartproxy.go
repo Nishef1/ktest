@@ -226,6 +226,7 @@ type Proxy struct {
 	search          shapeSearch
 	cfg             Config
 	connections     chan struct{}
+	traffic         clientTraffic
 	attemptSlots    chan struct{}
 	mu              sync.Mutex
 	ups             []*upstreamState
@@ -628,7 +629,7 @@ func (p *Proxy) Serve(ctx context.Context, l net.Listener) error {
 		case p.connections <- struct{}{}:
 			handlers.Go(func() {
 				defer func() { <-p.connections }()
-				p.handle(ctx, c)
+				p.handle(ctx, &meteredConn{Conn: c, traffic: &p.traffic})
 			})
 		default:
 			_ = c.Close()
