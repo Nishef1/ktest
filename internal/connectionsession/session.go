@@ -37,6 +37,7 @@ func Start(parent context.Context, proxy *smartproxy.Proxy, address string) (*Se
 	ctx, cancel := context.WithCancel(parent)
 	s := &Session{Proxy: proxy, SOCKS: listener, ctx: ctx, cancel: cancel, listeners: []net.Listener{listener}, historyDone: make(chan struct{})}
 	s.serve("SOCKS", listener, func() error { return proxy.Serve(ctx, listener) })
+	go proxy.Warm(ctx)
 	go func() {
 		defer close(s.historyDone)
 		proxy.MaintainHistory(ctx, func() {

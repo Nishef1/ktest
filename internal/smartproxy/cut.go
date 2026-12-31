@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"net"
+	"net/netip"
 	"os"
 	"slices"
 	"sync/atomic"
@@ -24,6 +25,7 @@ type recordWatch struct {
 	tcp   *net.TCPConn
 	quiet *time.Timer
 	armed atomic.Bool
+	whole func()
 	head  [5]byte
 	have  int
 	left  int
@@ -64,6 +66,10 @@ func (w *recordWatch) Read(b []byte) (int, error) {
 	if n > 0 {
 		w.arm()
 	}
+	if w.whole != nil && w.read >= wholeBytes {
+		w.whole()
+		w.whole = nil
+	}
 	if mid && errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, syscall.ETIMEDOUT) && w.read >= deadMinRead && w.read < wholeBytes {
 		w.cut.Store(true)
 	}
@@ -93,6 +99,17 @@ func (p *Proxy) localRoute(path string) bool {
 	return false
 }
 
+func (p *Proxy) trickRoute(path string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, u := range p.ups {
+		if u.Name == path {
+			return u.Send != nil && !u.Exit && u.Takeover == nil
+		}
+	}
+	return false
+}
+
 func serverAddress(conn net.Conn) string {
 	remote := conn.RemoteAddr()
 	if remote == nil {
@@ -110,7 +127,7 @@ func (p *Proxy) cutRecentlyLocked(address string, now time.Time) bool {
 }
 
 func (p *Proxy) noteWhole(address string) {
-	if address == "" {
+	if ip, err := netip.ParseAddr(address); err != nil || !ip.Is4() || providerOf(ip) == "" {
 		return
 	}
 	p.mu.Lock()
@@ -127,6 +144,7 @@ func (p *Proxy) observeCut(ctx context.Context, host, port, path, address string
 		p.cutting = now.Add(cuttingTTL)
 		if p.cfg.VerifyAddress != nil && p.goodLocked(address, now) {
 			delete(p.wholeAddresses, address)
+			p.recheckLocked(ctx, port, address)
 		} else {
 			p.markCutLocked(address, now)
 		}

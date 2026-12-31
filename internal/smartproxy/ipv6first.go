@@ -58,6 +58,29 @@ func ipv6Routable() bool {
 	return true
 }
 
+func ipv6Healthy(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, ipv6ConnectBudget)
+	defer cancel()
+	targets := []string{"[2606:4700::6810:84e5]:443", "[2a04:4e42::158]:443"}
+	answers := make(chan bool, len(targets))
+	for _, target := range targets {
+		go func() {
+			var dialer net.Dialer
+			conn, err := dialer.DialContext(ctx, "tcp6", target)
+			if err == nil {
+				_ = conn.Close()
+			}
+			answers <- err == nil
+		}()
+	}
+	for range targets {
+		if <-answers {
+			return true
+		}
+	}
+	return false
+}
+
 func anycastIPv6(name, ipv4 string) []string {
 	ip, err := netip.ParseAddr(ipv4)
 	if err != nil || !ip.Is4() || !isFastly(ip) || name != "twimg.com" && !strings.HasSuffix(name, ".twimg.com") {

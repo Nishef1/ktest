@@ -103,6 +103,7 @@ type Config struct {
 	CutTimeout       time.Duration
 	PreferIPv6       bool
 	IPv6Routable     func() bool
+	IPv6Healthy      func(context.Context) bool
 	VerifyAddress    func(context.Context, string) AddressVerdict
 	ProbeEdge        func(context.Context, string) bool
 	ProbeShape       func(context.Context, string, string, Shape) error
@@ -186,6 +187,9 @@ func (c *Config) defaults() {
 	if c.IPv6Routable == nil {
 		c.IPv6Routable = ipv6Routable
 	}
+	if c.IPv6Healthy == nil {
+		c.IPv6Healthy = ipv6Healthy
+	}
 	if c.CutTimeout <= 0 {
 		c.CutTimeout = 3 * time.Second
 	}
@@ -260,6 +264,8 @@ type Proxy struct {
 	directIPv4      atomic.Int64
 	cutting         time.Time
 	verifying       map[string]bool
+	hunting         map[string]bool
+	warmed          map[string]time.Time
 	verdicts        chan struct{}
 	verifyTurn      int
 	aiPinned        string          // first working AI exit stays selected until this session ends
@@ -785,6 +791,9 @@ func (p *Proxy) handle(ctx context.Context, client net.Conn) {
 	var records *recordWatch
 	if win.tls && p.localRoute(win.path) {
 		records = &recordWatch{Conn: win.conn, wait: p.cfg.CutTimeout}
+		if address := serverAddress(win.conn); p.trickRoute(win.path) {
+			records.whole = func() { p.noteWhole(address) }
+		}
 		records.track(win.first)
 		records.watch(win.conn)
 		defer records.release()
@@ -797,9 +806,6 @@ func (p *Proxy) handle(ctx context.Context, client net.Conn) {
 	if records != nil && records.cut.Load() {
 		p.observeCut(ctx, host, port, win.path, serverAddress(win.conn))
 		return
-	}
-	if records != nil && records.read >= wholeBytes {
-		p.noteWhole(serverAddress(win.conn))
 	}
 	p.observeRelay(ctx, host, port, win.path, result)
 }

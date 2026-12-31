@@ -45,6 +45,18 @@ type savedHistory struct {
 	Whole        map[string]time.Time        `json:"whole,omitempty"`
 	Cut          map[string]time.Time        `json:"cut,omitempty"`
 	Cutting      time.Time                   `json:"cutting"`
+	Warmed       map[string]time.Time        `json:"warmed,omitempty"`
+}
+
+func recent(saved map[string]time.Time, limit time.Duration) map[string]time.Time {
+	now := time.Now()
+	out := map[string]time.Time{}
+	for key, at := range saved {
+		if now.Sub(at) < limit && at.Sub(now) < time.Minute {
+			out[key] = at
+		}
+	}
+	return out
 }
 
 func unexpired(saved map[string]time.Time, limit time.Duration) map[string]time.Time {
@@ -118,6 +130,7 @@ func (p *Proxy) loadHistory() {
 		p.quicWinners = h.QUIC
 		p.wholeAddresses = unexpired(h.Whole, goodTTL)
 		p.cutAddresses = unexpired(h.Cut, badTTL)
+		p.warmed = recent(h.Warmed, badTTL)
 		if time.Until(h.Cutting) <= cuttingTTL {
 			p.cutting = h.Cutting
 		}
@@ -166,6 +179,7 @@ func (p *Proxy) SaveHistory() error {
 	h.Whole = unexpired(p.wholeAddresses, goodTTL)
 	h.Cut = unexpired(p.cutAddresses, badTTL)
 	h.Cutting = p.cutting
+	h.Warmed = recent(p.warmed, badTTL)
 	h.QUIC = map[string]savedOpener{}
 	for key, known := range p.quicWinners {
 		if time.Since(known.Updated) < p.cfg.MemoryTTL && time.Until(known.Updated) <= time.Minute {

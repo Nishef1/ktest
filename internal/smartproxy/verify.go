@@ -3,14 +3,19 @@ package smartproxy
 import (
 	"context"
 	"crypto/tls"
+	"encoding/binary"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Nishef1/ktest/internal/cdnranges"
 )
 
 type AddressVerdict int
@@ -19,6 +24,7 @@ const (
 	AddressUnknown AddressVerdict = iota
 	AddressWhole
 	AddressCut
+	AddressDead
 )
 
 const (
@@ -30,35 +36,46 @@ const (
 	verifySilence = 2500 * time.Millisecond
 	verifyRange   = "bytes=0-524287"
 	verifyEnough  = 450000
+	huntWidth     = 6
+	huntBudget    = 24
+	huntWant      = 2
+	cutEvidence   = 2
+
+	providerCloudflare = "cloudflare"
+	providerFastly     = "fastly"
+
+	publishedName   = "api.x.com"
+	publishedBudget = 3 * time.Second
 )
 
-var fastlyProbes = []string{
+var downloadProbes = []string{
 	"https://video.twimg.com/amplify_video/2135447914809856000/vid/avc1/1280x720/zJoChtuAfZUIm4hS.mp4",
 	"https://video.twimg.com/amplify_video/2135456785905459201/vid/avc1/1280x720/Jxr8BPcyKoHvvN2P.mp4",
+	"https://video.twimg.com/amplify_video/2137655867394633728/vid/avc1/1280x720/gzMbUvxpnI8BIP2y.mp4?tag=16",
+	"https://video.twimg.com/amplify_video/2137886310572380160/vid/avc1/1280x720/BdJilZDgfMOwfSRM.mp4",
+	"https://pbs.twimg.com/media/HaPRGjdW4AAo0pU.jpg?name=orig",
 }
 
-const cloudflareProbe = "https://speed.cloudflare.com/__down?bytes=524288"
+var cloudflareServing = prefixes("104.16.0.0/13", "104.24.0.0/14", "162.159.0.0/16", "172.64.0.0/13", "188.114.96.0/20")
 
 func VerifyAddress(ctx context.Context, address string) AddressVerdict {
 	ip, err := netip.ParseAddr(address)
 	if err != nil {
 		return AddressUnknown
 	}
-	switch {
-	case isCloudflare(ip):
-		return fetchThrough(ctx, address, cloudflareProbe)
-	case isFastly(ip):
-		for _, target := range fastlyProbes {
-			if verdict := fetchThrough(ctx, address, target); verdict != AddressUnknown {
-				return verdict
-			}
+	if providerOf(ip) == "" {
+		return AddressUnknown
+	}
+	for _, target := range downloadProbes {
+		if verdict := fetchThrough(ctx, address, target); verdict != AddressUnknown {
+			return verdict
 		}
 	}
 	return AddressUnknown
 }
 
-func fetchThrough(ctx context.Context, address, target string) AddressVerdict {
-	ctx, cancel := context.WithCancel(ctx)
+func fetchThrough(parent context.Context, address, target string) AddressVerdict {
+	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
@@ -86,8 +103,8 @@ func fetchThrough(ctx context.Context, address, target string) AddressVerdict {
 	defer silence.Stop()
 	response, err := transport.RoundTrip(request)
 	if err != nil {
-		if unreachable.Load() {
-			return AddressCut
+		if unreachable.Load() && parent.Err() == nil {
+			return AddressDead
 		}
 		return AddressUnknown
 	}
@@ -108,9 +125,37 @@ func fetchThrough(ctx context.Context, address, target string) AddressVerdict {
 			return AddressUnknown
 		}
 		if err != nil {
+			if parent.Err() != nil {
+				return AddressUnknown
+			}
 			return AddressCut
 		}
 	}
+}
+
+func providerOf(ip netip.Addr) string {
+	switch {
+	case isCloudflare(ip):
+		return providerCloudflare
+	case isFastly(ip):
+		return providerFastly
+	}
+	return ""
+}
+
+func sampleServing(n int) []string {
+	ranges := cdnranges.Current()
+	out := make([]string, 0, n)
+	for i := 0; len(out) < n && i < 4*n; i++ {
+		prefix := cloudflareServing[i%len(cloudflareServing)]
+		base := prefix.Addr().As4()
+		var raw [4]byte
+		binary.BigEndian.PutUint32(raw[:], binary.BigEndian.Uint32(base[:])+rand.Uint32N(1<<(32-prefix.Bits())))
+		if address := netip.AddrFrom4(raw).String(); raw[3] != 0 && raw[3] != 255 && ranges.Contains(providerCloudflare, address) {
+			out = append(out, address)
+		}
+	}
+	return out
 }
 
 func servedByAnyFastly(name string) bool {
@@ -122,44 +167,69 @@ func (p *Proxy) goodLocked(address string, now time.Time) bool {
 	return now.Before(p.wholeAddresses[address]) && !p.cutRecentlyLocked(address, now)
 }
 
+func (p *Proxy) goodCountLocked(list []string, now time.Time) int {
+	n := 0
+	for _, address := range list {
+		if p.goodLocked(address, now) {
+			n++
+		}
+	}
+	return n
+}
+
+func (p *Proxy) knownGoodLocked(provider string) []string {
+	var known []string
+	for address := range p.wholeAddresses {
+		if ip, err := netip.ParseAddr(address); err == nil && providerOf(ip) == provider {
+			known = append(known, address)
+		}
+	}
+	slices.Sort(known)
+	return known
+}
+
+func unique(list []string) []string {
+	seen := map[string]bool{}
+	return slices.DeleteFunc(list, func(address string) bool {
+		drop := seen[address]
+		seen[address] = true
+		return drop
+	})
+}
+
+func (p *Proxy) poolLocked(provider string) []string {
+	if provider == providerCloudflare {
+		return append(slices.Clone(p.edges.clean), sampleServing(huntBudget)...)
+	}
+	var out []string
+	for _, last := range []byte{158, 159} {
+		for _, block := range fastlyBlocks {
+			out = append(out, netip.AddrFrom4([4]byte{block[0], block[1], block[2], last}).String())
+		}
+	}
+	return out
+}
+
 func (p *Proxy) candidatesLocked(name, address string, ip netip.Addr, answers []string) []string {
 	out := []string{address}
-	same := isCloudflare
-	if isFastly(ip) {
-		same = isFastly
-	}
+	provider := providerOf(ip)
 	for _, answer := range answers {
-		if parsed, err := netip.ParseAddr(answer); err == nil && same(parsed) {
+		if parsed, err := netip.ParseAddr(answer); err == nil && providerOf(parsed) == provider {
 			out = append(out, answer)
 		}
 	}
-	if isCloudflare(ip) || servedByAnyFastly(name) {
-		var known []string
-		for other := range p.wholeAddresses {
-			if parsed, err := netip.ParseAddr(other); err == nil && same(parsed) {
-				known = append(known, other)
-			}
-		}
-		slices.Sort(known)
-		out = append(out, known...)
+	if provider == providerCloudflare || servedByAnyFastly(name) {
+		out = append(out, p.knownGoodLocked(provider)...)
 	}
-	if isCloudflare(ip) {
+	if provider == providerCloudflare {
 		out = append(out, p.edges.clean...)
-	}
-	out = append(out, otherEdges(address)...)
-	if isFastly(ip) && servedByAnyFastly(name) {
-		for _, block := range fastlyBlocks {
-			for _, last := range []byte{158, 159} {
-				out = append(out, netip.AddrFrom4([4]byte{block[0], block[1], block[2], last}).String())
-			}
+	} else {
+		out = append(out, otherEdges(address)...)
+		if servedByAnyFastly(name) {
+			out = append(out, p.poolLocked(provider)...)
 		}
 	}
-	seen := map[string]bool{}
-	return slices.DeleteFunc(out, func(candidate string) bool {
-		drop := seen[candidate]
-		seen[candidate] = true
-		return drop
-	})
+	return unique(out)
 }
 
 func (p *Proxy) chooseLocked(candidates []string, now time.Time) string {
@@ -179,21 +249,134 @@ func (p *Proxy) chooseLocked(candidates []string, now time.Time) string {
 	return good[p.verifyTurn%len(good)]
 }
 
-func (p *Proxy) startVerifyLocked(ctx context.Context, candidates []string, now time.Time) {
+func (p *Proxy) fallbackLocked(candidates []string, now time.Time) string {
+	if chosen := p.chooseLocked(candidates, now); chosen != "" {
+		return chosen
+	}
 	for _, candidate := range candidates {
-		if p.verifying[candidate] || p.goodLocked(candidate, now) || p.cutRecentlyLocked(candidate, now) {
-			continue
+		if !p.cutRecentlyLocked(candidate, now) {
+			return candidate
 		}
-		if p.verifying == nil {
-			p.verifying = map[string]bool{}
-		}
-		p.verifying[candidate] = true
-		go p.verify(context.WithoutCancel(ctx), candidate)
+	}
+	return candidates[0]
+}
+
+func (p *Proxy) huntFor(name string, ip netip.Addr, candidates []string) (string, []string) {
+	provider := providerOf(ip)
+	if provider == providerCloudflare {
+		return provider, unique(append(slices.Clone(candidates), p.poolLocked(provider)...))
+	}
+	if servedByAnyFastly(name) {
+		return provider, candidates
+	}
+	return candidates[0], candidates
+}
+
+func (p *Proxy) startHuntLocked(ctx context.Context, key string, list []string) {
+	if p.hunting[key] {
+		return
+	}
+	if p.hunting == nil {
+		p.hunting = map[string]bool{}
+	}
+	p.hunting[key] = true
+	go p.hunt(ctx, key, list)
+}
+
+func (p *Proxy) announceLocked() {
+	if p.verdicts != nil {
+		close(p.verdicts)
+		p.verdicts = nil
 	}
 }
 
-func (p *Proxy) verify(ctx context.Context, address string) {
-	ctx, cancel := context.WithTimeout(ctx, verifyLimit)
+func (p *Proxy) published(ctx context.Context) []string {
+	if p.cfg.Resolve == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, publishedBudget)
+	defer cancel()
+	answers, err := p.resolveAll(ctx, p.cfg.Resolve, publishedName)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, answer := range answers {
+		if ip, err := netip.ParseAddr(answer); err == nil && providerOf(ip) == providerCloudflare {
+			out = append(out, answer)
+		}
+	}
+	return out
+}
+
+func (p *Proxy) hunt(ctx context.Context, key string, list []string) {
+	if key == providerCloudflare {
+		list = unique(append(p.published(ctx), list...))
+	}
+	wave, stop := context.WithCancel(ctx)
+	defer stop()
+	cuts, spent := 0, 0
+	rest := list
+	for spent < huntBudget && wave.Err() == nil {
+		var batch []string
+		p.mu.Lock()
+		now := time.Now()
+		if good := p.goodCountLocked(list, now); good >= huntWant || good > 0 && spent >= huntBudget/2 {
+			p.mu.Unlock()
+			break
+		}
+		for len(rest) > 0 && len(batch) < min(huntWidth, huntBudget-spent) {
+			address := rest[0]
+			rest = rest[1:]
+			if p.verifying[address] || p.goodLocked(address, now) || p.cutRecentlyLocked(address, now) {
+				continue
+			}
+			if p.verifying == nil {
+				p.verifying = map[string]bool{}
+			}
+			p.verifying[address] = true
+			batch = append(batch, address)
+		}
+		p.mu.Unlock()
+		if len(batch) == 0 {
+			break
+		}
+		spent += len(batch)
+		var probes sync.WaitGroup
+		for _, address := range batch {
+			probes.Go(func() {
+				verdict := p.verify(wave, address)
+				p.mu.Lock()
+				defer p.mu.Unlock()
+				if verdict == AddressCut {
+					if cuts++; cuts == cutEvidence {
+						p.cutting = time.Now().Add(cuttingTTL)
+						p.changedLocked()
+						p.announceLocked()
+					}
+				}
+				if p.goodCountLocked(list, time.Now()) >= huntWant {
+					stop()
+				}
+			})
+		}
+		probes.Wait()
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.hunting, key)
+	if (key == providerCloudflare || key == providerFastly) && ctx.Err() == nil && spent > 0 {
+		if p.warmed == nil {
+			p.warmed = map[string]time.Time{}
+		}
+		p.warmed[key] = time.Now()
+		p.changedLocked()
+	}
+	p.announceLocked()
+}
+
+func (p *Proxy) verify(parent context.Context, address string) AddressVerdict {
+	ctx, cancel := context.WithTimeout(parent, verifyLimit)
 	defer cancel()
 	verdict := p.cfg.VerifyAddress(ctx, address)
 	p.mu.Lock()
@@ -202,12 +385,28 @@ func (p *Proxy) verify(ctx context.Context, address string) {
 	switch verdict {
 	case AddressWhole:
 		p.markWholeLocked(address, time.Now())
-	case AddressCut:
+	case AddressCut, AddressDead:
 		p.markCutLocked(address, time.Now())
 	}
-	if p.verdicts != nil {
-		close(p.verdicts)
-		p.verdicts = nil
+	p.announceLocked()
+	return verdict
+}
+
+func (p *Proxy) Warm(ctx context.Context) {
+	if p.cfg.VerifyAddress == nil || p.cfg.HistoryKey == "" || p.cfg.DestinationFamily == "ipv6" {
+		return
+	}
+	if !p.singleFamily() && p.cfg.PreferIPv6 && p.cfg.IPv6Routable() && p.cfg.IPv6Healthy(ctx) {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := time.Now()
+	for _, provider := range []string{providerCloudflare, providerFastly} {
+		if ctx.Err() != nil || p.goodCountLocked(p.knownGoodLocked(provider), now) > 0 || now.Sub(p.warmed[provider]) < badTTL {
+			continue
+		}
+		p.startHuntLocked(ctx, provider, unique(p.poolLocked(provider)))
 	}
 }
 
@@ -247,6 +446,7 @@ func (p *Proxy) verified(ctx context.Context, name, port, address string, answer
 	}
 	deadline := time.NewTimer(verifyWait)
 	defer deadline.Stop()
+	key := ""
 	for {
 		now := time.Now()
 		p.mu.Lock()
@@ -259,18 +459,14 @@ func (p *Proxy) verified(ctx context.Context, name, port, address string, answer
 			p.mu.Unlock()
 			return chosen
 		}
-		p.startVerifyLocked(ctx, candidates, now)
-		fallback, waiting := "", false
-		for _, candidate := range candidates {
-			waiting = waiting || p.verifying[candidate]
-			if fallback == "" && !p.cutRecentlyLocked(candidate, now) {
-				fallback = candidate
-			}
+		if key == "" {
+			var list []string
+			key, list = p.huntFor(name, ip, candidates)
+			p.startHuntLocked(context.WithoutCancel(ctx), key, list)
 		}
-		if fallback == "" {
-			fallback = address
-		}
+		waiting := p.hunting[key] || slices.ContainsFunc(candidates, func(c string) bool { return p.verifying[c] })
 		if !waiting {
+			fallback := p.fallbackLocked(candidates, now)
 			p.mu.Unlock()
 			return fallback
 		}
@@ -282,7 +478,9 @@ func (p *Proxy) verified(ctx context.Context, name, port, address string, answer
 		select {
 		case <-verdicts:
 		case <-deadline.C:
-			return fallback
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			return p.fallbackLocked(p.candidatesLocked(name, address, ip, answers), time.Now())
 		case <-ctx.Done():
 			return address
 		}
@@ -299,6 +497,18 @@ func (p *Proxy) verifyAround(ctx context.Context, name, port, address string) {
 	defer p.mu.Unlock()
 	candidates := p.candidatesLocked(name, address, ip, nil)
 	if p.chooseLocked(candidates, now) == "" {
-		p.startVerifyLocked(ctx, candidates, now)
+		key, list := p.huntFor(name, ip, candidates)
+		p.startHuntLocked(context.WithoutCancel(ctx), key, list)
 	}
+}
+
+func (p *Proxy) recheckLocked(ctx context.Context, port, address string) {
+	if _, ok := p.checkable(port, address); !ok || p.verifying[address] {
+		return
+	}
+	if p.verifying == nil {
+		p.verifying = map[string]bool{}
+	}
+	p.verifying[address] = true
+	go p.verify(context.WithoutCancel(ctx), address)
 }
