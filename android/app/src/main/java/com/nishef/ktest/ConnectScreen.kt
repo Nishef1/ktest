@@ -166,6 +166,11 @@ private fun ConnectionDetails(
                 KeyValue("TCP sessions", "${status.optInt("tcp_attempts")} · ${status.optInt("tcp_failures")} failed")
                 KeyValue("UDP sessions", "${status.optInt("udp_associations")} · ${status.optInt("udp_failures")} failed")
             }
+            val directIpv6 = status.optLong("direct_ipv6")
+            val directIpv4 = status.optLong("direct_ipv4")
+            if (directIpv6 + directIpv4 > 0) {
+                KeyValue("Direct TCP by family", "$directIpv6 IPv6 · $directIpv4 IPv4")
+            }
             val quicDirect = status.optInt("quic_direct")
             val quicOtherEdge = status.optInt("quic_other_edge")
             val quicToTcp = status.optInt("quic_to_tcp")

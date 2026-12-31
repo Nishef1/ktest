@@ -108,6 +108,7 @@ type proxyReport struct {
 	LastFailure         string `json:"last_failure,omitempty"`
 
 	smartproxy.QUICCounts
+	smartproxy.IPFamilyCounts
 }
 
 type proxyStartup struct {
@@ -176,6 +177,7 @@ func currentReportLocked() proxyReport {
 		report.Filtering = activeProxy.core.Proxy.FilteringSummary()
 		report.AIExit = activeProxy.core.Proxy.HasVerifiedExit()
 		report.QUICCounts = activeProxy.core.Proxy.QUICSummary()
+		report.IPFamilyCounts = activeProxy.core.Proxy.FamilySummary()
 	}
 	if activeProxy.native != nil {
 		report.Native, report.Method = true, activeProxy.native.method
@@ -556,7 +558,7 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 			Rank: 9,
 		})
 	}
-	config := smartproxy.Config{Upstreams: upstreams, RecoverIPHostSNI: localDir != "", DestinationFamily: family}
+	config := smartproxy.Config{Upstreams: upstreams, RecoverIPHostSNI: localDir != "", DestinationFamily: family, PreferIPv6: true}
 	var automatic *automaticExit
 	keepAutomatic := false
 	if mode == "balanced" || mode == "fast" {

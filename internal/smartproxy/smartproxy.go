@@ -101,6 +101,8 @@ type Config struct {
 	FirstByteTimeout time.Duration
 	StallTimeout     time.Duration
 	CutTimeout       time.Duration
+	PreferIPv6       bool
+	IPv6Routable     func() bool
 	ProbeEdge        func(context.Context, string) bool
 	ProbeShape       func(context.Context, string, string, Shape) error
 	// MemoryTTL bounds exact host:port history and initial sibling hints.
@@ -180,6 +182,9 @@ func (c *Config) defaults() {
 	if c.StallTimeout <= 0 {
 		c.StallTimeout = 4 * time.Second
 	}
+	if c.IPv6Routable == nil {
+		c.IPv6Routable = ipv6Routable
+	}
 	if c.CutTimeout <= 0 {
 		c.CutTimeout = 3 * time.Second
 	}
@@ -248,6 +253,11 @@ type Proxy struct {
 	quicCounts      QUICCounts
 	cutAddresses    map[string]time.Time
 	wholeAddresses  map[string]time.Time
+	ipv6Known       map[string]*ipv6Name
+	ipv6Failures    int
+	ipv6Until       time.Time
+	directIPv6      atomic.Int64
+	directIPv4      atomic.Int64
 	aiPinned        string          // first working AI exit stays selected until this session ends
 	bootstrapPinned string          // legacy verified foreign-exit dialer; never used for local bypass
 	localAttempts   map[string]memo // last local method attempted per exact host:port
@@ -755,6 +765,9 @@ func (p *Proxy) handle(ctx context.Context, client net.Conn) {
 		return
 	}
 	defer win.conn.Close()
+	if p.localRoute(win.path) {
+		p.countFamily(serverAddress(win.conn))
+	}
 	if len(win.first) > 0 {
 		if _, err := client.Write(win.first); err != nil {
 			return
@@ -1210,8 +1223,12 @@ func (p *Proxy) attempt(ctx context.Context, u *upstreamState, host, port string
 		return winner{}, withKind(classifyConnect(err), err)
 	}
 	connectTook := time.Since(dialBegan)
+	address := serverAddress(conn)
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	fail := func(err error) (winner, error) {
+		if ctx.Err() == nil {
+			p.noteIPv6(host, address, false)
+		}
 		stop()
 		_ = conn.Close()
 		return winner{}, err
@@ -1237,6 +1254,7 @@ func (p *Proxy) attempt(ctx context.Context, u *upstreamState, host, port string
 		return winner{}, context.Canceled
 	}
 	_ = conn.SetDeadline(time.Time{})
+	p.noteIPv6(host, address, true)
 	return winner{conn: conn, first: response, tls: true, connectTook: connectTook}, nil
 }
 
@@ -1526,6 +1544,19 @@ func (p *Proxy) dial(ctx context.Context, u *upstreamState, host, port string) (
 		}
 	} else if !u.Exit && u.Takeover == nil && u.Via == "" && host != name && net.ParseIP(host) != nil {
 		host = p.edgeFor(ctx, name, port, []string{host})
+	}
+	if u.Addr == "" && u.Dial == nil && !u.Exit && u.Takeover == nil && u.Via == "" && u.Network == "" {
+		if six := p.preferIPv6(ctx, name, port, host); six != "" {
+			sctx, scancel := context.WithTimeout(dctx, ipv6ConnectBudget)
+			conn, err := d.DialContext(sctx, "tcp6", net.JoinHostPort(six, port))
+			scancel()
+			if err == nil {
+				return conn, nil
+			}
+			if ctx.Err() == nil {
+				p.noteIPv6(name, six, false)
+			}
+		}
 	}
 	if u.Addr == "" {
 		if u.Dial != nil {
