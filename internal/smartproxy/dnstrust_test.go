@@ -249,3 +249,12 @@ func TestTheSystemAnswerStillServesWhenEncryptedDNSFails(t *testing.T) {
 		t.Fatalf("got %v, %v after %v", got, err, asked.doh)
 	}
 }
+
+func TestTheIPv6BlockPageIsAForgedAnswer(t *testing.T) {
+	if !Bogus(net.ParseIP("2001:4188:2:600:10:10:34:36")) {
+		t.Fatal("the forged IPv6 answer passed as real")
+	}
+	if Bogus(net.ParseIP("2a04:4e42::159")) {
+		t.Fatal("a real IPv6 address was called forged")
+	}
+}

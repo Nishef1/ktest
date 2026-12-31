@@ -14,8 +14,10 @@ import (
 	"github.com/Nishef1/ktest/internal/splitpreset"
 )
 
+var forgedBlockPage6 = &net.IPNet{IP: net.ParseIP("2001:4188:2:600:10:10:34:0"), Mask: net.CIDRMask(112, 128)}
+
 func Bogus(ip net.IP) bool {
-	if ip == nil {
+	if ip == nil || forgedBlockPage6.Contains(ip) {
 		return true
 	}
 	if ip.IsUnspecified() || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
