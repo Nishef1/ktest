@@ -4,6 +4,39 @@ Dated measurements. The filter changes often, so read each entry as true for
 its date and line, not as a property of the network. Add new entries at the top;
 do not edit old ones.
 
+## 2026-12-31, MCI LTE, measured on a Galaxy A34 with no tunnel
+
+Every ClientHello was split across two records unless said otherwise. Without
+splitting, all 8 Fastly addresses reset at the handshake.
+
+**Fastly blocks are not alike, and photo and video addresses differ.** One 64 KB
+photo from `.159`, 8 times each: `146.75.0`, `.48`, `.112` 8 of 8; `.124` and
+`199.232.44` 7; `146.75.104`, `199.232.40`, `.168` 4; `146.75.52`, `.120` and
+`151.101.0`, `.64`, `.128` 1; `146.75.116`, `151.101.192`, `199.232.196` 0.
+The first 200 KB of a video from `.158`, 6 times each: only `151.101.0` served
+any (6 of 6). The engine had offered only `151.101.x` after a cut.
+`151.101.64.158` passed 64 KB and cut at 200 KB, so a server counts as proven
+only after 256 KB.
+
+**IPv6 did not cut.** The line has real IPv6. `2a04:4e42:{,200,400,600}::158`
+and `::159` gave 48 of 48 with splitting and 0 of 48 without, and one 9.6 MB
+video arrived whole. Not used by the engine yet.
+
+**Ranges under 32 KB on separate connections did not cut.** `151.101.0.159` and
+`151.101.192.159`: whole file 2 and 3 of 8, two ranges 8 of 8 each, 15 of 16
+handshakes resumed. Not built.
+
+**A decoy ClientHello helped small files only.** `MSG_ZEROCOPY`, decoy SNI
+`www.google.com`, TTL 5, retransmitted as the split hello: 64 KB photo on
+`151.101.0.159` and `.192.159` 8 of 8 each, against 2 and 1 for splitting alone.
+200 KB from the same kind of address: 0 of 3 either way. The decoy alone, with
+the whole hello retransmitted, got no answer at TTL 4 to 12 and a reset at 2
+and 3. `ZeroCopySupported` reads `/proc/sys/kernel/osrelease`, which Android
+apps may not read, so this strategy has never run on a phone.
+
+**The carrier forges AAAA too:** `2001:4188:2:600:10:10:34:36` for twimg. It was
+accepted as a real address and is now treated as forged.
+
 ## 2026-12-31, the same line: cut addresses and forged DNS
 
 **A cut address is now skipped for every name for ten minutes.** The penalty is
