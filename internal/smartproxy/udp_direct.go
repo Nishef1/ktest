@@ -20,7 +20,9 @@ type directFlow struct {
 	at       int
 	since    time.Time
 	answered bool
+	turned   bool
 	dead     bool
+	giveUp   *time.Timer
 }
 
 func newDirectFlow(openers [][]byte, at int) *directFlow {
@@ -53,6 +55,20 @@ func (f *directFlow) advance() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.at = (f.at + 1) % len(f.openers)
+	f.turned = true
+}
+
+func (f *directFlow) watch(after time.Duration, silent func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.giveUp = time.AfterFunc(after, func() {
+		f.mu.Lock()
+		quiet := f.turned && !f.answered && !f.dead
+		f.mu.Unlock()
+		if quiet {
+			silent()
+		}
+	})
 }
 
 func (f *directFlow) accept(conn net.Conn, datagram []byte) (forward, first bool, at int) {
@@ -99,6 +115,9 @@ func (f *directFlow) close() {
 	f.mu.Lock()
 	conn := f.conn
 	f.dead = true
+	if f.giveUp != nil {
+		f.giveUp.Stop()
+	}
 	f.mu.Unlock()
 	if conn != nil {
 		_ = conn.Close()
@@ -161,6 +180,7 @@ func (p *Proxy) rememberQUIC(destination string, at int, edge string) {
 	keys := p.quicKeys(destination)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	delete(p.quicSilent, destination)
 	if p.quicWinners == nil || len(p.quicWinners) >= quicMemory {
 		p.quicWinners = map[string]savedOpener{}
 	}

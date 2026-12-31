@@ -129,8 +129,18 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 			case direct:
 				openers = [][]byte{quicOpener(dstPort, payload)}
 			case p.directQUICAllowed(destination):
-				openers = quicOpeners(dstPort, payload)
-				name, raced = destination, true
+				name = destination
+				if openers = quicOpeners(dstPort, payload); openers == nil {
+					openers = [][]byte{nil}
+					break
+				}
+				raced = true
+				if reply := versionNegotiation(payload); reply != nil && p.quicSilenced(destination, time.Now()) {
+					if packet, err := udpPacket(destination, dstPort, reply); err == nil {
+						_, _ = socket.WriteToUDP(packet, source)
+					}
+					continue
+				}
 			}
 			open := func(flow *directFlow, host, port, dial, family string, target *net.UDPAddr) bool {
 				var conn net.Conn
@@ -205,6 +215,10 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 					continue
 				}
 				directFlows[key] = flow
+				if raced {
+					silent := destination
+					flow.watch(quicGiveUp, func() { p.silenceQUIC(silent, time.Now()) })
+				}
 			} else if flow != nil && flow.stale(time.Now()) && quicOpener(dstPort, payload) != nil {
 				flow.advance()
 				open(flow, destination, dstPort, destination, family, source)
@@ -391,7 +405,7 @@ func (p *Proxy) udpCandidates(host string) []*upstreamState {
 }
 
 func (p *Proxy) openUDPExit(ctx context.Context, host, port string) (*udpExit, error) {
-	if len(p.udpCandidates(host)) == 0 && p.cfg.EnsureExit != nil {
+	if len(p.udpCandidates(host)) == 0 && p.cfg.EnsureExit != nil && !p.cfg.DirectQUIC {
 		wait, stop := context.WithTimeout(ctx, 45*time.Second)
 		err := p.cfg.EnsureExit(wait)
 		stop()
