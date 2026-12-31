@@ -1513,6 +1513,8 @@ func (p *Proxy) dial(ctx context.Context, u *upstreamState, host, port string) (
 				p.logf("%s: no trusted address (%v); using the name as given", host, err)
 			}
 		}
+	} else if !u.Exit && u.Takeover == nil && u.Via == "" && host != name && net.ParseIP(host) != nil {
+		host = p.edgeFor(ctx, name, port, []string{host})
 	}
 	if u.Addr == "" {
 		if u.Dial != nil {

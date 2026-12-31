@@ -165,3 +165,39 @@ func TestACutRotatesBetweenTheResolvedAddresses(t *testing.T) {
 		t.Fatalf("address not rotated: %s then %s", first, second)
 	}
 }
+
+func TestACutAddressIsSwappedForTheNameEvenWhenTheClientDialsByAddress(t *testing.T) {
+	var dialed []string
+	route := Upstream{Name: "self: test", Dial: func(_ context.Context, _, address string) (net.Conn, error) {
+		dialed = append(dialed, address)
+		client, server := net.Pipe()
+		_ = server.Close()
+		return client, nil
+	}}
+	p, err := New(Config{Upstreams: []Upstream{route}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const bad = "146.75.120.158"
+	ctx := context.WithValue(context.Background(), dialAddrKey{}, bad)
+	connect := func() string {
+		conn, err := p.dial(ctx, p.ups[0], "video.twimg.com", "443")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = conn.Close()
+		return dialed[len(dialed)-1]
+	}
+	if got := connect(); got != bad+":443" {
+		t.Fatalf("first dial %s", got)
+	}
+	p.observeCut(context.Background(), "video.twimg.com", "443", "self: test")
+	second := connect()
+	if second == bad+":443" {
+		t.Fatal("the cut address was dialled again")
+	}
+	p.observeCut(context.Background(), "video.twimg.com", "443", "self: test")
+	if third := connect(); third == second {
+		t.Fatalf("a second cut kept %s", third)
+	}
+}
