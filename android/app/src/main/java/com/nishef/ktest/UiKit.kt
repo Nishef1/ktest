@@ -366,6 +366,7 @@ internal fun Segmented(
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                             color = when {
+                                !enabled && active -> colors.textPrimary.copy(alpha = .8f)
                                 !enabled -> colors.textSecondary.copy(alpha = .6f)
                                 else -> colors.textPrimary
                             })

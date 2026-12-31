@@ -44,7 +44,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -208,7 +210,7 @@ internal fun ConnectHero(
         Column(Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 44.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             if (connected && place.isNotBlank()) {
-                Text("${flagOf(code)}  $place", color = colors.textPrimary, fontSize = 17.sp,
+                Text(place, color = colors.textPrimary, fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2,
                     overflow = TextOverflow.Ellipsis)
                 if (exitIp.isNotBlank()) Text(exitIp, color = colors.textSecondary, fontSize = 13.sp,
@@ -254,6 +256,11 @@ private fun ConnectOrb(
         primary -> colors.onAccent
         else -> colors.textPrimary
     }
+    val labelSize = with(LocalDensity.current) {
+        val wanted = if (look.connected) 15.sp else 19.sp
+        val largest = diameter * if (look.connected) 0.09f else 0.14f
+        if (wanted.toDp() > largest) largest.toSp() else wanted
+    }
     val interaction = remember { MutableInteractionSource() }
     Box(Modifier.size(diameter + 32.dp).pressSpring(interaction, 0.95f), contentAlignment = Alignment.Center) {
         StepRing(steps, live, broken, look.connected, Modifier.fillMaxSize())
@@ -281,7 +288,7 @@ private fun ConnectOrb(
             ) {
                 Icon(if (cancels) KIcons.Close else KIcons.Power, null, tint = content,
                     modifier = Modifier.size(if (look.connected) 34.dp else 52.dp))
-                Text(label, color = content, fontSize = if (look.connected) 15.sp else 19.sp,
+                Text(label, color = content, fontSize = labelSize,
                     fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
@@ -324,17 +331,21 @@ private fun StepRing(steps: Int, live: Int, broken: Int, done: Boolean, modifier
 private fun FlagDisc(countryCode: String, modifier: Modifier) {
     val colors = LocalNoirColors.current
     val flag = remember(countryCode) { buildFlagMatrix(countryCode, FLAG_DOTS, FLAG_DOTS) }
-    val paleDot = if (colors.canvas.luminance() > 0.5f) Color(0xFFCFCFD8) else null
+    val light = colors.canvas.luminance() > 0.5f
     Canvas(modifier) {
         val pitch = size.minDimension / FLAG_DOTS
         for (row in 0 until FLAG_DOTS) {
             for (column in 0 until FLAG_DOTS) {
                 val at = Offset((column + 0.5f) * pitch, (row + 0.5f) * pitch)
-                if (hypot(at.x - center.x, at.y - center.y) > size.minDimension / 2f - pitch * 0.45f) continue
+                if (hypot(at.x - center.x, at.y - center.y) > size.minDimension / 2f - pitch * 0.75f) continue
                 val color = flag?.get(row * FLAG_DOTS + column)
                     ?: colors.connected.copy(alpha = if ((row + column) % 2 == 0) 1f else 0.6f)
-                drawCircle(if (paleDot != null && color.alpha == 1f && color.luminance() > 0.8f) paleDot else color,
-                    pitch * 0.34f, at)
+                val visible = when {
+                    light && color.alpha == 1f && color.luminance() > 0.8f -> Color(0xFFCFCFD8)
+                    !light && color.luminance() < 0.05f -> lerp(color, Color.White, 0.35f)
+                    else -> color
+                }
+                drawCircle(visible, pitch * 0.34f, at)
             }
         }
     }
