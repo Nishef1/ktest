@@ -4,6 +4,44 @@ Dated measurements. The filter changes often, so read each entry as true for
 its date and line, not as a property of the network. Add new entries at the top;
 do not edit old ones.
 
+## 2026-12-31 evening, MCI LTE: cuts, HTTP/2 and UDP on IPv4
+
+Galaxy A34, no tunnel unless said, ClientHello split across two records.
+
+**Socket tricks did not move a cut.** On `151.101.0.159`, `151.101.192.159`,
+`146.75.0.158` and `151.101.64.158`: `TCP_WINDOW_CLAMP` 1024, 2048, 4096 and
+2048 opened after 20 KB; `TCP_MAXSEG` 512, 800 and 512 with a clamp; TCP Fast
+Open (no SYN data was ever accepted); five records with version `0301` or
+`0303`; one byte, a pause, then the rest; HTTP/2. None made a download whole.
+
+**The cut is per address, and higher for HTTP/2.** On `146.75.0.159`,
+`146.75.48.159` and `151.101.0.158`, 2 MB came whole over HTTP/1.1 five times of
+five and was cut five times of five over HTTP/2 at 250 to 285 KB. Sending
+`WINDOW_UPDATE` every 4 KB, every 64 KB or never did not change it, and neither
+did any of the tricks above. At 512 KB over HTTP/2, one of 72 Fastly addresses
+was whole: `199.232.192.158`. Fastly addresses ending in anything but `.158` and
+`.159` did not serve. A working one served `pbs`, `video` and `abs.twimg.com`.
+
+**Cloudflare.** Of ten addresses, only `162.159.140.229` was whole; the eight
+spare addresses built into the engine all cut at about 64 KB. DNS answers
+`api.x.com` with `162.159.140.229` or `172.66.0.227`, and the second cuts. This
+is why opening a profile hung.
+
+**A cut often ends between TLS records**, where the engine did not look, so the
+app kept reusing a dead HTTP/2 connection. TCP keepalive found such a connection
+7 s after its last byte, and healthy ones survived 30 s idle.
+
+**The engine, run on the phone against 16 X files** (thumbnails, scripts, 1 MB of
+video, `api.x.com`): before, not finished after 140 s. With dead paths detected
+and addresses checked over HTTP/2 before use: 10.4 s the first time on the
+network, 2.3 s with no failures on the next run.
+
+**UDP.** QUIC version negotiation answered: Meta `57.144.244.34` 9 of 9, Google
+`172.217.23.14` 9 of 9, Cloudflare `x.com` and `discord.com` 3 of 18, WARP port
+2408 and STUN to Cloudflare none. Binding the source port to 27015 changed
+nothing. HTTP/3 downloaded 488 KB from `instagram.com` 3 of 3 behind a STUN or
+ChannelData datagram, none bare or behind a single `00`.
+
 ## 2026-12-31, MCI LTE: IPv6 against IPv4, whole bodies
 
 Galaxy A34, no tunnel, ClientHello split across two records, 4 downloads each.
