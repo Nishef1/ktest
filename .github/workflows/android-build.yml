@@ -18,6 +18,23 @@ permissions:
 jobs:
   aether:
     uses: ./.github/workflows/aether-android-16k.yml
+  go-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-android-checks-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: go-android-checks-
+      - name: Validate Go mobile API
+        run: go test -count=1 ./mobilebridge ./internal/pathdiag
   build:
     needs: aether
     runs-on: ubuntu-latest
@@ -143,10 +160,6 @@ jobs:
         run: |
           export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/30.0.16248370"
           bash android/scripts/build-lantern-core.sh arm64-v8a
-      - name: Validate Go mobile API
-        run: |
-          gofmt -w mobilebridge
-          go test -count=1 ./mobilebridge ./internal/pathdiag
       - name: Build Go mobile AAR
         run: |
           export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/30.0.16248370"
