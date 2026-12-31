@@ -8,23 +8,27 @@ import (
 	"os"
 	"slices"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
 const (
 	cutCooldown = 10 * time.Minute
 	cutMax      = 256
-	wholeBytes  = 256 << 10
+	wholeBytes  = 512 << 10
 )
 
 type recordWatch struct {
 	net.Conn
-	wait time.Duration
-	head [5]byte
-	have int
-	left int
-	read int
-	cut  atomic.Bool
+	wait  time.Duration
+	tcp   *net.TCPConn
+	quiet *time.Timer
+	armed atomic.Bool
+	head  [5]byte
+	have  int
+	left  int
+	read  int
+	cut   atomic.Bool
 }
 
 func (w *recordWatch) midRecord() bool { return w.have > 0 || w.left > 0 }
@@ -57,10 +61,18 @@ func (w *recordWatch) Read(b []byte) (int, error) {
 	n, err := w.Conn.Read(b)
 	w.read += n
 	w.track(b[:n])
-	if mid && errors.Is(err, os.ErrDeadlineExceeded) {
+	if n > 0 {
+		w.arm()
+	}
+	if mid && errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, syscall.ETIMEDOUT) && w.read >= deadMinRead && w.read < wholeBytes {
 		w.cut.Store(true)
 	}
 	return n, err
+}
+
+func (w *recordWatch) Write(b []byte) (int, error) {
+	w.arm()
+	return w.Conn.Write(b)
 }
 
 func (w *recordWatch) CloseWrite() error {
@@ -103,10 +115,7 @@ func (p *Proxy) noteWhole(address string) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.wholeAddresses == nil || len(p.wholeAddresses) >= cutMax {
-		p.wholeAddresses = map[string]time.Time{}
-	}
-	p.wholeAddresses[address] = time.Now().Add(cutCooldown)
+	p.markWholeLocked(address, time.Now())
 }
 
 func (p *Proxy) observeCut(ctx context.Context, host, port, path, address string) {
@@ -115,11 +124,13 @@ func (p *Proxy) observeCut(ctx context.Context, host, port, path, address string
 	m := p.historyLocked(host, port)
 	m.cuts++
 	if address != "" {
-		if p.cutAddresses == nil || len(p.cutAddresses) >= cutMax {
-			p.cutAddresses = map[string]time.Time{}
+		p.cutting = now.Add(cuttingTTL)
+		if p.cfg.VerifyAddress != nil && p.goodLocked(address, now) {
+			delete(p.wholeAddresses, address)
+		} else {
+			p.markCutLocked(address, now)
 		}
-		p.cutAddresses[address] = now.Add(cutCooldown)
-		delete(p.wholeAddresses, address)
+		defer p.verifyAround(ctx, host, port, address)
 	}
 	if i := slices.Index(p.edges.clean, address); i >= 0 {
 		p.edges.clean = slices.Delete(p.edges.clean, i, i+1)

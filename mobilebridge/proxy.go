@@ -558,7 +558,7 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 			Rank: 9,
 		})
 	}
-	config := smartproxy.Config{Upstreams: upstreams, RecoverIPHostSNI: localDir != "", DestinationFamily: family, PreferIPv6: true}
+	config := smartproxy.Config{Upstreams: upstreams, RecoverIPHostSNI: localDir != "", DestinationFamily: family, PreferIPv6: true, VerifyAddress: smartproxy.VerifyAddress}
 	var automatic *automaticExit
 	keepAutomatic := false
 	if mode == "balanced" || mode == "fast" {

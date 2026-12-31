@@ -908,7 +908,8 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 	var liveProxy atomic.Pointer[smartproxy.Proxy]
 	exitDemand := make(chan struct{}, 1)
 	cfg := smartproxy.Config{
-		Upstreams: ups, Stagger: o.stagger, FirstByteTimeout: o.firstByte, DestinationFamily: o.destinationFamily,
+		VerifyAddress: smartproxy.VerifyAddress,
+		Upstreams:     ups, Stagger: o.stagger, FirstByteTimeout: o.firstByte, DestinationFamily: o.destinationFamily,
 		VerifyExit: func(ctx context.Context, u smartproxy.Upstream) error {
 			_, _, err := egresscheck.ProbeForeignExitFamily(ctx, u.Addr, o.destinationFamily)
 			return err

@@ -42,6 +42,20 @@ type savedHistory struct {
 	Priors       map[string]savedPrior       `json:"priors,omitempty"`
 	Shapes       []string                    `json:"shapes,omitempty"`
 	QUIC         map[string]savedOpener      `json:"quic,omitempty"`
+	Whole        map[string]time.Time        `json:"whole,omitempty"`
+	Cut          map[string]time.Time        `json:"cut,omitempty"`
+	Cutting      time.Time                   `json:"cutting"`
+}
+
+func unexpired(saved map[string]time.Time, limit time.Duration) map[string]time.Time {
+	now := time.Now()
+	out := map[string]time.Time{}
+	for address, until := range saved {
+		if now.Before(until) && until.Sub(now) <= limit && len(out) < cutMax {
+			out[address] = until
+		}
+	}
+	return out
 }
 
 func historyDestination(host, port string) string {
@@ -102,6 +116,11 @@ func (p *Proxy) loadHistory() {
 	if h.Key == p.cfg.HistoryKey {
 		p.saved = h.Destinations
 		p.quicWinners = h.QUIC
+		p.wholeAddresses = unexpired(h.Whole, goodTTL)
+		p.cutAddresses = unexpired(h.Cut, badTTL)
+		if time.Until(h.Cutting) <= cuttingTTL {
+			p.cutting = h.Cutting
+		}
 		p.priors = loadPriors(h.Priors)
 		for _, text := range h.Shapes {
 			if shape, err := ParseShape(text); err == nil {
@@ -144,6 +163,9 @@ func (p *Proxy) SaveHistory() error {
 	for key, s := range p.saved {
 		h.Destinations[key] = s
 	}
+	h.Whole = unexpired(p.wholeAddresses, goodTTL)
+	h.Cut = unexpired(p.cutAddresses, badTTL)
+	h.Cutting = p.cutting
 	h.QUIC = map[string]savedOpener{}
 	for key, known := range p.quicWinners {
 		if time.Since(known.Updated) < p.cfg.MemoryTTL && time.Until(known.Updated) <= time.Minute {

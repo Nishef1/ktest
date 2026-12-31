@@ -103,6 +103,7 @@ type Config struct {
 	CutTimeout       time.Duration
 	PreferIPv6       bool
 	IPv6Routable     func() bool
+	VerifyAddress    func(context.Context, string) AddressVerdict
 	ProbeEdge        func(context.Context, string) bool
 	ProbeShape       func(context.Context, string, string, Shape) error
 	// MemoryTTL bounds exact host:port history and initial sibling hints.
@@ -258,6 +259,10 @@ type Proxy struct {
 	ipv6Until       time.Time
 	directIPv6      atomic.Int64
 	directIPv4      atomic.Int64
+	cutting         time.Time
+	verifying       map[string]bool
+	verdicts        chan struct{}
+	verifyTurn      int
 	aiPinned        string          // first working AI exit stays selected until this session ends
 	bootstrapPinned string          // legacy verified foreign-exit dialer; never used for local bypass
 	localAttempts   map[string]memo // last local method attempted per exact host:port
@@ -782,6 +787,8 @@ func (p *Proxy) handle(ctx context.Context, client net.Conn) {
 	if win.tls && p.localRoute(win.path) {
 		records = &recordWatch{Conn: win.conn, wait: p.cfg.CutTimeout}
 		records.track(win.first)
+		records.watch(win.conn)
+		defer records.release()
 		server = records
 	}
 	result := pipeWatch(client, server, watch)
@@ -1484,6 +1491,7 @@ func (p *Proxy) dial(ctx context.Context, u *upstreamState, host, port string) (
 		}
 	}
 	name := host
+	var answers []string
 	if addr, ok := ctx.Value(dialAddrKey{}).(string); ok {
 		host = addr
 	}
@@ -1523,6 +1531,7 @@ func (p *Proxy) dial(ctx context.Context, u *upstreamState, host, port string) (
 			ips, err := p.resolveAll(dctx, resolver, host)
 			switch {
 			case err == nil:
+				answers = ips
 				host = ips[0]
 				if !u.Exit && u.Takeover == nil && u.Via == "" {
 					host = p.edgeFor(ctx, name, port, ips)
@@ -1544,6 +1553,9 @@ func (p *Proxy) dial(ctx context.Context, u *upstreamState, host, port string) (
 		}
 	} else if !u.Exit && u.Takeover == nil && u.Via == "" && host != name && net.ParseIP(host) != nil {
 		host = p.edgeFor(ctx, name, port, []string{host})
+	}
+	if !u.Exit && u.Takeover == nil && u.Via == "" && net.ParseIP(host) != nil {
+		host = p.verified(ctx, name, port, host, answers)
 	}
 	if u.Addr == "" && u.Dial == nil && !u.Exit && u.Takeover == nil && u.Via == "" && u.Network == "" {
 		if six := p.preferIPv6(ctx, name, port, host); six != "" {

@@ -204,6 +204,14 @@ func (p *Proxy) pruneMemoryLocked() {
 	}
 }
 
+func (p *Proxy) changedLocked() {
+	p.historyUpdates++
+	select {
+	case p.historyChanged <- struct{}{}:
+	default:
+	}
+}
+
 func (p *Proxy) historyLocked(host, port string) *destinationMemory {
 	key := destinationKey(host, port)
 	m := p.memoryLocked(host, port)
@@ -213,11 +221,7 @@ func (p *Proxy) historyLocked(host, port string) *destinationMemory {
 		p.mem[key] = m
 	}
 	m.updated = time.Now()
-	p.historyUpdates++
-	select {
-	case p.historyChanged <- struct{}{}:
-	default:
-	}
+	p.changedLocked()
 	if p.historyUpdates%256 == 0 {
 		for key, old := range p.mem {
 			if time.Since(old.updated) >= p.cfg.MemoryTTL {
