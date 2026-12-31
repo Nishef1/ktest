@@ -35,8 +35,11 @@ opener of its own, bound to the physical interface:
 | Discord avatar | `162.159.134.233` | No answer | 200, 0.4 s |
 | x.com favicon | `172.66.0.227` | No answer | 200, 0.6 s |
 
-The names were given to the engine by the test, standing in for the DNS answers
-it learns in the app. Not measured on a phone.
+In that table the names were given to the engine by the test. The app was then
+checked on an emulator on the line, VPN mode, Fast with WARP off, names learned
+from its own DNS: Instagram page, Facebook page, script, photo and video all
+returned 200 over QUIC, and none of the five answered with the VPN off. Not
+measured on a phone, nor on a mobile carrier.
 
 Still without a path over QUIC: `abs.twimg.com` and the other Fastly names (no
 working address found), and Cloudflare sites without HTTP/3 such as
