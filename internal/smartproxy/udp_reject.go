@@ -68,7 +68,29 @@ func (p *Proxy) silenceQUIC(destination string, routed bool, now time.Time) {
 	}
 }
 
+type QUICCounts struct {
+	Direct    int `json:"quic_direct"`
+	OtherEdge int `json:"quic_other_edge"`
+	SentToTCP int `json:"quic_to_tcp"`
+}
+
+func (p *Proxy) QUICSummary() QUICCounts {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.quicCounts
+}
+
 func (p *Proxy) quicRefused(destination string, routed bool, now time.Time) bool {
+	refused := p.quicHopeless(destination, routed, now)
+	if refused {
+		p.mu.Lock()
+		p.quicCounts.SentToTCP++
+		p.mu.Unlock()
+	}
+	return refused
+}
+
+func (p *Proxy) quicHopeless(destination string, routed bool, now time.Time) bool {
 	proven := !p.quicKnown(destination).Updated.IsZero()
 	p.mu.Lock()
 	defer p.mu.Unlock()

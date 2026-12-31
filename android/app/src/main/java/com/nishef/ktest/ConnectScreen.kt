@@ -166,6 +166,12 @@ private fun ConnectionDetails(
                 KeyValue("TCP sessions", "${status.optInt("tcp_attempts")} · ${status.optInt("tcp_failures")} failed")
                 KeyValue("UDP sessions", "${status.optInt("udp_associations")} · ${status.optInt("udp_failures")} failed")
             }
+            val quicDirect = status.optInt("quic_direct")
+            val quicOtherEdge = status.optInt("quic_other_edge")
+            val quicToTcp = status.optInt("quic_to_tcp")
+            if (quicDirect + quicOtherEdge + quicToTcp > 0) {
+                KeyValue("Direct QUIC", "$quicDirect direct · $quicOtherEdge other address · $quicToTcp sent to TCP")
+            }
             if (coverage != "proxy" && vpnActive) {
                 Hairline()
                 ActivePacketDetails(vpnReport, ipv6RouteInstalled)

@@ -181,6 +181,11 @@ func (p *Proxy) rememberQUIC(destination string, at int, edge string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.quicHeardLocked(destination)
+	if edge == "" {
+		p.quicCounts.Direct++
+	} else {
+		p.quicCounts.OtherEdge++
+	}
 	if p.quicWinners == nil || len(p.quicWinners) >= quicMemory {
 		p.quicWinners = map[string]savedOpener{}
 	}

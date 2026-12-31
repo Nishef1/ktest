@@ -106,6 +106,8 @@ type proxyReport struct {
 	XrayError           string `json:"xray_error,omitempty"`
 	Filtering           string `json:"filtering,omitempty"`
 	LastFailure         string `json:"last_failure,omitempty"`
+
+	smartproxy.QUICCounts
 }
 
 type proxyStartup struct {
@@ -173,6 +175,7 @@ func currentReportLocked() proxyReport {
 	if activeProxy.core != nil && activeProxy.core.Proxy != nil {
 		report.Filtering = activeProxy.core.Proxy.FilteringSummary()
 		report.AIExit = activeProxy.core.Proxy.HasVerifiedExit()
+		report.QUICCounts = activeProxy.core.Proxy.QUICSummary()
 	}
 	if activeProxy.native != nil {
 		report.Native, report.Method = true, activeProxy.native.method

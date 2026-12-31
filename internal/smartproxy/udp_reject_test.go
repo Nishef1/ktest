@@ -209,3 +209,16 @@ func TestANetworkThatNeverAnswersQUICIsSentToTCP(t *testing.T) {
 		t.Fatal("an answer did not reopen QUIC")
 	}
 }
+
+func TestTheCountsShowWhereQUICWent(t *testing.T) {
+	p := &Proxy{historyChanged: make(chan struct{}, 1)}
+	p.rememberQUIC("104.18.1.1", 0, "")
+	p.rememberQUIC("104.18.2.2", 0, "104.18.32.47")
+	p.silenceQUIC("151.101.0.159", false, time.Now())
+	if !p.quicRefused("151.101.0.159", false, time.Now()) || p.quicRefused("104.18.1.1", true, time.Now()) {
+		t.Fatal("wrong refusal")
+	}
+	if got := p.QUICSummary(); got != (QUICCounts{Direct: 1, OtherEdge: 1, SentToTCP: 1}) {
+		t.Fatalf("got %+v", got)
+	}
+}
