@@ -74,6 +74,26 @@ func (f *Family) noStandIn(host string) bool {
 	return false
 }
 
+var ownAppDomains = []string{
+	"twimg.com", "x.com", "twitter.com", "t.co",
+	"instagram.com", "cdninstagram.com", "facebook.com", "fb.com", "fbcdn.net", "fbsbx.com", "messenger.com",
+	"whatsapp.com", "whatsapp.net", "threads.net", "threads.com",
+	"google.com", "youtube.com", "youtu.be", "youtube-nocookie.com", "ytimg.com", "ggpht.com", "googlevideo.com",
+	"gstatic.com", "googleapis.com", "googleusercontent.com", "gvt1.com", "gvt2.com", "android.com",
+	"gmail.com", "googlemail.com",
+	"discord.com", "discord.gg", "discordapp.com", "reddit.com", "redd.it", "redditmedia.com", "medium.com",
+}
+
+func HasOwnApp(host string) bool {
+	host = normalize(host)
+	for _, d := range ownAppDomains {
+		if host == d || strings.HasSuffix(host, "."+d) {
+			return true
+		}
+	}
+	return false
+}
+
 func normalize(h string) string { return strings.ToLower(strings.TrimSuffix(h, ".")) }
 
 func DefaultFamilies() []Family {

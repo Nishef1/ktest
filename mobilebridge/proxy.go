@@ -676,19 +676,26 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 			}
 		}
 		fronter = front.New(front.Config{CA: ca, Families: front.DefaultFamilies(), Resolve: config.Resolve, PreferredEdges: preferred})
+		upstreamFor := func() smartproxy.Upstream {
+			u := fronter.Upstream()
+			if match := u.Match; wholeDevice.Load() {
+				u.Match = func(host string) bool { return !front.HasOwnApp(host) && match(host) }
+			}
+			return u
+		}
 		if localStateDir != "" {
 			targets, targetErr := loadRouteTargets(localStateDir)
 			if targetErr != nil {
 				return "", targetErr
 			}
-			u := fronter.Upstream()
+			u := upstreamFor()
 			originalMatch := u.Match
 			u.Match = func(host string) bool {
 				return routeFrontingAllowed(targets, host) && (originalMatch == nil || originalMatch(host))
 			}
 			config.Upstreams = append(config.Upstreams, u)
 		} else {
-			config.Upstreams = append(config.Upstreams, fronter.Upstream())
+			config.Upstreams = append(config.Upstreams, upstreamFor())
 		}
 	}
 	if upstream != "" {

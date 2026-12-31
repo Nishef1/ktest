@@ -11,7 +11,9 @@ import (
 	"time"
 )
 
-var fastExitOff, fastTorOn atomic.Bool
+var fastExitOff, fastTorOn, wholeDevice atomic.Bool
+
+func SetWholeDevice(enabled bool) { wholeDevice.Store(enabled) }
 
 func SetFastExit(enabled bool) { fastExitOff.Store(!enabled) }
 

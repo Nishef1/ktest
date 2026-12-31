@@ -95,6 +95,7 @@ internal data class ConnectionOptions(
     /** Used only before starting an offline measurement or connection. Do not
      * silently overwrite saved values or inherit stale native globals on error. */
     fun applyToBridge(family: String, vpn: Boolean = false, mode: String = "") {
+        Mobilebridge.setWholeDevice(vpn)
         Mobilebridge.setFastExit(fastWarp)
         Mobilebridge.setFastTor(fastTor)
         Mobilebridge.configureConnectionRouting(family, dns, fingerprint, sni, fragmentation,

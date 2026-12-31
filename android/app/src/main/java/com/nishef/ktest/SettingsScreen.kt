@@ -267,7 +267,7 @@ private fun FrontingPanel(
                 Text("Optional limited-domain CA · manual install", color = K.muted, fontSize = 12.sp)
             }
         }
-        Note("Opens Google, YouTube, X, Instagram and some other sites with no server. Your IP address stays the same. It works in browsers that accept your own certificate; most apps do not.")
+        Note("Opens Google, YouTube, X, Instagram and some other sites with no server. Your IP address stays the same. It works in browsers that accept your own certificate; most apps do not. In whole-device mode, sites that have their own app are left alone.")
         val caState = s.caReport?.optString("state") ?: "loading"
         KeyValue("Certificate", when (caState) {
             "ready" -> "Generated locally"
