@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,7 +54,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -118,14 +116,12 @@ internal fun ConnectHero(
     state: LinkState,
     look: ConnectLook,
     countryCode: String,
-    cityName: String,
     rttMs: Long,
     coverage: String,
     servicePhase: String,
     connectedAt: Long,
-    exitIp: String,
     connectBlocked: Boolean,
-    minHeight: Dp,
+    screenHeight: Dp,
     onPower: () -> Unit,
     controls: @Composable () -> Unit
 ) {
@@ -190,12 +186,9 @@ internal fun ConnectHero(
         step >= 0 -> "Step ${step + 1} of ${nodes.size} · $pathNote"
         else -> pathNote
     }
-    val place = listOf(cityName.substringBefore('(').trim(), if (code.isNotBlank()) countryLabel(code) else "")
-        .filter { it.isNotBlank() }.distinct().joinToString(", ")
-    val orb = if (minHeight >= 520.dp) 212.dp else 168.dp
+    val orb = if (screenHeight >= 520.dp) 212.dp else 168.dp
 
-    Column(Modifier.fillMaxWidth().heightIn(min = minHeight), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.weight(1f))
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             title,
             color = if (heroFailed) colors.error else colors.textPrimary,
@@ -208,19 +201,8 @@ internal fun ConnectHero(
         )
         Text(subtitle, color = colors.textSecondary, fontSize = 15.sp, lineHeight = 20.sp, minLines = 1,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
         ConnectOrb(state, look, connectBlocked, nodes.size, step, nodes.indexOf(brokenNode), code, orb, onPower)
-        Column(Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 44.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            if (connected && place.isNotBlank()) {
-                Text(place, color = colors.textPrimary, fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis)
-                if (exitIp.isNotBlank()) Text(exitIp, color = colors.textSecondary, fontSize = 13.sp,
-                    fontFamily = K.mono, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
-            }
-        }
-        Spacer(Modifier.weight(0.35f))
         Spacer(Modifier.height(12.dp))
         controls()
     }

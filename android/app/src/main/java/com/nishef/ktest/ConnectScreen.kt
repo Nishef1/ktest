@@ -87,14 +87,12 @@ internal fun ConnectScreen(
             state = state,
             look = look,
             countryCode = verifiedExit?.optString("country").orEmpty(),
-            cityName = verifiedExit?.optString("city").orEmpty(),
             rttMs = status.optLong("last_route_ms", 0L),
             coverage = coverage,
             servicePhase = servicePhase,
             connectedAt = connectedAt,
-            exitIp = verifiedExit?.optString("ip").orEmpty(),
             connectBlocked = connectBlocked,
-            minHeight = firstScreen,
+            screenHeight = firstScreen,
             onPower = onPower
         ) {
             Column {
