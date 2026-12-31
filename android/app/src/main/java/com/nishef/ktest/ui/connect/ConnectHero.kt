@@ -75,37 +75,26 @@ private const val FLAG_ROWS = 13
 
 private enum class PathNode(val label: String) { Core("Start"), Vpn("VPN"), Exit("Check") }
 
-@Composable
-internal fun ConnectHero(
-    mode: ConnectionMode,
-    nativeMethod: String,
-    activeMethod: String,
-    state: LinkState,
-    countryCode: String,
-    cityName: String,
-    rttMs: Long,
-    coverage: String,
-    vpnActive: Boolean,
-    exitConfirmed: Boolean,
-    exitBusy: Boolean,
-    exitError: String,
-    failed: Boolean,
-    connectBlocked: Boolean,
-    servicePhase: String,
-    connectedAt: Long,
-    onPower: () -> Unit,
-    onOpenProtocols: () -> Unit
-) {
-    val colors = LocalNoirColors.current
+internal data class ConnectLook(
+    val title: String,
+    val failed: Boolean,
+    val verificationFailed: Boolean,
+    val verifying: Boolean,
+    val connected: Boolean
+)
+
+internal fun connectLook(
+    state: LinkState, coverage: String, vpnActive: Boolean, exitConfirmed: Boolean, exitBusy: Boolean,
+    exitError: String, failed: Boolean, servicePhase: String
+): ConnectLook {
     val usesVpn = coverage != "proxy"
     val coverageHealthy = !usesVpn || vpnActive
-    val verifying = state == LinkState.Active && !exitConfirmed && exitBusy
-    val verificationFailed = state == LinkState.Active && !exitConfirmed && !exitBusy && exitError.isNotBlank()
-    val heroFailed = verificationFailed || (failed && state in setOf(LinkState.Idle, LinkState.Unavailable)) ||
-        (state == LinkState.Active && !coverageHealthy)
-    val connected = state == LinkState.Active && exitConfirmed && coverageHealthy
-    val busy = state == LinkState.Connecting || state == LinkState.Disconnecting || verifying
-
+    val active = state == LinkState.Active
+    val verifying = active && !exitConfirmed && exitBusy
+    val verificationFailed = active && !exitConfirmed && !exitBusy && exitError.isNotBlank()
+    val broken = verificationFailed || (failed && state in setOf(LinkState.Idle, LinkState.Unavailable)) ||
+        (active && !coverageHealthy)
+    val connected = active && exitConfirmed && coverageHealthy
     val title = when {
         connected -> if (usesVpn) "VPN active" else "Connected"
         state == LinkState.Disconnecting -> "Stopping…"
@@ -116,11 +105,33 @@ internal fun ConnectHero(
             "activating_vpn" -> "Activating VPN…"
             else -> "Connecting…"
         }
-        heroFailed -> "Connection failed"
-        state == LinkState.Active -> "Not confirmed"
+        broken -> "Connection failed"
+        active -> "Not confirmed"
         state == LinkState.Unavailable -> "Not available"
         else -> "Not connected"
     }
+    return ConnectLook(title, broken, verificationFailed, verifying, connected)
+}
+
+@Composable
+internal fun ConnectHero(
+    mode: ConnectionMode,
+    state: LinkState,
+    look: ConnectLook,
+    countryCode: String,
+    cityName: String,
+    rttMs: Long,
+    coverage: String,
+    servicePhase: String,
+    connectedAt: Long
+) {
+    val colors = LocalNoirColors.current
+    val usesVpn = coverage != "proxy"
+    val title = look.title
+    val verifying = look.verifying
+    val verificationFailed = look.verificationFailed
+    val heroFailed = look.failed
+    val connected = look.connected
 
     val nodes = if (usesVpn) listOf(PathNode.Core, PathNode.Vpn, PathNode.Exit)
         else listOf(PathNode.Core, PathNode.Exit)
@@ -165,7 +176,6 @@ internal fun ConnectHero(
         elapsedSeconds = 0L
     }
 
-    val effectiveMethod = activeMethod.ifBlank { nativeMethod }.ifBlank { "auto" }
     val code = countryCode.trim().uppercase(Locale.US)
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -188,27 +198,6 @@ internal fun ConnectHero(
                     Spacer(Modifier.width(12.dp))
                     Text(formatDuration(elapsedSeconds), color = colors.textSecondary, fontSize = 17.sp, fontFamily = K.mono)
                 }
-            }
-            Row(
-                Modifier
-                    .padding(top = 4.dp)
-                    .heightIn(min = 44.dp)
-                    .glassCard(CircleShape)
-                    .clickable(role = Role.Button, onClickLabel = "Choose protocol", onClick = onOpenProtocols)
-                    .padding(start = 16.dp, end = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    protocolTitle(mode, effectiveMethod),
-                    color = colors.accent,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Icon(KIcons.ChevronRight, null, tint = colors.accent, modifier = Modifier.size(18.dp))
             }
         }
 
@@ -238,15 +227,6 @@ internal fun ConnectHero(
 
         ConnectionPath(nodes = nodes, live = liveNode, broken = brokenNode, done = connected, note = pathNote)
         }
-
-        ConnectButton(
-            state = state,
-            failed = heroFailed,
-            verifying = verifying,
-            connectBlocked = connectBlocked,
-            title = title,
-            onClick = onPower
-        )
     }
 }
 
@@ -342,7 +322,7 @@ private fun ConnectionPath(
 }
 
 @Composable
-private fun ConnectButton(
+internal fun ConnectButton(
     state: LinkState,
     failed: Boolean,
     verifying: Boolean,

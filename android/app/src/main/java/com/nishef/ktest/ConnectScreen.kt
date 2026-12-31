@@ -60,16 +60,16 @@ internal enum class LinkState { Idle, Connecting, Disconnecting, Active, Unavail
 
 @Composable
 internal fun ConnectScreen(
-    activeMode: ConnectionMode, state: LinkState, status: JSONObject,
+    activeMode: ConnectionMode, state: LinkState, look: ConnectLook, status: JSONObject,
     exitReport: String, exitBusy: Boolean, exitError: String,
     servicePhase: String, connectedAt: Long,
-    nativeMethod: String, upstream: String,
+    upstream: String,
     error: String?, onDismissError: () -> Unit,
-    connectBlocked: Boolean, blockedReason: String,
+    connectBlocked: Boolean,
     routeReport: JSONObject?, checkingRoute: Boolean, onCheckRoute: () -> Unit,
-    coverage: String, vpnActive: Boolean, vpnReport: JSONObject, ipv6RouteInstalled: Boolean, onCoverage: (String) -> Unit,
+    coverage: String, vpnActive: Boolean, vpnReport: JSONObject, ipv6RouteInstalled: Boolean,
     destinationFamily: String,
-    onPower: () -> Unit, onCopy: (String) -> Unit, onOpenProtocol: () -> Unit
+    onCopy: (String) -> Unit, controls: (@Composable () -> Unit)?
 ) {
     val locked = state == LinkState.Active || state == LinkState.Connecting || state == LinkState.Disconnecting || connectBlocked
     val verifiedExit = remember(exitReport) { runCatching { JSONObject(exitReport) }.getOrNull() }
@@ -79,40 +79,22 @@ internal fun ConnectScreen(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ConnectHero(
             mode = activeMode,
-            nativeMethod = nativeMethod,
-            activeMethod = status.optString("method"),
             state = state,
+            look = look,
             countryCode = verifiedExit?.optString("country").orEmpty(),
             cityName = verifiedExit?.optString("city").orEmpty(),
             rttMs = status.optLong("last_route_ms", 0L),
             coverage = coverage,
-            vpnActive = vpnActive,
-            exitConfirmed = active && !verifiedExit?.optString("ip").isNullOrBlank(),
-            exitBusy = exitBusy,
-            exitError = exitError,
-            failed = error != null,
-            connectBlocked = connectBlocked,
             servicePhase = servicePhase,
-            connectedAt = connectedAt,
-            onPower = onPower,
-            onOpenProtocols = onOpenProtocol
+            connectedAt = connectedAt
         )
+        controls?.invoke()
         AnimatedVisibility(error != null, enter = fadeIn(Motion.smooth()) + expandVertically(Motion.bouncy()),
             exit = fadeOut(Motion.smooth(0.2f)) + shrinkVertically(Motion.smooth())) {
             Banner(error.orEmpty(), Tone.Danger, onDismissError)
         }
-        if (blockedReason.isNotBlank() && state == LinkState.Idle) Note(blockedReason, Tone.Warn)
         if (activeMode.id == "sni-spoof") {
             Note("SNI Spoof keeps your ISP address. Only TCP is supported.", Tone.Warn)
-        }
-        if (!active) {
-            Segmented(listOf("vpn" to "Whole device (VPN)", "proxy" to "Proxy only"),
-                normalizeCoverage(coverage), onCoverage, enabled = !locked)
-            if (normalizeCoverage(coverage) == "proxy") {
-                Text("Only apps you point at the KTest proxy address use it.",
-                    color = K.muted, fontSize = 12.sp, lineHeight = 16.sp,
-                    modifier = Modifier.padding(horizontal = 4.dp))
-            }
         }
         val trouble = error != null || (active && exitError.isNotBlank())
         if (!active || trouble) NetworkReachNotice(trouble)

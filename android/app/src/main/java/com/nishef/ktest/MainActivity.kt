@@ -22,6 +22,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -454,6 +459,68 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
 
     val backdrop = rememberGraphicsLayer()
     val showBar = !wideNavigation && !keyboardVisible
+    val connectLook = connectLook(linkState, effectiveCoverage, vpnState == "tun_running_unverified",
+        linkState == LinkState.Active && runCatching { JSONObject(exitReport).optString("ip") }.getOrDefault("").isNotBlank(),
+        exitBusy, exitError, error != null, serviceConnectionState)
+    val onPower: () -> Unit = {
+        error = null
+        when (linkState) {
+            LinkState.Active, LinkState.Connecting -> {
+                if (connectAfterConsent) {
+                    connectAfterConsent = false
+                } else {
+                    disconnecting = true
+                    disconnectRequestedAt = android.os.SystemClock.elapsedRealtime()
+                    connecting = false
+                    connectRequestedAt = 0L
+                    try {
+                        context.startService(Intent(context, ProxyService::class.java).apply {
+                            action = ProxyService.ACTION_STOP
+                        })
+                    } catch (e: Exception) {
+                        disconnecting = false
+                        disconnectRequestedAt = 0L
+                        error = e.message ?: "Unable to stop the connection"
+                    }
+                }
+            }
+            LinkState.Disconnecting -> Unit
+            LinkState.Idle, LinkState.Unavailable -> {
+                if (activeMode.available && !connectBlocked && canStartOffline()) {
+                    val consent = if (effectiveCoverage != "proxy") VpnService.prepare(context) else null
+                    if (consent != null) {
+                        connectAfterConsent = true
+                        vpnConsent.launch(consent)
+                    } else launchConnect()
+                } else if (connectBlocked) {
+                    error = "Finish the current test or route task before connecting."
+                }
+            }
+        }
+    }
+    val connectControls: @Composable () -> Unit = {
+        ConnectControls(
+            mode = activeMode,
+            method = status.optString("method").takeIf { running }.orEmpty()
+                .ifBlank { proxySnapshot.activeSettings?.requestedMethod ?: nativeMethod }.ifBlank { "auto" },
+            state = linkState, look = connectLook, coverage = effectiveCoverage,
+            connectBlocked = connectBlocked, blockedReason = blockedReason,
+            onCoverage = {
+                if (offline) {
+                    coverage = it
+                    prefs.edit().putString("coverage", it).apply()
+                }
+            },
+            onPower = onPower,
+            onOpenProtocols = {
+                openProtocol = ""
+                tab = TAB_PROTOCOLS
+            }
+        )
+    }
+    val docked = showBar && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 560
+    var dockHeight by remember { mutableIntStateOf(0) }
+    val dockSpace = if (docked) with(LocalDensity.current) { dockHeight.toDp() } + 10.dp else 0.dp
     val bottomSpace = if (showBar) 92.dp + WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() else 24.dp
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize().captureBackdrop(backdrop).ambientBackground().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
@@ -495,70 +562,24 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                         if (page == TAB_SETTINGS) Modifier.padding(horizontal = gutter)
                         else Modifier.verticalScroll(
                             if (shown.page.isEmpty()) scrolls[page] else remember { androidx.compose.foundation.ScrollState(0) }
-                        ).padding(horizontal = gutter).padding(top = 6.dp, bottom = bottomSpace)
+                        ).padding(horizontal = gutter).padding(top = 6.dp, bottom = bottomSpace + if (page == TAB_CONNECT) dockSpace else 0.dp)
                     )
                 ) {
                     when (page) {
                         TAB_CONNECT -> ConnectScreen(
-                            activeMode = activeMode, state = linkState, status = status,
+                            activeMode = activeMode, state = linkState, look = connectLook, status = status,
                             exitReport = exitReport, exitBusy = exitBusy, exitError = exitError,
                             servicePhase = serviceConnectionState, connectedAt = proxySnapshot.connectedAt,
-                            nativeMethod = proxySnapshot.activeSettings?.requestedMethod ?: nativeMethod,
                             upstream = proxySnapshot.activeSettings?.requestedUpstream ?: connectionUpstream(activeMode.id, upstream),
                             error = error, onDismissError = { error = null; ProxyService.lastError = null },
-                            connectBlocked = connectBlocked, blockedReason = blockedReason,
+                            connectBlocked = connectBlocked,
                             routeReport = routeReport.takeIf { appState.routeReportSession == proxySnapshot.connectedAt && running }, checkingRoute = checkingRoute,
                             onCheckRoute = checkSites,
                             coverage = effectiveCoverage, vpnActive = vpnState == "tun_running_unverified",
                             vpnReport = vpnCapability, ipv6RouteInstalled = vpnSnapshot.ipv6RouteInstalled,
-                            onCoverage = {
-                                if (offline) {
-                                    coverage = it
-                                    prefs.edit().putString("coverage", it).apply()
-                                }
-                            },
                             destinationFamily = proxySnapshot.activeSettings?.family ?: destinationFamily,
-                            onPower = {
-                                error = null
-                                when (linkState) {
-                                    LinkState.Active, LinkState.Connecting -> {
-                                        if (connectAfterConsent) {
-                                            connectAfterConsent = false
-                                        } else {
-                                            disconnecting = true
-                                            disconnectRequestedAt = android.os.SystemClock.elapsedRealtime()
-                                            connecting = false
-                                            connectRequestedAt = 0L
-                                            try {
-                                                context.startService(Intent(context, ProxyService::class.java).apply {
-                                                    action = ProxyService.ACTION_STOP
-                                                })
-                                            } catch (e: Exception) {
-                                                disconnecting = false
-                                                disconnectRequestedAt = 0L
-                                                error = e.message ?: "Unable to stop the connection"
-                                            }
-                                        }
-                                    }
-                                    LinkState.Disconnecting -> Unit
-                                    LinkState.Idle, LinkState.Unavailable -> {
-                                        if (activeMode.available && !connectBlocked && canStartOffline()) {
-                                            val consent = if (effectiveCoverage != "proxy") VpnService.prepare(context) else null
-                                            if (consent != null) {
-                                                connectAfterConsent = true
-                                                vpnConsent.launch(consent)
-                                            } else launchConnect()
-                                        } else if (connectBlocked) {
-                                            error = "Finish the current test or route task before connecting."
-                                        }
-                                    }
-                                }
-                            },
                             onCopy = copy,
-                            onOpenProtocol = {
-                                openProtocol = ""
-                                tab = TAB_PROTOCOLS
-                            }
+                            controls = connectControls.takeIf { !docked }
                         )
                         TAB_PROTOCOLS -> {
                             val item = protocolList.firstOrNull { it.id == shown.page }
@@ -628,10 +649,24 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
             }
         }
         if (showBar) Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(104.dp).background(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(104.dp + if (tab == TAB_CONNECT) dockSpace else 0.dp).background(
                 Brush.verticalGradient(listOf(Color.Transparent, LocalNoirColors.current.canvas.copy(alpha = 0.9f)))
             )
         )
+        androidx.compose.animation.AnimatedVisibility(
+            docked && tab == TAB_CONNECT, Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(Motion.smooth()) { it / 3 } + fadeIn(Motion.smooth()),
+            exit = slideOutVertically(Motion.smooth(0.2f)) { it / 3 } + fadeOut(Motion.smooth(0.2f))
+        ) {
+            Box(
+                Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                    .padding(horizontal = 16.dp).padding(bottom = 84.dp)
+                    .widthIn(max = 480.dp).fillMaxWidth()
+                    .onSizeChanged { dockHeight = it.height }
+                    .frostedGlass(backdrop, RoundedCornerShape(33.dp))
+                    .padding(10.dp)
+            ) { connectControls() }
+        }
         if (showBar) BottomNav(backdrop, tab, { selectTab(it) }, Modifier.align(Alignment.BottomCenter))
     }
 }
