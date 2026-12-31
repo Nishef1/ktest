@@ -109,7 +109,7 @@ internal fun SettingsScreen(
                 SettingsHome(saved, targetsEditable, theme, onThemeChange, destinationFamily, onDestinationFamily, onPage)
             } else {
                 PageTitle(page.title, page.detail, "Settings") { onPage(null) }
-                if (!targetsEditable && page != SettingsPage.About) Note("Disconnect before changing these settings.")
+                if (!targetsEditable && page != SettingsPage.About && !s.mtu.busy) Note("Disconnect before changing these settings.")
                 when (page) {
                     SettingsPage.Dns -> ManualDnsPanel(saved.dns, targetsEditable, canStart) { value ->
                         preferences.edit().putString("dns_override", value).apply()

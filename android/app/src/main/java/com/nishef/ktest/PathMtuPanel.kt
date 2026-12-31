@@ -59,9 +59,10 @@ internal fun savedTunnelMtu(preferences: SharedPreferences): String {
 }
 
 internal fun saveTunnelMtu(preferences: SharedPreferences, value: String) {
-    for (method in mtuMethods) {
+    val stored = mtuMethods.filter { sharedMethod(it) || preferences.contains(protocolPrefKey(it)) }
+    for (method in stored) {
         var next = loadProtocolValues(preferences, method)
-        for (key in mtuKeys(method)) next = next.with(key, value)
+        for (key in mtuKeys("auto")) next = next.with(key, value)
         saveProtocolValues(preferences, method, next)
     }
 }
