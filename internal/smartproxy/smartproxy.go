@@ -266,6 +266,7 @@ type Proxy struct {
 	verifying       map[string]bool
 	hunting         map[string]bool
 	warmed          map[string]time.Time
+	barren          map[string]time.Time
 	verdicts        chan struct{}
 	verifyTurn      int
 	aiPinned        string          // first working AI exit stays selected until this session ends

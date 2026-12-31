@@ -264,6 +264,9 @@ func (p *Proxy) fallbackLocked(candidates []string, now time.Time) string {
 func (p *Proxy) huntFor(name string, ip netip.Addr, candidates []string) (string, []string) {
 	provider := providerOf(ip)
 	if provider == providerCloudflare {
+		if time.Since(p.barren[provider]) < badTTL {
+			return provider, candidates
+		}
 		return provider, unique(append(slices.Clone(candidates), p.poolLocked(provider)...))
 	}
 	if servedByAnyFastly(name) {
@@ -365,6 +368,12 @@ func (p *Proxy) hunt(ctx context.Context, key string, list []string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	delete(p.hunting, key)
+	if ctx.Err() == nil && spent >= huntWidth && p.goodCountLocked(list, time.Now()) == 0 {
+		if p.barren == nil {
+			p.barren = map[string]time.Time{}
+		}
+		p.barren[key] = time.Now()
+	}
 	if (key == providerCloudflare || key == providerFastly) && ctx.Err() == nil && spent > 0 {
 		if p.warmed == nil {
 			p.warmed = map[string]time.Time{}

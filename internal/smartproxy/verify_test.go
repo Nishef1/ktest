@@ -320,3 +320,17 @@ func TestProbesAskForAFilteredName(t *testing.T) {
 		}
 	}
 }
+
+func TestANetworkThatCutsEverythingIsNotSampledAgain(t *testing.T) {
+	p, asked := probing(t, Config{}, everything(AddressCut))
+	p.observeCut(context.Background(), "api.x.com", "443", "plain: no cutting", "172.66.0.227")
+	settle(t, p)
+	first := asked()
+	for range 5 {
+		p.verified(context.Background(), "api.x.com", "443", "172.66.0.227", nil)
+		settle(t, p)
+	}
+	if asked() > first+1 {
+		t.Fatalf("%d more checks after a hunt that found nothing", asked()-first)
+	}
+}
