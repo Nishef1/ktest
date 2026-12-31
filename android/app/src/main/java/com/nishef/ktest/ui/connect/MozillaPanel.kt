@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,16 +29,12 @@ import kotlinx.coroutines.withContext
 import mobilebridge.Mobilebridge
 import org.json.JSONObject
 
-/**
- * Compact Firefox / Mozilla VPN control panel shown when mode == "mozilla".
- * Supports PKCE browser sign-in, Guardian ProxyPass status, server list refresh,
- * and exit country picking.
- */
 @Composable
 internal fun MozillaPanel(
     selectedCountry: String,
     onCountryChange: (String) -> Unit,
-    enabled: Boolean
+    enabled: Boolean,
+    onReady: () -> Unit
 ) {
     val context = LocalContext.current
     val privateDir = remember(context) { context.applicationContext.filesDir.canonicalPath }
@@ -48,7 +45,9 @@ internal fun MozillaPanel(
 
     var status by remember { mutableStateOf<JSONObject?>(null) }
     var countries by remember { mutableStateOf<List<String>>(emptyList()) }
-    var awaitingCallback by remember { mutableStateOf(false) }
+    var signInUrl by remember { mutableStateOf<String?>(null) }
+    var finishing by remember { mutableStateOf(false) }
+    var browserOpen by rememberSaveable { mutableStateOf(false) }
     var callbackInput by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
@@ -69,6 +68,54 @@ internal fun MozillaPanel(
                 status = s
                 countries = c
             }
+        }
+    }
+
+    fun begin(open: (String) -> Unit) {
+        busy = true; err = ""; msg = ""
+        scope.launch {
+            try {
+                val raw = withContext(Dispatchers.IO) { Mobilebridge.mozillaStartSignIn() }
+                open(JSONObject(raw).getString("url"))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                err = e.message ?: "Could not start Firefox sign-in"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun finish(callback: String) {
+        if (finishing) return
+        busy = true; finishing = true; err = ""; msg = ""
+        scope.launch {
+            try {
+                val fresh = withContext(Dispatchers.IO) { Mobilebridge.mozillaFinishSignIn(privateDir, callback.trim()) }
+                countries = parseCountries(withContext(Dispatchers.IO) {
+                    runCatching { Mobilebridge.mozillaCountries(privateDir) }.getOrDefault("")
+                })
+                status = JSONObject(fresh)
+                callbackInput = ""
+                browserOpen = false
+                if (enabled) onReady()
+                msg = "Signed in. Mozilla is selected; tap Connect on the home screen."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                err = e.message ?: "Sign-in could not be finished"
+            } finally {
+                busy = false
+                finishing = false
+            }
+        }
+    }
+
+    signInUrl?.let { url ->
+        FirefoxSignInDialog(url, onDismiss = { signInUrl = null }) { callback ->
+            signInUrl = null
+            finish(callback)
         }
     }
 
@@ -159,74 +206,21 @@ internal fun MozillaPanel(
                 )
             }
         } else {
-            Text(
-                "Sign in with a free Firefox account to mint a Guardian ProxyPass and connect via Mozilla HTTPS CONNECT (Firefox uTLS).",
-                color = colors.textSecondary,
-                fontSize = 12.sp,
-                lineHeight = 17.sp
-            )
-            PrimaryButton(
-                text = if (awaitingCallback) "Open Firefox login again" else "Sign in with Firefox",
-                onClick = {
-                    busy = true; err = ""; msg = ""
-                    scope.launch {
-                        try {
-                            val raw = withContext(Dispatchers.IO) { Mobilebridge.mozillaStartSignIn() }
-                            val url = JSONObject(raw).getString("url")
-                            awaitingCallback = true
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            msg = "After signing in, copy the final accounts.firefox.com/oauth/success URL (or code) and paste it below."
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            err = e.message ?: "Could not start Firefox sign-in"
-                        } finally {
-                            busy = false
-                        }
-                    }
-                },
-                enabled = enabled && !busy,
-                busy = busy
-            )
-            if (awaitingCallback) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KField(
-                        value = callbackInput,
-                        onValueChange = { callbackInput = it },
-                        label = "Redirect URL or code",
-                        enabled = enabled && !busy,
-                        mono = true,
-                        supporting = "Paste the full redirect URL containing code= and state="
-                    )
-                    SecondaryButton(
-                        text = "Complete sign-in",
-                        onClick = {
-                            busy = true; err = ""; msg = ""
-                            scope.launch {
-                                try {
-                                    val fresh = withContext(Dispatchers.IO) {
-                                        Mobilebridge.mozillaFinishSignIn(privateDir, callbackInput.trim())
-                                    }
-                                    status = JSONObject(fresh)
-                                    countries = parseCountries(withContext(Dispatchers.IO) {
-                                        runCatching { Mobilebridge.mozillaCountries(privateDir) }.getOrDefault("")
-                                    })
-                                    awaitingCallback = false
-                                    callbackInput = ""
-                                    msg = "Firefox account connected."
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    err = e.message ?: "Sign-in completion failed"
-                                } finally {
-                                    busy = false
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = enabled && !busy && callbackInput.isNotBlank(),
-                        busy = busy
-                    )
+            Text("Free with a Firefox account. Sign in once and KTest does the rest.",
+                color = colors.textSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+            if (finishing) {
+                TestActivity("Finishing sign-in", "Getting your access pass and the server list")
+            } else {
+                PrimaryButton("Sign in with Firefox", { begin { signInUrl = it } }, enabled = enabled && !busy, busy = busy)
+                MenuDisclosure("Use my browser instead", browserOpen, "For Google or Apple sign-in, or a saved login",
+                    { browserOpen = !browserOpen }) {
+                    SecondaryButton("Open the browser", {
+                        begin { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
+                    }, Modifier.fillMaxWidth(), enabled = enabled && !busy, icon = KIcons.OpenInNew)
+                    KField(callbackInput, { callbackInput = it }, "Address of the last page", enabled = enabled && !busy,
+                        mono = true, supporting = "After signing in, copy the address of the page that says you are done.")
+                    SecondaryButton("Finish sign-in", { finish(callbackInput) }, Modifier.fillMaxWidth(),
+                        enabled = enabled && !busy && callbackInput.isNotBlank())
                 }
             }
         }

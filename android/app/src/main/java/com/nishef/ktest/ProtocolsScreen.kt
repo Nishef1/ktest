@@ -192,7 +192,7 @@ internal fun ProtocolPage(
         }
         if (item.mode == "lantern") LanternSettings(editable, methodSetting, onMethodSetting)
         if (item.mode == "mozilla") {
-            MozillaPanel(selectedCountry = methodSetting, onCountryChange = onMethodSetting, enabled = editable)
+            MozillaPanel(selectedCountry = methodSetting, onCountryChange = onMethodSetting, enabled = editable, onReady = onUse)
         }
         if (item.mode == "sni-spoof") {
             Panel {
