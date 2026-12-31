@@ -76,8 +76,11 @@ internal fun ConnectScreen(
     val locked = state == LinkState.Active || state == LinkState.Connecting || state == LinkState.Disconnecting || connectBlocked
     val verifiedExit = remember(exitReport) { runCatching { JSONObject(exitReport) }.getOrNull() }
     val active = state == LinkState.Active
-    val fastWarp = LocalContext.current.getSharedPreferences("ktest_android", Context.MODE_PRIVATE)
-        .getBoolean("fast_use_warp", true)
+    val preferences = LocalContext.current.getSharedPreferences("ktest_android", Context.MODE_PRIVATE)
+    val fastExits = listOfNotNull(
+        "WARP".takeIf { preferences.getBoolean("fast_use_warp", true) },
+        "Tor".takeIf { preferences.getBoolean("fast_use_tor", false) }
+    ).joinToString(" or ").ifEmpty { null }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ConnectHero(
             mode = activeMode,
@@ -111,7 +114,7 @@ internal fun ConnectScreen(
         if (active) {
             val exitNames = when {
                 upstream.isNotBlank() -> null
-                activeMode.id == "fast" -> "WARP".takeIf { fastWarp }
+                activeMode.id == "fast" -> fastExits
                 activeMode.id == "balanced" -> "WARP, Psiphon or Tor"
                 else -> null
             }

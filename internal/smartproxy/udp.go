@@ -364,6 +364,9 @@ func (p *Proxy) udpCandidates(host string) []*upstreamState {
 	selected := p.aiPinned
 	var out, carriers []*upstreamState
 	for _, u := range p.ups {
+		if u.TCPOnly {
+			continue
+		}
 		if u.Exit && u.AIEligible && (u.Match == nil || u.Match(host)) && (selected == "" || u.Name == selected) {
 			out = append(out, u)
 		} else if carrier && !u.AIEligible && p.udpRouteEligibleLocked(u, host, true) {

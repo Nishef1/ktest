@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -84,5 +85,13 @@ func managedEnvironment(args []string) []string {
 		}
 		env = append(env, entry)
 	}
-	return append(env, "AETHER_REPROVISION=0")
+	return append(append(env, "AETHER_REPROVISION=0"), torEnvironment(runtime.GOOS, args)...)
+}
+
+func torEnvironment(goos string, args []string) []string {
+	p := Profile{Args: args}
+	if goos != "android" || !(p.Has("--tor-only") || p.Has("--tor") || p.Has("--tor-reverse")) {
+		return nil
+	}
+	return []string{"FS_MISTRUST_DISABLE_PERMISSIONS_CHECKS=true"}
 }

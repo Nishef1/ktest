@@ -31,7 +31,8 @@ internal data class ConnectionOptions(
     val splitBlockedDomains: String = "",
     val splitBlockedCIDRs: String = "",
     val mozillaViaFast: Boolean = false,
-    val fastWarp: Boolean = true
+    val fastWarp: Boolean = true,
+    val fastTor: Boolean = false
 ) {
     companion object {
         const val DEFAULT_DNS = "94.140.14.14:53"
@@ -78,7 +79,8 @@ internal data class ConnectionOptions(
                 splitBlockedDomains = string("split_block_domains", ""),
                 splitBlockedCIDRs = string("split_block_cidrs", ""),
                 mozillaViaFast = flag("mozilla_via_fast", false),
-                fastWarp = flag("fast_use_warp", true)
+                fastWarp = flag("fast_use_warp", true),
+                fastTor = flag("fast_use_tor", false)
             )
         }
     }
@@ -94,6 +96,7 @@ internal data class ConnectionOptions(
      * silently overwrite saved values or inherit stale native globals on error. */
     fun applyToBridge(family: String, vpn: Boolean = false, mode: String = "") {
         Mobilebridge.setFastExit(fastWarp)
+        Mobilebridge.setFastTor(fastTor)
         Mobilebridge.configureConnectionRouting(family, dns, fingerprint, sni, fragmentation,
             psiphonRegion, nativeViaAether, socksPort.toLong(), httpPort.toLong(),
             if (vpn) Mobilebridge.iranDirectDomains(splitDomains, iranDirect) else "",

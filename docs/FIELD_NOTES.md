@@ -4,6 +4,20 @@ Dated measurements. The filter changes often, so read each entry as true for
 its date and line, not as a property of the network. Add new entries at the top;
 do not edit old ones.
 
+## 2026-12-31, the same line: ways around the Telegram address block
+
+| Attempt | Result |
+| --- | --- |
+| Telegram's published backup proxy (`apv3.stel.com`, fetched past the SNI block through the engine) | `194.221.250.50:443`, DC4 only: no TCP on the line, worked through a VPN |
+| TCP relay (RFC 6062) on public TURN servers | None usable, on the line or through a VPN |
+| Official Tor 16.0.4, no bridge | Connected; meek also connected, obfs4 and snowflake did not |
+| The Android core's Tor (Aether 2.5.4), no bridge, emulator on the line | Ready in about 21 s; `req_DH_params` accepted for DC1 to DC5 and both media addresses |
+
+In the app the core's Tor did not start at all: its file permission check
+rejects Android's private directory. The launcher now skips that check on
+Android. With Fast, WARP off and Tor on, all seven addresses accepted the key
+exchange and `loc=IR` showed other sites still going direct.
+
 ## 2026-12-31, the same line: which Telegram addresses still answer
 
 MTProto `req_pq_multi` on ports 443, 80 and 5222, bound to the physical

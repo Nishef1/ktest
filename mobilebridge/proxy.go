@@ -546,14 +546,14 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 	if mode == "balanced" || mode == "fast" {
 		config.HistoryFile, config.HistoryKey = mobileHistory(mode, localStateDir)
 		config.DirectQUIC = upstream == ""
-		if localDir != "" && localStateDir != "" && upstream == "" && (mode != "fast" || !fastExitOff.Load()) {
+		if localDir != "" && localStateDir != "" && upstream == "" && (mode != "fast" || !fastExitOff.Load() || fastTorOn.Load()) {
 			automatic = newAutomaticExit(mode, localDir, localStateDir, config.HistoryKey)
 			defer func() {
 				if !keepAutomatic {
 					automatic.stop()
 				}
 			}()
-			config.DirectQUIC = false
+			config.DirectQUIC = mode == "fast" && fastExitOff.Load()
 			config.EnsureExit = automatic.ensure
 			config.VerifyExit = func(ctx context.Context, u smartproxy.Upstream) error {
 				if family != "both" {

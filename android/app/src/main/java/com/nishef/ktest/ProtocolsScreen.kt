@@ -152,7 +152,10 @@ internal fun ProtocolPage(
         if (item.mode == "fast") {
             Panel {
                 PreferenceSwitch(preferences, "fast_use_warp", true, "Use WARP for sites that stay blocked",
-                    "Off keeps your own IP address. Sites blocked by address, such as Telegram, will not open.",
+                    "Off keeps WARP out. Sites blocked by address, such as Telegram, then need Tor.",
+                    editable)
+                PreferenceSwitch(preferences, "fast_use_tor", false, "Use Tor for sites that stay blocked",
+                    "Opens Telegram without WARP. Slower, and some sites refuse Tor.",
                     editable)
             }
         }

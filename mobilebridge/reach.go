@@ -11,9 +11,11 @@ import (
 	"time"
 )
 
-var fastExitOff atomic.Bool
+var fastExitOff, fastTorOn atomic.Bool
 
 func SetFastExit(enabled bool) { fastExitOff.Store(!enabled) }
+
+func SetFastTor(enabled bool) { fastTorOn.Store(enabled) }
 
 var (
 	reachForeign  = []string{"www.google.com:443", "www.microsoft.com:443", "www.apple.com:443", "www.bing.com:443"}

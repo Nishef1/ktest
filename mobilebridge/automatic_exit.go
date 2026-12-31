@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -224,7 +225,7 @@ func (a *automaticExit) profiles() []aether.Profile {
 	stop()
 	profiles, _ := aether.ParseProfiles(aether.DefaultProfiles, ech, ip)
 	profiles = aether.ProfilesForMode(profiles, a.mode)
-	if a.mode == "balanced" {
+	if a.mode == "balanced" || (a.mode == "fast" && fastTorOn.Load()) {
 		profiles = append(profiles, aether.Profile{Label: "Tor-only", Args: []string{"--tor-only"}})
 	}
 	shape, measured := mobileTLSShape(a.ctx, a.options.privateDir, a.mode != "psiphon" && a.mode != "tor")
@@ -279,7 +280,14 @@ func (a *automaticExit) profiles() []aether.Profile {
 	if lastVerified.IsZero() {
 		profiles = coreDefaultsFirst(profiles)
 	}
+	if a.mode == "fast" && fastExitOff.Load() {
+		profiles = torOnly(profiles)
+	}
 	return profiles
+}
+
+func torOnly(profiles []aether.Profile) []aether.Profile {
+	return slices.DeleteFunc(profiles, func(p aether.Profile) bool { return !p.Has("--tor-only") })
 }
 
 func coreDefaultsFirst(profiles []aether.Profile) []aether.Profile {
@@ -438,7 +446,7 @@ func (a *automaticExit) run() {
 			continue
 		}
 		name := "Exit: " + r.profile.Label
-		if err := a.proxy.Add(smartproxy.Upstream{Name: name, Addr: r.core.address, Exit: true, AIEligible: foreignRegion(r.checked), Late: true, Rank: 9}); err != nil {
+		if err := a.proxy.Add(smartproxy.Upstream{Name: name, Addr: r.core.address, Exit: true, AIEligible: foreignRegion(r.checked), Late: true, Rank: 9, TCPOnly: r.profile.Has("--tor-only")}); err != nil {
 			r.core.stop()
 			continue
 		}

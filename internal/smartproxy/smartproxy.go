@@ -32,6 +32,7 @@ type Upstream struct {
 	Rank        int
 	Match       func(host string) bool
 	Exit        bool
+	TCPOnly     bool
 	// AIEligible means the remote exit IP was independently checked as non-Iran.
 	// An external SOCKS listener opening is not sufficient to set this flag.
 	AIEligible bool
