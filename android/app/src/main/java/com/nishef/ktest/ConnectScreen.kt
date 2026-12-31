@@ -1,5 +1,7 @@
 package com.nishef.ktest
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.Dp
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -69,7 +71,7 @@ internal fun ConnectScreen(
     routeReport: JSONObject?, checkingRoute: Boolean, onCheckRoute: () -> Unit,
     coverage: String, vpnActive: Boolean, vpnReport: JSONObject, ipv6RouteInstalled: Boolean,
     destinationFamily: String,
-    onCopy: (String) -> Unit, controls: (@Composable () -> Unit)?
+    onCopy: (String) -> Unit, firstScreen: Dp, onPower: () -> Unit, controls: @Composable () -> Unit
 ) {
     val locked = state == LinkState.Active || state == LinkState.Connecting || state == LinkState.Disconnecting || connectBlocked
     val verifiedExit = remember(exitReport) { runCatching { JSONObject(exitReport) }.getOrNull() }
@@ -86,12 +88,19 @@ internal fun ConnectScreen(
             rttMs = status.optLong("last_route_ms", 0L),
             coverage = coverage,
             servicePhase = servicePhase,
-            connectedAt = connectedAt
-        )
-        controls?.invoke()
-        AnimatedVisibility(error != null, enter = fadeIn(Motion.smooth()) + expandVertically(Motion.bouncy()),
-            exit = fadeOut(Motion.smooth(0.2f)) + shrinkVertically(Motion.smooth())) {
-            Banner(error.orEmpty(), Tone.Danger, onDismissError)
+            connectedAt = connectedAt,
+            exitIp = verifiedExit?.optString("ip").orEmpty(),
+            connectBlocked = connectBlocked,
+            minHeight = firstScreen,
+            onPower = onPower
+        ) {
+            Column {
+                AnimatedVisibility(error != null, enter = fadeIn(Motion.smooth()) + expandVertically(Motion.bouncy()),
+                    exit = fadeOut(Motion.smooth(0.2f)) + shrinkVertically(Motion.smooth())) {
+                    Column(Modifier.padding(bottom = 10.dp)) { Banner(error.orEmpty(), Tone.Danger, onDismissError) }
+                }
+                controls()
+            }
         }
         if (activeMode.id == "sni-spoof") {
             Note("SNI Spoof keeps your ISP address. Only TCP is supported.", Tone.Warn)

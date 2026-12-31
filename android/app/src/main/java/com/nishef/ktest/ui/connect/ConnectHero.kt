@@ -1,17 +1,15 @@
 package com.nishef.ktest
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,8 +17,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -28,12 +26,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import com.nishef.ktest.ui.theme.Motion
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -45,13 +40,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -59,19 +54,20 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nishef.ktest.ui.theme.LocalNoirColors
+import com.nishef.ktest.ui.theme.Motion
 import com.nishef.ktest.ui.theme.glassSurface
 import java.util.Locale
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
-private const val FLAG_COLS = 24
-private const val FLAG_ROWS = 13
+private const val FLAG_DOTS = 17
 
 private enum class PathNode(val label: String) { Core("Start"), Vpn("VPN"), Exit("Check") }
 
@@ -123,7 +119,12 @@ internal fun ConnectHero(
     rttMs: Long,
     coverage: String,
     servicePhase: String,
-    connectedAt: Long
+    connectedAt: Long,
+    exitIp: String,
+    connectBlocked: Boolean,
+    minHeight: Dp,
+    onPower: () -> Unit,
+    controls: @Composable () -> Unit
 ) {
     val colors = LocalNoirColors.current
     val usesVpn = coverage != "proxy"
@@ -153,7 +154,7 @@ internal fun ConnectHero(
         else -> PathNode.valueOf(reached)
     }
     val pathNote = when {
-        connected -> "Confirmed: a test page loaded through it"
+        connected -> ""
         liveNode == PathNode.Core -> "Starting ${mode.title}"
         liveNode == PathNode.Vpn -> "Turning on the Android VPN"
         liveNode == PathNode.Exit -> "Loading a test page through it"
@@ -161,7 +162,8 @@ internal fun ConnectHero(
         brokenNode == PathNode.Vpn -> "The Android VPN did not turn on"
         brokenNode == PathNode.Exit -> "No test page loaded through it"
         state == LinkState.Disconnecting -> "Closing the connection"
-        else -> "Each step turns green as it works"
+        state == LinkState.Idle && !connectBlocked -> "Tap to connect"
+        else -> ""
     }
 
     var elapsedSeconds by remember(connectedAt) { mutableLongStateOf(0L) }
@@ -177,227 +179,162 @@ internal fun ConnectHero(
     }
 
     val code = countryCode.trim().uppercase(Locale.US)
-
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    title,
-                    color = if (heroFailed) colors.error else colors.textPrimary,
-                    fontSize = 30.sp,
-                    lineHeight = 36.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.6).sp,
-                    maxLines = 2,
-                    modifier = Modifier.weight(1f).semantics {
-                        heading()
-                        liveRegion = LiveRegionMode.Polite
-                    }
-                )
-                if (connected) {
-                    Spacer(Modifier.width(12.dp))
-                    Text(formatDuration(elapsedSeconds), color = colors.textSecondary, fontSize = 17.sp, fontFamily = K.mono)
-                }
-            }
-        }
-
-        Column(Modifier.fillMaxWidth().glassCard().padding(vertical = 12.dp)) {
-        AnimatedVisibility(
-            connected,
-            enter = expandVertically(Motion.bouncy(0.5f), expandFrom = Alignment.Top) + fadeIn(Motion.smooth()),
-            exit = shrinkVertically(Motion.smooth(), shrinkTowards = Alignment.Top) + fadeOut(Motion.smooth(0.2f))
-        ) {
-            Column(Modifier.fillMaxWidth()) {
-                FlagStage(countryCode, Modifier.fillMaxWidth().height(136.dp).padding(horizontal = 10.dp).padding(top = 12.dp))
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        listOf(cityName.substringBefore('(').trim(), if (code.isNotBlank()) countryLabel(code) else "")
-                            .filter { it.isNotBlank() }.distinct().joinToString(", "),
-                        color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
-                    )
-                    if (rttMs > 0L) Text("$rttMs ms", color = colors.textSecondary, fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium)
-                }
-            }
-        }
-
-        ConnectionPath(nodes = nodes, live = liveNode, broken = brokenNode, done = connected, note = pathNote)
-        }
+    val step = nodes.indexOf(liveNode)
+    val subtitle = when {
+        connected -> listOfNotNull(formatDuration(elapsedSeconds), "$rttMs ms".takeIf { rttMs > 0L }).joinToString(" · ")
+        step >= 0 -> "Step ${step + 1} of ${nodes.size} · $pathNote"
+        else -> pathNote
     }
-}
+    val place = listOf(cityName.substringBefore('(').trim(), if (code.isNotBlank()) countryLabel(code) else "")
+        .filter { it.isNotBlank() }.distinct().joinToString(", ")
+    val orb = if (minHeight >= 520.dp) 212.dp else 168.dp
 
-@Composable
-private fun ConnectionPath(
-    nodes: List<PathNode>,
-    live: PathNode?,
-    broken: PathNode?,
-    done: Boolean,
-    note: String
-) {
-    val colors = LocalNoirColors.current
-    val liveIndex = nodes.indexOf(live)
-    val brokenIndex = nodes.indexOf(broken)
-    fun finished(i: Int) = done || (liveIndex >= 0 && i < liveIndex) || (brokenIndex >= 0 && i < brokenIndex)
-
-    val phase = if (live != null) {
-        rememberInfiniteTransition(label = "path").animateFloat(
-            0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "path-phase"
+    Column(Modifier.fillMaxWidth().heightIn(min = minHeight), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            title,
+            color = if (heroFailed) colors.error else colors.textPrimary,
+            fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).semantics {
+                heading()
+                liveRegion = LiveRegionMode.Polite
+            }
         )
-    } else null
-
-    Column(
-        Modifier.fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clearAndSetSemantics {
-                val at = (live ?: broken)?.label
-                contentDescription = "Connection path: " + (if (at != null) "$at. " else "") + note
-            },
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            nodes.forEachIndexed { i, node ->
-                if (i > 0) {
-                    val filled = finished(i)
-                    val running = i == liveIndex
-                    Canvas(Modifier.weight(1f).height(24.dp).padding(horizontal = 6.dp)) {
-                        val y = size.height / 2f
-                        val w = 3.dp.toPx()
-                        drawLine(
-                            if (filled) colors.connected else colors.border,
-                            Offset(0f, y), Offset(size.width, y), w
-                        )
-                        if (running && phase != null) {
-                            val head = size.width * phase.value
-                            drawLine(
-                                Brush.horizontalGradient(
-                                    listOf(Color.Transparent, colors.accent),
-                                    startX = head - size.width * 0.45f, endX = head
-                                ),
-                                Offset((head - size.width * 0.45f).coerceAtLeast(0f), y), Offset(head, y), w
-                            )
-                        }
-                    }
-                }
-                val tone = when {
-                    i == brokenIndex -> colors.error
-                    finished(i) -> colors.connected
-                    i == liveIndex -> colors.accent
-                    else -> colors.textSecondary.copy(alpha = 0.45f)
-                }
-                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                    Box(
-                        Modifier.size(24.dp).clip(CircleShape).background(tone.copy(alpha = 0.16f))
-                    )
-                    when {
-                        i == brokenIndex -> Icon(KIcons.Close, null, tint = tone, modifier = Modifier.size(15.dp))
-                        finished(i) -> Icon(KIcons.Check, null, tint = tone, modifier = Modifier.size(15.dp))
-                        i == liveIndex -> CircularProgressIndicator(Modifier.size(24.dp), color = tone, strokeWidth = 2.dp)
-                        else -> Box(Modifier.size(7.dp).clip(CircleShape).background(tone))
-                    }
-                }
+        Text(subtitle, color = colors.textSecondary, fontSize = 15.sp, lineHeight = 20.sp, minLines = 1,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.weight(1f))
+        ConnectOrb(state, look, connectBlocked, nodes.size, step, nodes.indexOf(brokenNode), code, orb, onPower)
+        Column(Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 44.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            if (connected && place.isNotBlank()) {
+                Text("${flagOf(code)}  $place", color = colors.textPrimary, fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+                if (exitIp.isNotBlank()) Text(exitIp, color = colors.textSecondary, fontSize = 13.sp,
+                    fontFamily = K.mono, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
             }
         }
-        Row(Modifier.fillMaxWidth()) {
-            nodes.forEachIndexed { i, node ->
-                Text(
-                    node.label,
-                    color = if (i == liveIndex || i == brokenIndex || finished(i)) colors.textPrimary else colors.textSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = when (i) {
-                        0 -> TextAlign.Start
-                        nodes.lastIndex -> TextAlign.End
-                        else -> TextAlign.Center
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        Text(note, color = colors.textSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+        Spacer(Modifier.weight(0.6f))
+        Spacer(Modifier.height(12.dp))
+        controls()
     }
 }
 
 @Composable
-internal fun ConnectButton(
+private fun ConnectOrb(
     state: LinkState,
-    failed: Boolean,
-    verifying: Boolean,
+    look: ConnectLook,
     connectBlocked: Boolean,
-    title: String,
+    steps: Int,
+    live: Int,
+    broken: Int,
+    countryCode: String,
+    diameter: Dp,
     onClick: () -> Unit
 ) {
     val colors = LocalNoirColors.current
-    val cancels = state == LinkState.Connecting || verifying
+    val cancels = state == LinkState.Connecting || look.verifying
     val disconnects = !cancels && state == LinkState.Active
     val stopping = state == LinkState.Disconnecting
     val enabled = cancels || disconnects ||
         (!stopping && state != LinkState.Unavailable && !connectBlocked)
-
     val label = when {
-        cancels -> "Cancel connection"
+        cancels -> "Cancel"
         disconnects -> "Disconnect"
-        stopping -> "Stopping…"
-        failed -> "Retry"
+        stopping -> "Stopping"
+        look.failed && enabled -> "Retry"
         state == LinkState.Unavailable -> "Unavailable"
         else -> "Connect"
     }
-    val fill by animateColorAsState(
-        when {
-            cancels -> colors.error.copy(alpha = 0.72f)
-            disconnects || !enabled -> colors.clearGlass
-            else -> colors.accentGlass
-        },
-        Motion.smooth(), label = "connect-fill"
-    )
+    val primary = enabled && !cancels && !disconnects
+    val fill by animateColorAsState(if (primary) colors.accentGlass else colors.clearGlass, Motion.smooth(), label = "connect-fill")
     val content = when {
         !enabled -> colors.textSecondary
-        disconnects -> colors.error
-        else -> colors.onAccent
+        primary -> colors.onAccent
+        else -> colors.textPrimary
     }
     val interaction = remember { MutableInteractionSource() }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(58.dp)
-            .pressSpring(interaction, 0.975f)
-            .glassSurface(fill, CircleShape)
-            .clickable(
-                interactionSource = interaction, indication = null,
-                enabled = enabled, role = Role.Button, onClick = onClick
-            )
-            .semantics(mergeDescendants = true) { stateDescription = title },
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (stopping) {
-            CircularProgressIndicator(Modifier.size(20.dp), color = content, strokeWidth = 2.dp)
-        } else {
-            Icon(if (cancels) KIcons.Close else KIcons.Power, null, tint = content, modifier = Modifier.size(22.dp))
+    Box(Modifier.size(diameter + 32.dp).pressSpring(interaction, 0.95f), contentAlignment = Alignment.Center) {
+        StepRing(steps, live, broken, look.connected, Modifier.fillMaxSize())
+        Box(
+            Modifier.size(diameter).glassSurface(fill, CircleShape).clip(CircleShape)
+                .clickable(
+                    interactionSource = interaction, indication = null,
+                    enabled = enabled, role = Role.Button, onClick = onClick
+                )
+                .semantics(mergeDescendants = true) { stateDescription = look.title },
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.compose.animation.AnimatedVisibility(
+                look.connected,
+                enter = fadeIn(Motion.smooth()) + scaleIn(Motion.bouncy(0.5f), initialScale = 0.8f),
+                exit = fadeOut(Motion.smooth(0.2f))
+            ) {
+                FlagDisc(countryCode, Modifier.fillMaxSize())
+            }
+            Column(
+                if (look.connected) Modifier.size(diameter * 0.6f).clip(CircleShape).background(colors.canvas)
+                else Modifier,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
+            ) {
+                Icon(if (cancels) KIcons.Close else KIcons.Power, null, tint = content,
+                    modifier = Modifier.size(if (look.connected) 34.dp else 52.dp))
+                Text(label, color = content, fontSize = if (look.connected) 15.sp else 19.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
         }
-        Text(label, color = content, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
 @Composable
-private fun FlagStage(countryCode: String, modifier: Modifier) {
+private fun StepRing(steps: Int, live: Int, broken: Int, done: Boolean, modifier: Modifier) {
     val colors = LocalNoirColors.current
-    val code = countryCode.trim().uppercase(Locale.US)
-    val flag = remember(code) { buildFlagMatrix(code, FLAG_COLS, FLAG_ROWS) }
+    val phase = if (live >= 0) {
+        rememberInfiniteTransition(label = "ring").animateFloat(
+            0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "ring-phase"
+        )
+    } else null
+    Canvas(modifier) {
+        val width = 6.dp.toPx()
+        val gap = 12f
+        val sweep = 360f / steps - gap
+        val corner = Offset(width / 2f, width / 2f)
+        val area = Size(size.width - width, size.height - width)
+        val stroke = Stroke(width, cap = StrokeCap.Round)
+        repeat(steps) { i ->
+            val start = -90f + gap / 2f + i * 360f / steps
+            val color = when {
+                i == broken -> colors.error
+                done || i < live || i < broken -> colors.connected
+                else -> colors.textSecondary.copy(alpha = 0.22f)
+            }
+            drawArc(color, start, sweep, false, corner, area, style = stroke)
+            if (i == live && phase != null) {
+                val from = (phase.value * 1.35f - 0.35f).coerceAtLeast(0f)
+                val to = (phase.value * 1.35f).coerceAtMost(1f)
+                drawArc(colors.accent, start + from * sweep, (to - from) * sweep, false, corner, area, style = stroke)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FlagDisc(countryCode: String, modifier: Modifier) {
+    val colors = LocalNoirColors.current
+    val flag = remember(countryCode) { buildFlagMatrix(countryCode, FLAG_DOTS, FLAG_DOTS) }
     val paleDot = if (colors.canvas.luminance() > 0.5f) Color(0xFFCFCFD8) else null
     Canvas(modifier) {
-        val pitch = min(size.width / FLAG_COLS, size.height / FLAG_ROWS)
-        if (pitch <= 0f) return@Canvas
-        val startX = (size.width - pitch * FLAG_COLS) / 2f + pitch / 2f
-        val startY = (size.height - pitch * FLAG_ROWS) / 2f + pitch / 2f
-        for (row in 0 until FLAG_ROWS) {
-            for (column in 0 until FLAG_COLS) {
-                val color = flag?.get(row * FLAG_COLS + column)
+        val pitch = size.minDimension / FLAG_DOTS
+        for (row in 0 until FLAG_DOTS) {
+            for (column in 0 until FLAG_DOTS) {
+                val at = Offset((column + 0.5f) * pitch, (row + 0.5f) * pitch)
+                if (hypot(at.x - center.x, at.y - center.y) > size.minDimension / 2f - pitch * 0.45f) continue
+                val color = flag?.get(row * FLAG_DOTS + column)
                     ?: colors.connected.copy(alpha = if ((row + column) % 2 == 0) 1f else 0.6f)
-                drawCircle(if (paleDot != null && color.alpha == 1f && color.luminance() > 0.8f) paleDot else color, pitch * 0.34f, Offset(startX + column * pitch, startY + row * pitch))
+                drawCircle(if (paleDot != null && color.alpha == 1f && color.luminance() > 0.8f) paleDot else color,
+                    pitch * 0.34f, at)
             }
         }
     }

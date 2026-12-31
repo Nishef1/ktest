@@ -22,13 +22,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -37,7 +30,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationRail
@@ -505,7 +497,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
             mode = activeMode,
             method = status.optString("method").takeIf { running }.orEmpty()
                 .ifBlank { proxySnapshot.activeSettings?.requestedMethod ?: nativeMethod }.ifBlank { "auto" },
-            state = linkState, look = connectLook, coverage = effectiveCoverage,
+            state = linkState, coverage = effectiveCoverage,
             connectBlocked = connectBlocked, blockedReason = blockedReason,
             onCoverage = {
                 if (offline) {
@@ -513,16 +505,12 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                     prefs.edit().putString("coverage", it).apply()
                 }
             },
-            onPower = onPower,
             onOpenProtocols = {
                 openProtocol = ""
                 tab = TAB_PROTOCOLS
             }
         )
     }
-    val docked = showBar && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 560
-    var dockHeight by remember { mutableIntStateOf(0) }
-    val dockSpace = if (docked) with(LocalDensity.current) { dockHeight.toDp() } + 10.dp else 0.dp
     val bottomSpace = if (showBar) 92.dp + WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() else 24.dp
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize().captureBackdrop(backdrop).ambientBackground().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
@@ -561,14 +549,10 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                 val gutter = if (maxWidth < 360.dp) 12.dp else 20.dp
                 Column(
                     Modifier.widthIn(max = 720.dp).fillMaxSize().then(
-                        if (page == TAB_CONNECT && docked) Modifier.drawWithContent {
-                            clipRect(bottom = size.height - (bottomSpace + 12.dp).toPx()) { this@drawWithContent.drawContent() }
-                        } else Modifier
-                    ).then(
                         if (page == TAB_SETTINGS) Modifier.padding(horizontal = gutter)
                         else Modifier.verticalScroll(
                             if (shown.page.isEmpty()) scrolls[page] else remember { androidx.compose.foundation.ScrollState(0) }
-                        ).padding(horizontal = gutter).padding(top = 6.dp, bottom = bottomSpace + if (page == TAB_CONNECT) dockSpace else 0.dp)
+                        ).padding(horizontal = gutter).padding(top = 6.dp, bottom = bottomSpace)
                     )
                 ) {
                     when (page) {
@@ -585,7 +569,8 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                             vpnReport = vpnCapability, ipv6RouteInstalled = vpnSnapshot.ipv6RouteInstalled,
                             destinationFamily = proxySnapshot.activeSettings?.family ?: destinationFamily,
                             onCopy = copy,
-                            controls = connectControls.takeIf { !docked }
+                            firstScreen = (this@BoxWithConstraints.maxHeight - bottomSpace - 62.dp).coerceAtLeast(0.dp),
+                            onPower = onPower, controls = connectControls
                         )
                         TAB_PROTOCOLS -> {
                             val item = protocolList.firstOrNull { it.id == shown.page }
@@ -655,24 +640,10 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
             }
         }
         if (showBar) Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(104.dp + if (tab == TAB_CONNECT) dockSpace else 0.dp).background(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(104.dp).background(
                 Brush.verticalGradient(listOf(Color.Transparent, LocalNoirColors.current.canvas.copy(alpha = 0.9f)))
             )
         )
-        androidx.compose.animation.AnimatedVisibility(
-            docked && tab == TAB_CONNECT, Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(Motion.smooth()) { it / 3 } + fadeIn(Motion.smooth()),
-            exit = slideOutVertically(Motion.smooth(0.2f)) { it / 3 } + fadeOut(Motion.smooth(0.2f))
-        ) {
-            Box(
-                Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                    .padding(horizontal = 16.dp).padding(bottom = 84.dp)
-                    .widthIn(max = 480.dp).fillMaxWidth()
-                    .onSizeChanged { dockHeight = it.height }
-                    .frostedGlass(backdrop, RoundedCornerShape(33.dp))
-                    .padding(10.dp)
-            ) { connectControls() }
-        }
         if (showBar) BottomNav(backdrop, tab, { selectTab(it) }, Modifier.align(Alignment.BottomCenter))
     }
 }
