@@ -4,6 +4,29 @@ Dated measurements. The filter changes often, so read each entry as true for
 its date and line, not as a property of the network. Add new entries at the top;
 do not edit old ones.
 
+## 2026-12-31 night, MCI LTE: the X app after the fix, and IPv6 over HTTP/2
+
+**The app, whole device, Fast, IPv4 only** (the app reported "IPv4 only" and no
+IPv6 route), with addresses saved from an earlier session: an unvisited profile
+had its banner and avatar at 4 s and posts by 20 s, large photos loaded, and a
+5 min 38 s video stood at 0:03, 0:28 and 0:54 at 6, 31 and 56 s. The session
+counted 128 TCP attempts and 29 failures. Before the fix, on the same line, the
+banner had not arrived after 90 s and video stayed at 0:00.
+
+The first run on a network is slower: with IPv4 and IPv6, a profile showed
+placeholders for 20 s and had its banner at 30 s.
+
+**IPv6 has no cut today.** No tunnel, 512 KB over HTTP/2, 2 tries each:
+
+| Addresses | Whole |
+| --- | --- |
+| Fastly `2a04:4e42::158` and `::159`, also under `:200::`, `:400::`, `:600::`, `:8e::` | 10 of 10 |
+| Cloudflare `2606:4700::6812:2030`, `::6810:84e5`, `::6811:1`, `2606:4700:10::ac42:e3`, `::6814:1`, `2606:4700:7::a29f:8ce5`, `2606:4700:4400::ac40:9bd1`, `2a06:98c1:3120::2` | 8 of 8 |
+
+`2400:cb00:2048::681c:1` and `2803:f800::1` did not connect. On IPv4 the same
+test passed one of 72 Fastly addresses. This says nothing about which IPv6
+addresses survive a restriction; that has to be measured during one.
+
 ## 2026-12-31 evening, MCI LTE: cuts, HTTP/2 and UDP on IPv4
 
 Galaxy A34, no tunnel unless said, ClientHello split across two records.
