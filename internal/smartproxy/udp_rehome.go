@@ -14,6 +14,7 @@ const (
 	rehomeHeadStart = 250 * time.Millisecond
 	rehomeBacklog   = 8
 	rehomeEdges     = 8
+	rehomeWave      = 3
 )
 
 var (
@@ -38,7 +39,11 @@ func metaServices(name string) []string {
 		return []string{"128", "1"}
 	case under("fbcdn.net"):
 		return []string{"128", "5"}
-	case under("facebook.com"), under("whatsapp.com"), under("whatsapp.net"):
+	case under("facebook.net"):
+		return []string{"128", "1"}
+	case under("threads.net"), under("threads.com"):
+		return []string{"1", "34"}
+	case under("facebook.com"), under("fbsbx.com"), under("messenger.com"), under("whatsapp.com"), under("whatsapp.net"):
 		return []string{"1"}
 	}
 	return nil
@@ -118,7 +123,17 @@ func dialFan(addresses []string, dial func(address string) (net.Conn, error)) (*
 }
 
 func (f *fanConn) widen(addresses []string) {
-	for _, address := range addresses {
+	for i, address := range addresses {
+		if i > 0 && i%rehomeWave == 0 {
+			select {
+			case <-f.done:
+				return
+			case <-time.After(rehomeHeadStart):
+			}
+		}
+		if f.answeredBy() != "" {
+			return
+		}
 		conn, err := f.dial(address)
 		if err != nil {
 			continue

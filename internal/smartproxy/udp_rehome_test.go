@@ -26,6 +26,8 @@ func TestOnlyAnEdgeThatServesEveryNameIsTried(t *testing.T) {
 		{"157.240.0.174", []string{"www.instagram.com", "unrelated.example"}, nil},
 		{"157.240.0.174", nil, nil},
 		{"151.101.240.159", []string{"abs.twimg.com"}, nil},
+		{"157.240.0.20", []string{"connect.facebook.net", "scontent.xx.fbcdn.net"}, []string{"57.144.244.128", "57.144.0.128", "57.145.22.128", "57.144.222.128"}},
+		{"157.240.0.21", []string{"www.threads.net", "www.instagram.com"}, []string{"57.144.244.34", "57.144.0.34", "57.145.22.34", "57.144.222.34"}},
 		{"2a03:2880::1", []string{"www.facebook.com"}, nil},
 		{"youtube.com", nil, nil},
 	}
