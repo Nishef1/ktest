@@ -4,6 +4,22 @@ Dated measurements. The filter changes often, so read each entry as true for
 its date and line, not as a property of the network. Add new entries at the top;
 do not edit old ones.
 
+## 2026-12-31, the same line: which Telegram addresses still answer
+
+MTProto `req_pq_multi` on ports 443, 80 and 5222, bound to the physical
+interface.
+
+| Address | Result |
+| --- | --- |
+| `95.161.76.100` (DC2) | Answered on all three; 120 of 120 requests in a row, plain and obfuscated |
+| `91.105.192.100` (CDN) | Answered on 443 and 80 |
+| DC1, DC3, DC4, DC5 and the other DC2 addresses, media included | No TCP |
+| `149.154.167.220` and `.99` (web front ends, WebSocket route) | No TCP |
+
+The block is by address and MTProto carries no server name, so no ClientHello
+method, SNI spoofing included, can reach the other data centres. An account or a
+file that lives outside DC2 needs an exit. The line had no IPv6.
+
 ## 2026-12-30 about 23:00, the same line: keeping the QUIC opener
 
 The opener is now kept per address and per site name (learned from DNS), hashed,
