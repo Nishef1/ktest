@@ -4,6 +4,34 @@ Dated measurements. The filter changes often, so read each entry as true for
 its date and line, not as a property of the network. Add new entries at the top;
 do not edit old ones.
 
+## 2026-12-31, MCI LTE: IPv6 against IPv4, whole bodies
+
+Galaxy A34, no tunnel, ClientHello split across two records, 4 downloads each.
+`AAAA` came from DNS over HTTPS. "Anycast" is an address the name does not
+publish.
+
+| Destination | IPv6 whole | IPv4 whole |
+| --- | --- | --- |
+| `abs.twimg.com` 90 KB, anycast `2a04:4e42::159` | 4 | 0 |
+| `discord.com` 160 KB, anycast `2606:4700::6812:2030` | 4 | 1 |
+| `static.cdninstagram.com` 304 KB | 4 | 0 (no connection) |
+| `www.instagram.com` 463 KB | 4 | 4 |
+| `m.youtube.com` 358 KB, `i.ytimg.com` 63 KB | 4 | 4 |
+
+`x.com`, `api.x.com`, `abs.twimg.com`, `pbs`, `video` and `discord.com` publish
+no `AAAA`. `x.com` on a Cloudflare anycast address answered 403, so no address
+is made up for Cloudflare. `googlevideo.com` and Instagram's photo hosts were
+not measured.
+
+QUIC over IPv6 did not work well enough to use, 4 tries each without and with
+a STUN opener: `abs.twimg.com` 0 and 0, `instagram.com` 0 and 0, `discord.com`
+0 and 2, `m.youtube.com` 0 and 4.
+
+The engine now dials IPv6 first for port 443 outside Iran when the network has
+an IPv6 route: the published `AAAA`, or for `twimg.com` the Fastly anycast
+address. A cut address, three failures for a name, or twelve in a row anywhere
+send it back to IPv4. Apps inside the VPN are unchanged.
+
 ## 2026-12-31, MCI LTE, measured on a Galaxy A34 with no tunnel
 
 Every ClientHello was split across two records unless said otherwise. Without
