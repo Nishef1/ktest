@@ -22,6 +22,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
@@ -559,6 +561,10 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                 val gutter = if (maxWidth < 360.dp) 12.dp else 20.dp
                 Column(
                     Modifier.widthIn(max = 720.dp).fillMaxSize().then(
+                        if (page == TAB_CONNECT && docked) Modifier.drawWithContent {
+                            clipRect(bottom = size.height - (bottomSpace + 12.dp).toPx()) { this@drawWithContent.drawContent() }
+                        } else Modifier
+                    ).then(
                         if (page == TAB_SETTINGS) Modifier.padding(horizontal = gutter)
                         else Modifier.verticalScroll(
                             if (shown.page.isEmpty()) scrolls[page] else remember { androidx.compose.foundation.ScrollState(0) }
