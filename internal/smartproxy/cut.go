@@ -14,6 +14,7 @@ import (
 const (
 	cutCooldown = 10 * time.Minute
 	cutMax      = 256
+	wholeBytes  = 256 << 10
 )
 
 type recordWatch struct {
@@ -22,6 +23,7 @@ type recordWatch struct {
 	head [5]byte
 	have int
 	left int
+	read int
 	cut  atomic.Bool
 }
 
@@ -53,6 +55,7 @@ func (w *recordWatch) Read(b []byte) (int, error) {
 	}
 	_ = w.Conn.SetReadDeadline(deadline)
 	n, err := w.Conn.Read(b)
+	w.read += n
 	w.track(b[:n])
 	if mid && errors.Is(err, os.ErrDeadlineExceeded) {
 		w.cut.Store(true)
@@ -94,6 +97,18 @@ func (p *Proxy) cutRecentlyLocked(address string, now time.Time) bool {
 	return now.Before(p.cutAddresses[address])
 }
 
+func (p *Proxy) noteWhole(address string) {
+	if address == "" {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.wholeAddresses == nil || len(p.wholeAddresses) >= cutMax {
+		p.wholeAddresses = map[string]time.Time{}
+	}
+	p.wholeAddresses[address] = time.Now().Add(cutCooldown)
+}
+
 func (p *Proxy) observeCut(ctx context.Context, host, port, path, address string) {
 	now := time.Now()
 	p.mu.Lock()
@@ -104,6 +119,7 @@ func (p *Proxy) observeCut(ctx context.Context, host, port, path, address string
 			p.cutAddresses = map[string]time.Time{}
 		}
 		p.cutAddresses[address] = now.Add(cutCooldown)
+		delete(p.wholeAddresses, address)
 	}
 	if i := slices.Index(p.edges.clean, address); i >= 0 {
 		p.edges.clean = slices.Delete(p.edges.clean, i, i+1)

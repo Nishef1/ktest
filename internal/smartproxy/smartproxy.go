@@ -181,7 +181,7 @@ func (c *Config) defaults() {
 		c.StallTimeout = 4 * time.Second
 	}
 	if c.CutTimeout <= 0 {
-		c.CutTimeout = 5 * time.Second
+		c.CutTimeout = 3 * time.Second
 	}
 	if c.ProbeEdge == nil {
 		c.ProbeEdge = probeEdge
@@ -247,6 +247,7 @@ type Proxy struct {
 	quicProbe       time.Time
 	quicCounts      QUICCounts
 	cutAddresses    map[string]time.Time
+	wholeAddresses  map[string]time.Time
 	aiPinned        string          // first working AI exit stays selected until this session ends
 	bootstrapPinned string          // legacy verified foreign-exit dialer; never used for local bypass
 	localAttempts   map[string]memo // last local method attempted per exact host:port
@@ -777,6 +778,9 @@ func (p *Proxy) handle(ctx context.Context, client net.Conn) {
 	if records != nil && records.cut.Load() {
 		p.observeCut(ctx, host, port, win.path, serverAddress(win.conn))
 		return
+	}
+	if records != nil && records.read >= wholeBytes {
+		p.noteWhole(serverAddress(win.conn))
 	}
 	p.observeRelay(ctx, host, port, win.path, result)
 }
