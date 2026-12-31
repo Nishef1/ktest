@@ -185,20 +185,25 @@ func TestAnAnsweringBlockStaysOpen(t *testing.T) {
 	}
 }
 
-func TestANetworkThatNeverAnswersQUICIsSentToTCP(t *testing.T) {
+func TestSilenceFromOneProviderLeavesTheOthersOpen(t *testing.T) {
 	p := &Proxy{}
 	now := time.Now()
-	for i, destination := range []string{"104.18.1.1", "104.18.2.2", "57.144.1.34", "57.144.2.34"} {
+	for i, destination := range []string{"104.18.1.1", "104.18.2.2", "104.18.3.3", "104.18.4.4"} {
 		if p.quicRefused("104.18.9.9", true, now) {
 			t.Fatalf("refused after %d silent destinations", i)
 		}
 		p.silenceQUIC(destination, true, now)
 	}
-	if !p.quicRefused("104.18.9.9", true, now) || !p.quicRefused("8.8.8.8", false, now) {
-		t.Fatal("a silent network still waited for QUIC")
+	if !p.quicRefused("104.18.9.9", true, now) {
+		t.Fatal("a silent provider still waited for QUIC")
+	}
+	for _, open := range []string{"57.144.244.34", "172.217.23.14"} {
+		if p.quicRefused(open, true, now) {
+			t.Fatalf("%s was refused for another provider's silence", open)
+		}
 	}
 	later := now.Add(quicProbeEvery)
-	if p.quicRefused("8.8.4.4", false, later) != true || p.quicRefused("104.18.9.9", true, later) {
+	if p.quicRefused("104.18.9.9", true, later) {
 		t.Fatal("no probe was let through")
 	}
 	if !p.quicRefused("104.18.8.8", true, later) {
@@ -207,6 +212,17 @@ func TestANetworkThatNeverAnswersQUICIsSentToTCP(t *testing.T) {
 	p.quicHeardLocked("104.18.9.9")
 	if p.quicRefused("104.18.8.8", true, later) {
 		t.Fatal("an answer did not reopen QUIC")
+	}
+}
+
+func TestANetworkThatNeverAnswersQUICIsSentToTCP(t *testing.T) {
+	p := &Proxy{}
+	now := time.Now()
+	for _, destination := range []string{"104.18.1.1", "104.18.2.2", "104.18.3.3", "104.18.4.4", "57.144.1.34", "57.144.2.34", "57.144.3.34", "57.144.4.34"} {
+		p.silenceQUIC(destination, true, now)
+	}
+	if !p.quicRefused("8.8.8.8", false, now) || !p.quicRefused("172.217.23.14", false, now) {
+		t.Fatal("a silent network still waited for QUIC")
 	}
 }
 

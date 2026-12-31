@@ -3,6 +3,7 @@ package smartproxy
 import (
 	"encoding/binary"
 	"net/netip"
+	"slices"
 	"time"
 )
 
@@ -16,7 +17,45 @@ const (
 	quicBlockAfter    = 2
 	quicDeadAfter     = 4
 	quicProbeEvery    = 30 * time.Second
+	quicFamiliesDead  = 2
 )
+
+var googleRanges = prefixes("64.233.160.0/19", "74.125.0.0/16", "142.250.0.0/15", "172.217.0.0/16", "172.253.0.0/16",
+	"173.194.0.0/16", "209.85.128.0/17", "216.58.192.0/19")
+
+type quicHealth struct {
+	silent int
+	probe  time.Time
+}
+
+func quicFamily(destination string) string {
+	ip, err := netip.ParseAddr(destination)
+	if err != nil {
+		return "other"
+	}
+	ip = ip.Unmap()
+	switch {
+	case isCloudflare(ip):
+		return "cloudflare"
+	case isMeta(ip):
+		return "meta"
+	case isFastly(ip):
+		return "fastly"
+	case slices.ContainsFunc(googleRanges, func(p netip.Prefix) bool { return p.Contains(ip) }):
+		return "google"
+	}
+	return "other"
+}
+
+func (p *Proxy) deadFamiliesLocked() int {
+	dead := 0
+	for _, health := range p.quicHealth {
+		if health.silent >= quicDeadAfter {
+			dead++
+		}
+	}
+	return dead
+}
 
 func versionNegotiation(initial []byte) []byte {
 	if len(initial) < 7 || initial[0]&0x80 == 0 || binary.BigEndian.Uint32(initial[1:5]) != 1 {
@@ -56,15 +95,21 @@ func (p *Proxy) silenceQUIC(destination string, routed bool, now time.Time) {
 	_, repeated := p.quicSilent[destination]
 	p.quicSilent[destination] = now.Add(quicSilentTTL)
 	tripped := false
+	family := quicFamily(destination)
 	if routed && !repeated {
-		p.quicDead++
-		if tripped = p.quicDead == quicDeadAfter; tripped {
-			p.quicProbe = now.Add(quicProbeEvery)
+		if p.quicHealth == nil {
+			p.quicHealth = map[string]quicHealth{}
 		}
+		health := p.quicHealth[family]
+		health.silent++
+		if tripped = health.silent == quicDeadAfter; tripped {
+			health.probe = now.Add(quicProbeEvery)
+		}
+		p.quicHealth[family] = health
 	}
 	p.mu.Unlock()
 	if tripped {
-		p.logf("QUIC is not answering on this network; new connections are sent to TCP")
+		p.logf("QUIC to %s is not answering on this network; new connections to it are sent to TCP", family)
 	}
 }
 
@@ -112,11 +157,17 @@ func (p *Proxy) quicHopeless(destination string, routed bool, now time.Time) boo
 			return true
 		}
 	}
-	if proven || p.quicDead < quicDeadAfter {
+	family := quicFamily(destination)
+	health, tried := p.quicHealth[family]
+	if proven || health.silent < quicDeadAfter && (tried || p.deadFamiliesLocked() < quicFamiliesDead) {
 		return false
 	}
-	if routed && !now.Before(p.quicProbe) {
-		p.quicProbe = now.Add(quicProbeEvery)
+	if routed && !now.Before(health.probe) {
+		health.probe = now.Add(quicProbeEvery)
+		if p.quicHealth == nil {
+			p.quicHealth = map[string]quicHealth{}
+		}
+		p.quicHealth[family] = health
 		return false
 	}
 	return true
@@ -124,7 +175,10 @@ func (p *Proxy) quicHopeless(destination string, routed bool, now time.Time) boo
 
 func (p *Proxy) quicHeardLocked(destination string) {
 	delete(p.quicSilent, destination)
-	p.quicDead = 0
+	if p.quicHealth == nil {
+		p.quicHealth = map[string]quicHealth{}
+	}
+	p.quicHealth[quicFamily(destination)] = quicHealth{}
 	if block, ok := quicBlock(destination); ok {
 		if p.quicAnswered == nil || len(p.quicAnswered) >= quicSilentMax {
 			p.quicAnswered = map[netip.Prefix]bool{}

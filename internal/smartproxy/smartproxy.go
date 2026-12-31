@@ -249,8 +249,7 @@ type Proxy struct {
 	quicWinners     map[string]savedOpener
 	quicSilent      map[string]time.Time
 	quicAnswered    map[netip.Prefix]bool
-	quicDead        int
-	quicProbe       time.Time
+	quicHealth      map[string]quicHealth
 	quicCounts      QUICCounts
 	cutAddresses    map[string]time.Time
 	wholeAddresses  map[string]time.Time
