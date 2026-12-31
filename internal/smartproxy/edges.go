@@ -39,6 +39,8 @@ var (
 	fastlyRanges      = prefixes("140.248.0.0/16", "146.75.0.0/16", "151.101.0.0/16", "199.232.0.0/16")
 	cloudflareSamples = prefixes("104.16.0.0/16", "104.18.0.0/16", "104.21.0.0/16", "104.25.0.0/16", "188.114.96.0/22")
 	cloudflareEdges   = []string{"172.64.155.209", "172.64.145.93", "162.159.137.232", "162.159.152.4", "104.16.25.14", "172.64.152.241", "172.64.154.211", "104.16.38.102"}
+	fastlyBlocks      = [][3]byte{{151, 101, 0}, {146, 75, 0}, {146, 75, 48}, {146, 75, 112}, {199, 232, 44},
+		{146, 75, 124}, {151, 101, 64}, {151, 101, 128}, {151, 101, 192}}
 	cloudflarePopular = []string{"chatgpt.com", "discord.com", "medium.com", "openai.com", "www.coinbase.com", "www.patreon.com", "www.shopify.com"}
 )
 
@@ -52,6 +54,10 @@ func isCloudflare(ip netip.Addr) bool {
 	return slices.ContainsFunc(cloudflareRanges, func(p netip.Prefix) bool { return p.Contains(ip) })
 }
 
+func isFastly(ip netip.Addr) bool {
+	return slices.ContainsFunc(fastlyRanges, func(p netip.Prefix) bool { return p.Contains(ip) })
+}
+
 func otherEdges(address string) []string {
 	ip, err := netip.ParseAddr(address)
 	if err != nil || !ip.Is4() {
@@ -61,10 +67,10 @@ func otherEdges(address string) []string {
 	switch {
 	case isCloudflare(ip):
 		edges = slices.Clone(cloudflareEdges)
-	case slices.ContainsFunc(fastlyRanges, func(p netip.Prefix) bool { return p.Contains(ip) }):
+	case isFastly(ip):
 		last := ip.As4()[3]
-		for _, third := range []byte{0, 64, 128, 192} {
-			edges = append(edges, netip.AddrFrom4([4]byte{151, 101, third, last}).String())
+		for _, block := range fastlyBlocks {
+			edges = append(edges, netip.AddrFrom4([4]byte{block[0], block[1], block[2], last}).String())
 		}
 	}
 	return slices.DeleteFunc(edges, func(e string) bool { return e == address })
@@ -193,12 +199,13 @@ func (p *Proxy) edgeFor(ctx context.Context, name, port string, addresses []stri
 	}
 	m.pooled = m.pooled || pooled
 	now := time.Now()
-	if m.cuts == 0 && !p.cutRecentlyLocked(address, now) {
+	ip, err := netip.ParseAddr(address)
+	cloudflare := err == nil && isCloudflare(ip)
+	fastly := err == nil && isFastly(ip)
+	if !p.cutRecentlyLocked(address, now) && (m.cuts == 0 || fastly && m.edge == "") {
 		p.mu.Unlock()
 		return address
 	}
-	ip, err := netip.ParseAddr(address)
-	cloudflare := err == nil && isCloudflare(ip)
 	scan := cloudflare && len(p.edges.clean) == 0
 	if cloudflare && len(p.edges.clean) > 0 {
 		edges = p.edges.clean

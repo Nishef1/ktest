@@ -112,7 +112,7 @@ func TestOtherEdgesStayInsideTheSameNetwork(t *testing.T) {
 	if got := otherEdges("192.0.2.1"); got != nil {
 		t.Fatalf("unknown network got %v", got)
 	}
-	if got := otherEdges("140.248.148.81"); len(got) != 4 || got[0] != "151.101.0.81" {
+	if got := otherEdges("140.248.148.81"); len(got) != len(fastlyBlocks) || got[0] != "151.101.0.81" {
 		t.Fatalf("fastly edges %v", got)
 	}
 	if got := otherEdges(cloudflareEdges[0]); len(got) != len(cloudflareEdges)-1 {
@@ -232,5 +232,28 @@ func TestACutAddressIsUsedAgainAfterItsPenalty(t *testing.T) {
 	p.cutAddresses = map[string]time.Time{address: time.Now().Add(-time.Second)}
 	if got := p.edgeFor(context.Background(), "video.twimg.com", "443", []string{address}); got != address {
 		t.Fatalf("an expired penalty still moved the name to %s", got)
+	}
+}
+
+func TestAFastlyNameKeepsAServerThatWorks(t *testing.T) {
+	p, err := New(Config{Upstreams: PlainUpstreams()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(name, address string) string {
+		return p.edgeFor(context.Background(), name, "443", []string{address})
+	}
+	p.observeCut(context.Background(), "pbs.twimg.com", "443", "plain: no cutting", "151.101.0.159")
+	if got := ask("pbs.twimg.com", "146.75.0.159"); got != "146.75.0.159" {
+		t.Fatalf("a cut on another server moved the name off the DNS answer to %s", got)
+	}
+	p.observeCut(context.Background(), "video.twimg.com", "443", "plain: no cutting", "146.75.0.158")
+	proven := ask("video.twimg.com", "146.75.0.158")
+	if proven != "151.101.0.158" {
+		t.Fatalf("first replacement %s", proven)
+	}
+	p.cutAddresses["146.75.0.158"] = time.Now().Add(-time.Second)
+	if got := ask("video.twimg.com", "146.75.0.158"); got != proven {
+		t.Fatalf("the name went back from %s to %s", proven, got)
 	}
 }
