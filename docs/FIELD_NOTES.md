@@ -4,6 +4,47 @@ Dated measurements. The filter changes often, so read each entry as true for
 its date and line, not as a property of the network. Add new entries at the top;
 do not edit old ones.
 
+## 2026-12-31 night, a fixed line in Iran: the cut depends on the name, too
+
+Windows, no tunnel, TLS record version 0x0304 so the handshake gets through.
+One address, different server names, stopping point of a 512 KB range:
+
+| Address | `speed.cloudflare.com` | `video.twimg.com` / `pbs.twimg.com` |
+| --- | --- | --- |
+| `104.18.253.178`, `172.64.145.93`, `188.114.96.45` | whole | stopped at 100-200 KB |
+| `162.159.140.229` | whole | whole |
+
+So a probe that asks for an unfiltered name passes addresses that the apps are
+then cut on. Every probe now asks for a `twimg` file, and only a connection
+that needed a cutting method counts as passive proof.
+
+- `162.159.140.229` is what DNS answers for `api.x.com`. 17 other addresses
+  around it and in X's other range were cut. A hunt asks for that answer first.
+- Random samples of Cloudflare's website ranges: 7 of 40 whole with
+  `speed.cloudflare.com`, 0 of 48 with `twimg`. About half of all samples do
+  not answer on 443 at all.
+
+**Old build against new**, `ktest connect` as a local proxy, empty state, 16
+HTTP/2 requests for Instagram, Discord and X at six at a time, 6 rounds, 3 runs
+each, alternating:
+
+| | 9ce0d25 | new |
+| --- | --- | --- |
+| First round | 30 of 48 | 42 of 48 |
+| Rounds 2-6 | 213 of 240 | 236 of 240 |
+| X and `twimg`, all rounds | 126 of 162 | 154 of 162 |
+| Discord | 63 of 72 | 70 of 72 |
+| Instagram | 54 of 54 | 54 of 54 |
+| Median round after the first | 3.9 s | 1.3 s |
+
+One new first round took 12.8 s (the others 3.9 and 4.1, old 4.8-5.3): media
+went to addresses nothing had checked yet and was cut once.
+
+**MCI, the same day**: 7 of 48 random Cloudflare samples were whole with
+`speed.cloudflare.com` and 1 of 20 Fastly `twimg` addresses
+(`199.232.192.158`). Whether those 7 carry a `twimg` download was not measured;
+the phone left the debugger during that test.
+
 ## 2026-12-31 night, MCI LTE: the X app after the fix, and IPv6 over HTTP/2
 
 **The app, whole device, Fast, IPv4 only** (the app reported "IPv4 only" and no
