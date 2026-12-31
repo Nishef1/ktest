@@ -4,6 +4,66 @@ Dated measurements. The filter changes often, so read each entry as true for
 its date and line, not as a property of the network. Add new entries at the top;
 do not edit old ones.
 
+## 2026-12-31, the same line: without any core, from X media to ECH
+
+Probes bound to the physical interface unless marked. "Whole" means the body
+matched its declared length.
+
+**X media over TCP.** Some server addresses cut a download at 50 to 200 KB, and
+which ones changes by name. In VPN mode the engine saw the address, not the
+name, and never swapped a cut one. With that fixed, forced onto bad addresses
+(video `146.75.120.158`, abs `172.64.148.197`), six at a time, four tries:
+
+| Files | Before | After |
+| --- | --- | --- |
+| 25 photos | 25 | 25 |
+| 10 videos, 234 MB | 0 | 4 on the first try, 10 within four |
+| 14 scripts | 13 | 14 |
+
+**Splitting methods on addresses that cut**, four downloads each:
+
+| Method | video `172.64.151.110` | video `104.16.25.14` | abs `172.64.148.197` |
+| --- | --- | --- | --- |
+| None, or TCP split only | handshake reset | handshake reset | handshake reset |
+| TLS record split | 4 cut | 4 cut | 4 cut |
+| TCP split and record split | 4 cut | 4 cut | 4 cut |
+| Newer record version | 4 whole, 9.6 MB | 4 cut | 4 cut |
+
+Combining the two splits changed nothing.
+
+**ECH.** The HTTPS record of `cloudflare-ech.com` (also on
+`cdn.discordapp.com`) gave a key, and the outer name was not blocked today. ECH
+opened x.com, discord.com, cdn.discordapp.com and medium.com 3 of 3 with every
+method. Record split and newer record version did the same without it, and on
+the three cutting addresses ECH cut exactly as often. x.com, discord.com,
+medium.com, pbs.twimg.com, youtube.com and instagram.com publish no key. Nothing
+was added.
+
+**QUIC.** A bare Initial got no answer 12 of 12 times (Google, Meta,
+Cloudflare); behind a `00`, a STUN or a ChannelData-shaped datagram 4 of 4 each.
+Twelve Fastly addresses in `151.101.0.0/16`, `146.75.0.0/16` and
+`199.232.0.0/16` answered neither opener. Through the engine the first two such
+addresses cost 4 s each, and the next ones in the same block were sent to TCP in
+50 ms (quic-go; not timed in a browser).
+
+**A wrong edge.** `104.16.124.96` answers other zones with 403, error 1034, over
+QUIC and TCP, so it could win the race and hand the client an error page. It is
+out; `162.159.135.232`, `104.18.32.47` and `172.64.41.4` served discord.com,
+cdn.discordapp.com, x.com, medium.com and cdnjs.
+
+**DNS.** Plain queries to `8.8.8.8` came back as `10.10.34.36` for 15 of 18
+blocked names; no routable forged address was seen. The carrier resolvers did
+not answer from this PC with its VPN up, so what they forge is unmeasured. The
+engine still takes any routable answer from the system resolver first.
+
+**Not measured.** No IPv6 on this line, and no mobile carrier. The scanners and
+probes use TCP, TLS, HTTP and STUN echo, none needs ping.
+
+In the app on an emulator, VPN mode, Fast, WARP off: Instagram, Facebook,
+Discord and X over HTTP/3 returned 200, the app's own checks passed profile,
+photo and video for X, YouTube and Instagram, Telegram and TikTok failed, and a
+video on `146.75.120.158` came whole 9 of 10 times.
+
 ## 2026-12-31, the same line: QUIC to a blocked address, answered by another edge
 
 The UDP block is by address, and it is not the whole provider. Behind an opener,
