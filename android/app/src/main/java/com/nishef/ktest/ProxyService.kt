@@ -376,6 +376,7 @@ class ProxyService : Service() {
                     try {
                         mutex.withLock {
                             if (wanted) {
+                                if (!automaticRecovery) Mobilebridge.resetProxyTraffic()
                                 prepareUnderlyingNetwork(this@ProxyService)
                                 if (vpn && options.iranDirect) {
                                     runCatching { Mobilebridge.loadIranRules(filesDir.canonicalPath) }

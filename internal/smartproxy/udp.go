@@ -77,7 +77,6 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 		if err != nil {
 			continue
 		}
-		p.traffic.up.Add(int64(len(payload)))
 		_ = socket.SetReadDeadline(time.Now().Add(idle))
 		if client == nil {
 			clientPort, client = source.Port, source
@@ -88,6 +87,7 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 			default:
 				continue
 			}
+			p.traffic.up.Add(int64(len(payload)))
 			data := append([]byte(nil), payload...)
 			jobs.Add(1)
 			go func() {
@@ -227,6 +227,8 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 				if !flow.write(payload, time.Now().Add(idle)) {
 					flow.close()
 					delete(directFlows, key)
+				} else {
+					p.traffic.up.Add(int64(len(payload)))
 				}
 				continue
 			}
@@ -305,6 +307,8 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 		if _, err := exit.socket.Write(outgoing); err != nil {
 			exit.close()
 			exit = nil
+		} else {
+			p.traffic.up.Add(int64(len(payload)))
 		}
 	}
 }

@@ -118,8 +118,17 @@ func TestUDPForeignRelayPreservesIPv6AndStopsWhenExitRemoved(t *testing.T) {
 	}})
 	e := associate(t, address)
 	packet, _ := udpPacket("2606:4700:4700::1111", "53", []byte("IPv6 UDP payload"))
+	_, before := p.Traffic()
 	_, _ = e.socket.Write(packet)
 	receiveUDP(t, e, packet)
+	sent := before + int64(len("IPv6 UDP payload"))
+	_, up := p.Traffic()
+	for end := time.Now().Add(time.Second); up != sent && time.Now().Before(end); _, up = p.Traffic() {
+		time.Sleep(time.Millisecond)
+	}
+	if up != sent {
+		t.Fatalf("UDP upload = %d, want %d", up, sent)
+	}
 	if LastCoreUpstream(upstream).IsZero() || LastCoreDownstream(upstream).IsZero() {
 		t.Fatal("UDP traffic did not update native core liveness")
 	}
@@ -128,6 +137,9 @@ func TestUDPForeignRelayPreservesIPv6AndStopsWhenExitRemoved(t *testing.T) {
 	_ = e.socket.SetReadDeadline(time.Now().Add(120 * time.Millisecond))
 	if _, err := e.socket.Read(make([]byte, 2048)); err == nil {
 		t.Fatal("removed exit still carried UDP")
+	}
+	if _, up := p.Traffic(); up != sent {
+		t.Fatalf("an unsent datagram was counted as upload: %d, want %d", up, sent)
 	}
 }
 

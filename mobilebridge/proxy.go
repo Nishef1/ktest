@@ -246,13 +246,26 @@ func ProxyRunning() bool {
 	return activeProxy != nil
 }
 
+var earlierDown, earlierUp int64
+
+func sessionTraffic(s *proxySession) (down, up int64) {
+	if s == nil || s.core == nil || s.core.Proxy == nil {
+		return 0, 0
+	}
+	return s.core.Proxy.Traffic()
+}
+
 func proxyTraffic() (down, up int64) {
 	proxyMu.Lock()
 	defer proxyMu.Unlock()
-	if activeProxy == nil || activeProxy.core == nil || activeProxy.core.Proxy == nil {
-		return 0, 0
-	}
-	return activeProxy.core.Proxy.Traffic()
+	down, up = sessionTraffic(activeProxy)
+	return earlierDown + down, earlierUp + up
+}
+
+func ResetProxyTraffic() {
+	proxyMu.Lock()
+	defer proxyMu.Unlock()
+	earlierDown, earlierUp = 0, 0
 }
 
 func ProxyDownloadedBytes() int64 {
@@ -810,6 +823,9 @@ func stopLocked() {
 	activeProxy = nil
 	s.cancel()
 	s.core.Stop()
+	down, up := sessionTraffic(s)
+	earlierDown += down
+	earlierUp += up
 	if s.automatic != nil {
 		s.automatic.stop()
 	}
