@@ -4,6 +4,38 @@ Dated measurements. The filter changes often, so read each entry as true for
 its date and line, not as a property of the network. Add new entries at the top;
 do not edit old ones.
 
+## 2026-12-31, the same line: cut addresses and forged DNS
+
+**A cut address is now skipped for every name for ten minutes.** The penalty is
+for that one address: `146.75.52.158` cut 12 of 12 downloads while
+`146.75.52.159` served 11 of 12, so a block penalty would drop good servers. Ten
+videos (234 MB), six at a time, forced onto a cutting address, three runs each on
+`146.75.52.158` and `146.75.120.158`:
+
+| Whole on the first try, of 60 | Before | After |
+| --- | --- | --- |
+| Cold, first pass | 24 | 21 |
+| Straight after, second pass | 48 | 55 |
+
+Every video arrived within four tries in every run. The cold pass does not move:
+six downloads are already running when the first cut is seen.
+
+A first version also stopped counting cuts from an address already penalised.
+With all four Fastly alternates penalised it never changed the splitting method
+again, and one run fell to 1 of 10 within four tries. Cuts are counted as before.
+
+**After one forged answer, encrypted DNS is asked first.** `.ir`, the bundled
+Iranian domains and local names stay on the system resolver, and so does
+everything under a filtering resolver the user chose. With plain `8.8.8.8` as
+the system resolver: `x.com` came back forged, and instagram.com, medium.com,
+discord.com and github.com then took 80 to 84 ms without asking it again. In
+VPN mode apps' own queries were already answered over encrypted DNS.
+
+**DoH connections were closed after 30 s of quiet.** To `8.8.8.8` over HTTP/2 a
+new connection cost 300 to 340 ms and a reused one 80 to 87 ms, and after 45 s
+it was 309 ms at a 30 s limit and 80 ms at five minutes. The limit is now five
+minutes.
+
 ## 2026-12-31, the same line: without any core, from X media to ECH
 
 Probes bound to the physical interface unless marked. "Whole" means the body
