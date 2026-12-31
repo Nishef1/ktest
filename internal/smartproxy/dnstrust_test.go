@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 )
@@ -155,5 +157,95 @@ func TestAPoisonedAnswerAlwaysAsksEncryptedDNS(t *testing.T) {
 	}
 	if calls.Load() != 5 {
 		t.Fatalf("encrypted DNS asked %d times for poisoned names", calls.Load())
+	}
+}
+
+type askedDNS struct {
+	mu     sync.Mutex
+	system []string
+	doh    []string
+}
+
+func (a *askedDNS) options(answer string, dohErr error) TrustedOptions {
+	return TrustedOptions{
+		System: func(_ context.Context, _, host string) ([]net.IP, error) {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			a.system = append(a.system, host)
+			if host == "blocked.example.com" {
+				return []net.IP{net.ParseIP("10.10.34.36")}, nil
+			}
+			return []net.IP{net.ParseIP(answer)}, nil
+		},
+		DoH: func(_ context.Context, host string) ([]string, error) {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			a.doh = append(a.doh, host)
+			if dohErr != nil {
+				return nil, dohErr
+			}
+			return []string{"93.184.216.34"}, nil
+		},
+	}
+}
+
+func TestAForgedAnswerMovesTheNetworkToEncryptedDNSFirst(t *testing.T) {
+	asked := &askedDNS{}
+	options := asked.options("203.0.114.7", nil)
+	options.Forged = new(atomic.Bool)
+	first, second := NewTrusted(options), NewTrusted(options)
+	ask := func(resolve Resolver, host, want string) {
+		t.Helper()
+		got, err := resolve(context.Background(), host)
+		if err != nil || len(got) != 1 || got[0] != want {
+			t.Fatalf("%s resolved to %v, %v", host, got, err)
+		}
+	}
+	ask(first, "before.example.com", "203.0.114.7")
+	ask(first, "blocked.example.com", "93.184.216.34")
+	ask(first, "after.example.com", "93.184.216.34")
+	ask(second, "shared.example.com", "93.184.216.34")
+	for _, domestic := range []string{"www.example.ir", "www.digikala.com", "router", "printer.lan"} {
+		ask(first, domestic, "203.0.114.7")
+	}
+	want := []string{"before.example.com", "blocked.example.com", "www.example.ir", "www.digikala.com", "router", "printer.lan"}
+	if !slices.Equal(asked.system, want) {
+		t.Fatalf("the system resolver was asked for %v", asked.system)
+	}
+}
+
+func TestAFilteringOrSilentAnswerDoesNotDistrustTheNetwork(t *testing.T) {
+	for _, forged := range []string{"0.0.0.0", "127.0.0.1"} {
+		asked := &askedDNS{}
+		resolve := NewTrusted(asked.options(forged, nil))
+		if _, err := resolve(context.Background(), "ad.example.com"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := resolve(context.Background(), "next.example.com"); err != nil {
+			t.Fatal(err)
+		}
+		if len(asked.system) != 2 {
+			t.Fatalf("%s stopped the system resolver being asked: %v", forged, asked.system)
+		}
+	}
+	asked := &askedDNS{}
+	options := asked.options("203.0.114.7", nil)
+	options.Filtering = true
+	resolve := NewTrusted(options)
+	_, _ = resolve(context.Background(), "blocked.example.com")
+	if got, err := resolve(context.Background(), "next.example.com"); err != nil || got[0] != "203.0.114.7" {
+		t.Fatalf("a chosen filtering resolver was bypassed: %v, %v", got, err)
+	}
+}
+
+func TestTheSystemAnswerStillServesWhenEncryptedDNSFails(t *testing.T) {
+	asked := &askedDNS{}
+	options := asked.options("203.0.114.7", errors.New("unreachable"))
+	options.Forged = new(atomic.Bool)
+	options.Forged.Store(true)
+	resolve := NewTrusted(options)
+	got, err := resolve(context.Background(), "site.example.com")
+	if err != nil || got[0] != "203.0.114.7" || len(asked.doh) != 1 {
+		t.Fatalf("got %v, %v after %v", got, err, asked.doh)
 	}
 }

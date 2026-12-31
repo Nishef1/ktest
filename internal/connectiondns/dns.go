@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Nishef1/ktest/internal/front"
@@ -70,6 +71,7 @@ func MobileResolversPolicy(mode, exitSOCKS, customDNS string, encryptedOnly bool
 		DoH:    smartproxy.NewDoH(endpoints, dial, nil),
 	}
 	options.Filtering = filteringDNS(customDNS)
+	options.Forged = new(atomic.Bool)
 	evasive := exitSOCKS == "" && !strict && !encryptedOnly
 	if evasive {
 		options.DoH = WithEvasiveLookup(options.DoH, false)

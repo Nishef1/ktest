@@ -30,6 +30,8 @@ type DoHEndpoint struct {
 	DialTLS     func(ctx context.Context) (net.Conn, error)
 }
 
+const dohIdleTimeout = 5 * time.Minute
+
 var DefaultDoH = []DoHEndpoint{
 	{URL: "https://dns.google/resolve", Addr: "8.8.8.8:443", ServerName: "8.8.8.8"},
 	{URL: "https://dns.google/resolve", Addr: "8.8.4.4:443", ServerName: "8.8.4.4"},
@@ -344,7 +346,7 @@ func newDoHClient(ep DoHEndpoint, dial DialFunc, roots *x509.CertPool) *http.Cli
 		},
 		TLSClientConfig: cfg, DialTLSContext: dialTLS(ep), ForceAttemptHTTP2: true,
 		TLSHandshakeTimeout: 6 * time.Second, MaxIdleConns: 2,
-		MaxIdleConnsPerHost: 2, MaxConnsPerHost: 4, IdleConnTimeout: 30 * time.Second,
+		MaxIdleConnsPerHost: 2, MaxConnsPerHost: 4, IdleConnTimeout: dohIdleTimeout,
 	}
 	return &http.Client{Transport: transport, Timeout: 8 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("DoH redirects are not accepted") },

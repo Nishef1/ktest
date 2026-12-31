@@ -1027,7 +1027,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		cfg.ExchangeDNS = exchange
 		defer closePacketDNS()
 	}
-	resolverOptions := smartproxy.TrustedOptions{DoH: dohA, DoHGeneration: dnsGeneration, Logf: logDNS}
+	resolverOptions := smartproxy.TrustedOptions{DoH: dohA, DoHGeneration: dnsGeneration, Logf: logDNS, Forged: new(atomic.Bool)}
 	if singleFamily {
 		resolverOptions.System = func(context.Context, string, string) ([]net.IP, error) {
 			return nil, errors.New("single-family destinations require encrypted DNS")

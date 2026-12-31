@@ -8,7 +8,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/Nishef1/ktest/internal/splitpreset"
 )
 
 func Bogus(ip net.IP) bool {
@@ -59,6 +62,22 @@ type TrustedOptions struct {
 	DoHGeneration func() uint64
 	IPv6          bool
 	Logf          func(format string, args ...any)
+	Forged        *atomic.Bool
+}
+
+const distrustedDoHBudget = 3 * time.Second
+
+var localSuffixes = []string{".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain"}
+
+func keptOnSystemDNS(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	return !strings.Contains(host, ".") ||
+		slices.ContainsFunc(localSuffixes, func(s string) bool { return strings.HasSuffix(host, s) }) ||
+		splitpreset.IranSet().Matches(host)
+}
+
+func pointsElsewhere(ip net.IP) bool {
+	return !ip.IsUnspecified() && !ip.IsLoopback()
 }
 
 func NewTrusted(o TrustedOptions) Resolver {
@@ -120,7 +139,38 @@ func NewTrusted(o TrustedOptions) Resolver {
 			logf("encrypted DNS keeps failing here; skipping it for 5 minutes")
 		}
 	}
+	forged := o.Forged
+	if forged == nil {
+		forged = new(atomic.Bool)
+	}
+	encrypted := func(ctx context.Context, generation uint64, host string) []string {
+		got, err := o.DoH(ctx, host)
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return nil
+		}
+		dohResult(generation, err == nil && len(got) > 0)
+		if err != nil {
+			logf("%s: encrypted DNS failed: %v", host, err)
+			return nil
+		}
+		return got
+	}
 	lookup := func(ctx context.Context, host string) ([]string, time.Duration, error) {
+		asked := false
+		if o.DoH != nil && !o.Filtering && forged.Load() && !keptOnSystemDNS(host) {
+			if allowed, generation := dohAllowed(); allowed {
+				dctx, cancel := context.WithTimeout(ctx, distrustedDoHBudget)
+				got := encrypted(dctx, generation, host)
+				asked = dctx.Err() == nil
+				cancel()
+				if err := ctx.Err(); err != nil {
+					return nil, 0, err
+				}
+				if len(got) > 0 {
+					return got, 0, nil
+				}
+			}
+		}
 		sctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		ips, err := system(sctx, network, host)
 		cancel()
@@ -136,22 +186,18 @@ func NewTrusted(o TrustedOptions) Resolver {
 		}
 		if poisoned {
 			logf("%s: %v (%s)", host, ErrPoisoned, ips[0])
+			if !o.Filtering && slices.ContainsFunc(ips, pointsElsewhere) && !keptOnSystemDNS(host) && forged.CompareAndSwap(false, true) {
+				logf("the system resolver forges answers here; asking encrypted DNS first")
+			}
 		}
 		allowed, generation := dohAllowed()
-		if o.DoH != nil && (allowed || poisoned) {
-			got, derr := o.DoH(ctx, host)
-			if errors.Is(ctx.Err(), context.Canceled) {
-				return nil, 0, ctx.Err()
-			}
-			dohResult(generation, derr == nil && len(got) > 0)
+		if o.DoH != nil && !asked && (allowed || poisoned) {
+			got := encrypted(ctx, generation, host)
 			if err := ctx.Err(); err != nil {
 				return nil, 0, err
 			}
-			if derr == nil && len(got) > 0 {
+			if len(got) > 0 {
 				return got, 0, nil
-			}
-			if derr != nil {
-				logf("%s: encrypted DNS failed: %v", host, derr)
 			}
 		}
 		if inGoogleFamily(host) {
