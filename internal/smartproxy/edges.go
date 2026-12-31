@@ -192,7 +192,8 @@ func (p *Proxy) edgeFor(ctx context.Context, name, port string, addresses []stri
 		m = p.historyLocked(name, port)
 	}
 	m.pooled = m.pooled || pooled
-	if m.cuts == 0 {
+	now := time.Now()
+	if m.cuts == 0 && !p.cutRecentlyLocked(address, now) {
 		p.mu.Unlock()
 		return address
 	}
@@ -201,6 +202,16 @@ func (p *Proxy) edgeFor(ctx context.Context, name, port string, addresses []stri
 	scan := cloudflare && len(p.edges.clean) == 0
 	if cloudflare && len(p.edges.clean) > 0 {
 		edges = p.edges.clean
+	}
+	usable := func(skipCut bool) []string {
+		return slices.DeleteFunc(slices.Clone(edges), func(e string) bool {
+			return e == m.stalled || skipCut && p.cutRecentlyLocked(e, now)
+		})
+	}
+	if prefer := usable(true); len(prefer) > 0 {
+		edges = prefer
+	} else if prefer = usable(false); len(prefer) > 0 {
+		edges = prefer
 	}
 	if !slices.Contains(edges, m.edge) {
 		m.edge = edges[m.edgeTurn%len(edges)]

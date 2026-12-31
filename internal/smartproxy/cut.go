@@ -11,7 +11,10 @@ import (
 	"time"
 )
 
-const cutCooldown = 10 * time.Minute
+const (
+	cutCooldown = 10 * time.Minute
+	cutMax      = 256
+)
 
 type recordWatch struct {
 	net.Conn
@@ -75,14 +78,39 @@ func (p *Proxy) localRoute(path string) bool {
 	return false
 }
 
-func (p *Proxy) observeCut(ctx context.Context, host, port, path string) {
+func serverAddress(conn net.Conn) string {
+	remote := conn.RemoteAddr()
+	if remote == nil {
+		return ""
+	}
+	host, _, err := net.SplitHostPort(remote.String())
+	if err != nil || net.ParseIP(host) == nil {
+		return ""
+	}
+	return host
+}
+
+func (p *Proxy) cutRecentlyLocked(address string, now time.Time) bool {
+	return now.Before(p.cutAddresses[address])
+}
+
+func (p *Proxy) observeCut(ctx context.Context, host, port, path, address string) {
+	now := time.Now()
 	p.mu.Lock()
 	m := p.historyLocked(host, port)
 	m.cuts++
-	if i := slices.Index(p.edges.clean, m.edge); i >= 0 {
+	if address != "" {
+		if p.cutAddresses == nil || len(p.cutAddresses) >= cutMax {
+			p.cutAddresses = map[string]time.Time{}
+		}
+		p.cutAddresses[address] = now.Add(cutCooldown)
+	}
+	if i := slices.Index(p.edges.clean, address); i >= 0 {
 		p.edges.clean = slices.Delete(p.edges.clean, i, i+1)
 	}
-	m.edge = ""
+	if m.edge == address || address == "" {
+		m.edge = ""
+	}
 	if m.pooled && m.cuts <= len(cloudflareEdges) {
 		p.mu.Unlock()
 		p.scanEdges(ctx)

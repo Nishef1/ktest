@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -134,7 +135,7 @@ func TestACutIsRememberedAcrossRestarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first.observeCut(context.Background(), "site.example", "443", "plain: no cutting")
+	first.observeCut(context.Background(), "site.example", "443", "plain: no cutting", "")
 	if err := first.SaveHistory(); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +159,7 @@ func TestACutRotatesBetweenTheResolvedAddresses(t *testing.T) {
 	if got := p.edgeFor(context.Background(), "site.example", "443", addresses); got != addresses[0] {
 		t.Fatalf("first dial %s", got)
 	}
-	p.observeCut(context.Background(), "site.example", "443", "plain: no cutting")
+	p.observeCut(context.Background(), "site.example", "443", "plain: no cutting", addresses[0])
 	first := p.edgeFor(context.Background(), "site.example", "443", addresses)
 	p.observeStall(context.Background(), "site.example", "443", "plain: no cutting")
 	if second := p.edgeFor(context.Background(), "site.example", "443", addresses); second == first {
@@ -191,13 +192,45 @@ func TestACutAddressIsSwappedForTheNameEvenWhenTheClientDialsByAddress(t *testin
 	if got := connect(); got != bad+":443" {
 		t.Fatalf("first dial %s", got)
 	}
-	p.observeCut(context.Background(), "video.twimg.com", "443", "self: test")
+	p.observeCut(context.Background(), "video.twimg.com", "443", "self: test", bad)
 	second := connect()
 	if second == bad+":443" {
 		t.Fatal("the cut address was dialled again")
 	}
-	p.observeCut(context.Background(), "video.twimg.com", "443", "self: test")
+	p.observeCut(context.Background(), "video.twimg.com", "443", "self: test", strings.TrimSuffix(second, ":443"))
 	if third := connect(); third == second {
 		t.Fatalf("a second cut kept %s", third)
+	}
+}
+
+func TestAnAddressThatCutOneNameIsSkippedForTheOthers(t *testing.T) {
+	p, err := New(Config{Upstreams: PlainUpstreams()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const bad = "146.75.120.158"
+	p.observeCut(context.Background(), "video.twimg.com", "443", "plain: no cutting", bad)
+	if got := p.edgeFor(context.Background(), "other.example", "443", []string{bad}); got == bad {
+		t.Fatal("another name was sent to the address that had just cut")
+	}
+	if got := p.edgeFor(context.Background(), "third.example", "443", []string{"146.75.120.159"}); got != "146.75.120.159" {
+		t.Fatalf("a neighbouring address was penalised: %s", got)
+	}
+	seen := p.edgeFor(context.Background(), "video.twimg.com", "443", []string{bad})
+	p.observeCut(context.Background(), "video.twimg.com", "443", "plain: no cutting", bad)
+	if got := p.edgeFor(context.Background(), "video.twimg.com", "443", []string{bad}); got != seen {
+		t.Fatalf("a late cut from the old address moved the name from %s to %s", seen, got)
+	}
+}
+
+func TestACutAddressIsUsedAgainAfterItsPenalty(t *testing.T) {
+	p, err := New(Config{Upstreams: PlainUpstreams()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const address = "151.101.0.158"
+	p.cutAddresses = map[string]time.Time{address: time.Now().Add(-time.Second)}
+	if got := p.edgeFor(context.Background(), "video.twimg.com", "443", []string{address}); got != address {
+		t.Fatalf("an expired penalty still moved the name to %s", got)
 	}
 }

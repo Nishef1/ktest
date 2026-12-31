@@ -246,6 +246,7 @@ type Proxy struct {
 	quicDead        int
 	quicProbe       time.Time
 	quicCounts      QUICCounts
+	cutAddresses    map[string]time.Time
 	aiPinned        string          // first working AI exit stays selected until this session ends
 	bootstrapPinned string          // legacy verified foreign-exit dialer; never used for local bypass
 	localAttempts   map[string]memo // last local method attempted per exact host:port
@@ -774,7 +775,7 @@ func (p *Proxy) handle(ctx context.Context, client net.Conn) {
 		return
 	}
 	if records != nil && records.cut.Load() {
-		p.observeCut(ctx, host, port, win.path)
+		p.observeCut(ctx, host, port, win.path, serverAddress(win.conn))
 		return
 	}
 	p.observeRelay(ctx, host, port, win.path, result)

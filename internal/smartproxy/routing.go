@@ -19,7 +19,7 @@ type destinationMemory struct {
 	winner, challenger string
 	cuts, edgeTurn     int
 	pooled             bool
-	edge               string
+	edge, stalled      string
 	challengeWins      int
 	updated            time.Time
 	lastRecheck        time.Time // process-local; never a persisted permission or result

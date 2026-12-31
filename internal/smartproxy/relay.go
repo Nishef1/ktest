@@ -263,7 +263,7 @@ func (p *Proxy) observeStall(ctx context.Context, host, port, path string) {
 	p.mu.Lock()
 	m := p.historyLocked(host, port)
 	m.cuts++
-	m.edge = ""
+	m.stalled, m.edge = m.edge, ""
 	p.mu.Unlock()
 	p.earlyFailure(ctx, host, port, path, true)
 }
