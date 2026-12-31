@@ -296,6 +296,11 @@ internal class ProtocolsState {
         revision++
     }
 
+    fun valuesChanged(methods: List<String>) {
+        methods.forEach { forgetResults(it) }
+        revision++
+    }
+
     fun forgetResults(method: String) {
         results = when {
             method == "psiphon" -> results.filterKeys { !it.startsWith("psiphon") }

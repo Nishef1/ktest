@@ -612,6 +612,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                             page = SettingsPage.entries.firstOrNull { it.name == shown.page }, onPage = { settingsPage = it },
                             theme = appTheme, onThemeChange = onThemeChange,
                             destinationFamily = destinationFamily,
+                            onProtocolValues = { protocols.valuesChanged(mtuMethods) },
                             onDestinationFamily = { value ->
                                 if (offline) {
                                     destinationFamily = value

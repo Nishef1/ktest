@@ -36,6 +36,7 @@ import org.json.JSONObject
 
 internal class SettingsState(preferences: android.content.SharedPreferences) {
     val identity = AetherIdentityState()
+    val mtu = PathMtuState()
     private val initial = ConnectionOptions.from(preferences.all)
     var savedSocksPort by mutableStateOf(initial.socksPort.toString())
     var savedHttpPort by mutableStateOf(initial.httpPort.toString())
@@ -43,7 +44,7 @@ internal class SettingsState(preferences: android.content.SharedPreferences) {
     var httpPort by mutableStateOf(savedHttpPort)
     var portError by mutableStateOf<String?>(null)
     var portSaved by mutableStateOf(false)
-    val connectionTaskBusy: Boolean get() = identity.busy || caBusy
+    val connectionTaskBusy: Boolean get() = identity.busy || caBusy || mtu.busy
     var checkingUpdates by mutableStateOf(false)
     var update by mutableStateOf<UpdateInfo?>(null)
     var bundleBusy by mutableStateOf(false)
@@ -83,7 +84,7 @@ internal fun SettingsScreen(
     openUrl: (String) -> Unit,
     page: SettingsPage?, onPage: (SettingsPage?) -> Unit,
     theme: AppTheme, onThemeChange: (AppTheme) -> Unit,
-    destinationFamily: String, onDestinationFamily: (String) -> Unit, bottomSpace: Dp
+    destinationFamily: String, onDestinationFamily: (String) -> Unit, onProtocolValues: () -> Unit, bottomSpace: Dp
 ) {
     val context = LocalContext.current.applicationContext
     val privateDir = remember(context) { context.filesDir.canonicalPath }
@@ -117,6 +118,7 @@ internal fun SettingsScreen(
                     SettingsPage.RouteTargets -> RouteTargetsPanel(routeTargets, scope, privateDir, targetsEditable,
                         canStart, s.caReport?.optString("fingerprint").orEmpty())
                     SettingsPage.ProxyPorts -> ProxyPortsPanel(s, preferences, targetsEditable, canStart)
+                    SettingsPage.Mtu -> PathMtuPanel(s.mtu, scope, preferences, targetsEditable, canStart, onProtocolValues)
                     SettingsPage.Fronting -> FrontingPanel(s, scope, preferences, privateDir, routeTargets,
                         targetsEditable, canStart)
                     SettingsPage.Identities -> AetherIdentityBackupPanel(s.identity, scope, privateDir,

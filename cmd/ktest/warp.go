@@ -73,6 +73,16 @@ func lyrebirdName() string {
 func aetherVersionDir(base string) string {
 	return filepath.Join(base, "cores", "aether-versions", aetherVersion)
 }
+func programOK(path string) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	var head [2]byte
+	_, err = io.ReadFull(file, head[:])
+	return err == nil && head != [2]byte{}
+}
 func aetherVersionReady(base string) bool {
 	_, digest, err := aether.DesktopArchiveFor(runtime.GOOS, runtime.GOARCH)
 	if err != nil {
@@ -83,9 +93,9 @@ func aetherVersionReady(base string) bool {
 	if err != nil || strings.TrimSpace(string(marker)) != digest {
 		return false
 	}
-	return fileOK(filepath.Join(dir, aetherName())) &&
-		fileOK(filepath.Join(dir, "pt", psiphonName())) &&
-		fileOK(filepath.Join(dir, "pt", lyrebirdName()))
+	return programOK(filepath.Join(dir, aetherName())) &&
+		programOK(filepath.Join(dir, "pt", psiphonName())) &&
+		programOK(filepath.Join(dir, "pt", lyrebirdName()))
 }
 
 // An explicit operator override allows immediate rollback if an upgraded
@@ -280,7 +290,7 @@ func extractVerifiedFile(src io.Reader, dest string, size int64) error {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("incomplete executable %s: %w", filepath.Base(dest), err)
 	}
-	if err := out.Close(); err != nil {
+	if err := errors.Join(out.Sync(), out.Close()); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}

@@ -474,3 +474,18 @@ func TestAetherInstallReplacesIncompleteGenerationWithoutDeletingIt(t *testing.T
 		t.Fatalf("previous generation was not kept aside: %v", kept)
 	}
 }
+
+func TestZeroFilledCoreIsNotReady(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "core")
+	for _, tc := range []struct {
+		data []byte
+		ok   bool
+	}{{nil, false}, {make([]byte, 4096), false}, {[]byte("MZ\x90\x00"), true}} {
+		if err := os.WriteFile(path, tc.data, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if got := programOK(path); got != tc.ok {
+			t.Fatalf("%d bytes: ready=%t", len(tc.data), got)
+		}
+	}
+}
