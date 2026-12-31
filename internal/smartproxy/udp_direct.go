@@ -2,6 +2,7 @@ package smartproxy
 
 import (
 	"net"
+	"slices"
 	"sync"
 	"time"
 )
@@ -111,6 +112,7 @@ func (p *Proxy) directQUICAllowed(destination string) bool {
 
 type savedOpener struct {
 	At      int       `json:"at"`
+	Edge    string    `json:"edge,omitempty"`
 	Updated time.Time `json:"updated"`
 }
 
@@ -122,19 +124,40 @@ func (p *Proxy) quicKeys(destination string) []string {
 	return keys
 }
 
-func (p *Proxy) quicOpenerAt(destination string) int {
+func (p *Proxy) quicKnown(destination string) savedOpener {
 	keys := p.quicKeys(destination)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, key := range keys {
 		if known, ok := p.quicWinners[key]; ok && known.At >= 0 && time.Since(known.Updated) < p.cfg.MemoryTTL {
-			return known.At
+			return known
 		}
 	}
-	return 0
+	return savedOpener{}
 }
 
-func (p *Proxy) rememberQUIC(destination string, at int) {
+func (p *Proxy) quicRoute(destination string) []string {
+	alternates := quicAlternates(destination, p.resolved.names(destination, time.Now()))
+	if len(alternates) == 0 {
+		return nil
+	}
+	route := append([]string{destination}, alternates...)
+	known := p.quicKnown(destination).Edge
+	if i := slices.IndexFunc(route, func(a string) bool { return quicEdgeKey(a) == known }); i > 0 {
+		edge := route[i]
+		route = append([]string{edge}, slices.Delete(route, i, i+1)...)
+	}
+	return route
+}
+
+func quicEdgeKey(address string) string {
+	return historyDestination(address, "quic-edge")
+}
+
+func (p *Proxy) rememberQUIC(destination string, at int, edge string) {
+	if edge != "" {
+		edge = quicEdgeKey(edge)
+	}
 	keys := p.quicKeys(destination)
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -144,8 +167,8 @@ func (p *Proxy) rememberQUIC(destination string, at int) {
 	changed := false
 	for _, key := range keys {
 		known, ok := p.quicWinners[key]
-		changed = changed || !ok || known.At != at || time.Since(known.Updated) >= quicRefresh
-		p.quicWinners[key] = savedOpener{At: at, Updated: time.Now()}
+		changed = changed || !ok || known.At != at || known.Edge != edge || time.Since(known.Updated) >= quicRefresh
+		p.quicWinners[key] = savedOpener{At: at, Edge: edge, Updated: time.Now()}
 	}
 	if !changed {
 		return

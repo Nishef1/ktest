@@ -85,7 +85,7 @@ func TestTheQUICOpenerIsKeptForTheSiteAcrossRuns(t *testing.T) {
 	if names := p.resolved.names("157.240.0.174", time.Now()); len(names) != 1 || names[0] != "static.cdninstagram.com" {
 		t.Fatalf("direct QUIC did not learn the name from DNS: %v", names)
 	}
-	p.rememberQUIC("157.240.0.174", 1)
+	p.rememberQUIC("157.240.0.174", 1, "")
 	if err := p.SaveHistory(); err != nil {
 		t.Fatal(err)
 	}
@@ -100,19 +100,19 @@ func TestTheQUICOpenerIsKeptForTheSiteAcrossRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if q.quicOpenerAt("157.240.0.174") != 1 {
+	if q.quicKnown("157.240.0.174").At != 1 {
 		t.Fatal("the address was forgotten")
 	}
 	q.resolved.learn("scontent.cdninstagram.com", []net.IP{net.ParseIP("157.240.9.9")}, time.Now())
 	q.resolved.learn("www.youtube.com", []net.IP{net.ParseIP("142.250.1.1")}, time.Now())
-	if q.quicOpenerAt("157.240.9.9") != 1 {
+	if q.quicKnown("157.240.9.9").At != 1 {
 		t.Fatal("a new address of the same site was not helped")
 	}
-	if q.quicOpenerAt("142.250.1.1") != 0 || q.quicOpenerAt("157.240.8.8") != 0 {
+	if q.quicKnown("142.250.1.1").At != 0 || q.quicKnown("157.240.8.8").At != 0 {
 		t.Fatal("the hint spread to another destination")
 	}
-	q.rememberQUIC("157.240.9.9", 0)
-	if q.quicOpenerAt("157.240.9.9") != 0 || q.quicOpenerAt("157.240.0.174") != 1 {
+	q.rememberQUIC("157.240.9.9", 0, "")
+	if q.quicKnown("157.240.9.9").At != 0 || q.quicKnown("157.240.0.174").At != 1 {
 		t.Fatal("an address result must outrank the site hint")
 	}
 }

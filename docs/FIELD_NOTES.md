@@ -4,6 +4,47 @@ Dated measurements. The filter changes often, so read each entry as true for
 its date and line, not as a property of the network. Add new entries at the top;
 do not edit old ones.
 
+## 2026-12-31, the same line: QUIC to a blocked address, answered by another edge
+
+The UDP block is by address, and it is not the whole provider. Behind an opener,
+Cloudflare addresses such as `104.18.32.47` served the zones whose own address
+was silent (discord.com, cdn.discordapp.com, x.com, medium.com), and Meta's
+`57.144.0.0/14` served what `157.240.0.0/16` no longer did. The server name in
+the QUIC handshake did not matter.
+
+Meta edges are not interchangeable. The last octet picks the service:
+
+| Last octet | Served | Answered 404 or a redirect |
+| --- | --- | --- |
+| `.34` | instagram.com, its photos and static files | Facebook, WhatsApp |
+| `.128` | static.xx, scontent and video on fbcdn.net | |
+| `.5` | scontent and video on fbcdn.net | static.xx, the Facebook pages |
+| `.1` | facebook.com, static.xx, web.whatsapp.com | scontent and video (302) |
+
+Fast now does this itself: a QUIC flow to a Cloudflare or Meta address that has
+not answered in 250 ms is also sent to other edges that serve every name DNS
+gave for that address, and the first long header wins. A client that added no
+opener of its own, bound to the physical interface:
+
+| Request | Address asked for | Without the engine | Through the engine |
+| --- | --- | --- | --- |
+| Instagram page | `157.240.0.174` | No answer | 200, 849 KB, 1.2 s |
+| Instagram photo | `157.240.0.63` | No answer | 200, 0.5 s |
+| Facebook script, photo, video | `157.240.0.6` | No answer | 200; 1.9 MB, 23 KB, 1.3 MB, each under 1 s |
+| Facebook favicon | `157.240.0.35` | No answer | 200, 0.6 s |
+| Discord avatar | `162.159.134.233` | No answer | 200, 0.4 s |
+| x.com favicon | `172.66.0.227` | No answer | 200, 0.6 s |
+
+The names were given to the engine by the test, standing in for the DNS answers
+it learns in the app. Not measured on a phone.
+
+Still without a path over QUIC: `abs.twimg.com` and the other Fastly names (no
+working address found), and Cloudflare sites without HTTP/3 such as
+chatgpt.com, which refuse the handshake so a browser falls back to TCP.
+
+In Fast with WARP on, QUIC used to wait for WARP. It now goes direct until an
+exit is verified.
+
 ## 2026-12-31, the same line: ways around the Telegram address block
 
 | Attempt | Result |

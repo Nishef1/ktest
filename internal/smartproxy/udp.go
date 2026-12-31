@@ -133,7 +133,17 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 				name, raced = destination, true
 			}
 			open := func(flow *directFlow, host, port, dial, family string, target *net.UDPAddr) bool {
-				conn, err := p.splitDial(ctx, "udp", dial, port, family)
+				var conn net.Conn
+				var err error
+				var fan *fanConn
+				if route := p.quicRoute(dial); raced && len(route) > 0 {
+					fan, err = dialFan(route, func(address string) (net.Conn, error) {
+						return p.splitDial(ctx, "udp", address, port, family)
+					})
+					conn = fan
+				} else {
+					conn, err = p.splitDial(ctx, "udp", dial, port, family)
+				}
 				if err != nil {
 					return false
 				}
@@ -157,8 +167,12 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 							continue
 						}
 						if first {
-							p.rememberQUIC(host, at)
-							p.emit(ctx, Event{UDP: true, Host: host, Port: port, Site: siteKey(host), OK: true, Path: "direct QUIC"})
+							edge, path := "", "direct QUIC"
+							if fan != nil && fan.answeredBy() != host {
+								edge, path = fan.answeredBy(), "direct QUIC through another edge"
+							}
+							p.rememberQUIC(host, at, edge)
+							p.emit(ctx, Event{UDP: true, Host: host, Port: port, Site: siteKey(host), OK: true, Path: path})
 						}
 						_ = conn.SetReadDeadline(time.Now().Add(idle))
 						packet, err := udpPacket(host, port, buf[:n])
@@ -184,7 +198,7 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 				}
 				start := 0
 				if raced {
-					start = p.quicOpenerAt(destination)
+					start = p.quicKnown(destination).At
 				}
 				flow = newDirectFlow(openers, start)
 				if !open(flow, destination, dstPort, name, family, source) {

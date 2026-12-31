@@ -553,7 +553,7 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 					automatic.stop()
 				}
 			}()
-			config.DirectQUIC = mode == "fast" && fastExitOff.Load()
+			config.DirectQUIC = mode == "fast"
 			config.EnsureExit = automatic.ensure
 			config.VerifyExit = func(ctx context.Context, u smartproxy.Upstream) error {
 				if family != "both" {
