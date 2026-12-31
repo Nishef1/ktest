@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"slices"
 	"sort"
 	"strconv"
@@ -241,6 +242,9 @@ type Proxy struct {
 	exitGeneration  uint64
 	quicWinners     map[string]savedOpener
 	quicSilent      map[string]time.Time
+	quicAnswered    map[netip.Prefix]bool
+	quicDead        int
+	quicProbe       time.Time
 	aiPinned        string          // first working AI exit stays selected until this session ends
 	bootstrapPinned string          // legacy verified foreign-exit dialer; never used for local bypass
 	localAttempts   map[string]memo // last local method attempted per exact host:port

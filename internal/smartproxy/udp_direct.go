@@ -180,7 +180,7 @@ func (p *Proxy) rememberQUIC(destination string, at int, edge string) {
 	keys := p.quicKeys(destination)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	delete(p.quicSilent, destination)
+	p.quicHeardLocked(destination)
 	if p.quicWinners == nil || len(p.quicWinners) >= quicMemory {
 		p.quicWinners = map[string]savedOpener{}
 	}

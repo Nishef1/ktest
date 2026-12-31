@@ -135,7 +135,7 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 					break
 				}
 				raced = true
-				if reply := versionNegotiation(payload); reply != nil && p.quicSilenced(destination, time.Now()) {
+				if reply := versionNegotiation(payload); reply != nil && p.quicRefused(destination, p.quicRoute(destination) != nil, time.Now()) {
 					if packet, err := udpPacket(destination, dstPort, reply); err == nil {
 						_, _ = socket.WriteToUDP(packet, source)
 					}
@@ -216,8 +216,8 @@ func (p *Proxy) serveUDP(parent context.Context, control net.Conn, host, port st
 				}
 				directFlows[key] = flow
 				if raced {
-					silent := destination
-					flow.watch(quicGiveUp, func() { p.silenceQUIC(silent, time.Now()) })
+					silent, routed := destination, p.quicRoute(destination) != nil
+					flow.watch(quicGiveUp, func() { p.silenceQUIC(silent, routed, time.Now()) })
 				}
 			} else if flow != nil && flow.stale(time.Now()) && quicOpener(dstPort, payload) != nil {
 				flow.advance()

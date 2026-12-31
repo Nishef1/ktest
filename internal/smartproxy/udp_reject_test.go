@@ -58,17 +58,17 @@ func TestOnlyAnUnansweredRetriedFlowSilencesAnAddress(t *testing.T) {
 func TestASilentAddressIsRefusedUntilItExpires(t *testing.T) {
 	p := &Proxy{}
 	now := time.Now()
-	p.silenceQUIC("151.101.0.159", now)
-	if !p.quicSilenced("151.101.0.159", now.Add(time.Minute)) || p.quicSilenced("151.101.64.159", now) {
+	p.silenceQUIC("151.101.0.159", false, now)
+	if !p.quicRefused("151.101.0.159", false, now.Add(time.Minute)) || p.quicRefused("151.101.64.159", false, now) {
 		t.Fatal("the wrong address was refused")
 	}
-	if p.quicSilenced("151.101.0.159", now.Add(quicSilentTTL)) {
+	if p.quicRefused("151.101.0.159", false, now.Add(quicSilentTTL)) {
 		t.Fatal("the refusal did not expire")
 	}
-	p.silenceQUIC("151.101.0.159", now)
+	p.silenceQUIC("151.101.0.159", false, now)
 	p.historyChanged = make(chan struct{}, 1)
 	p.rememberQUIC("151.101.0.159", 0, "")
-	if p.quicSilenced("151.101.0.159", now) {
+	if p.quicRefused("151.101.0.159", false, now) {
 		t.Fatal("a late answer did not lift the refusal")
 	}
 }
@@ -150,5 +150,62 @@ func TestEdgesAreTriedInSmallWaves(t *testing.T) {
 		} else {
 			time.Sleep(rehomeHeadStart)
 		}
+	}
+}
+
+func TestASecondSilentAddressClosesAnUnroutableBlock(t *testing.T) {
+	p := &Proxy{}
+	now := time.Now()
+	p.silenceQUIC("151.101.0.159", false, now)
+	if p.quicRefused("151.101.128.159", false, now) {
+		t.Fatal("one silent address closed its block")
+	}
+	p.silenceQUIC("151.101.64.159", false, now)
+	if !p.quicRefused("151.101.128.159", false, now) {
+		t.Fatal("two silent addresses did not close their block")
+	}
+	if p.quicRefused("146.75.52.159", false, now) || p.quicRefused("151.101.128.159", false, now.Add(quicSilentTTL)) {
+		t.Fatal("the refusal reached another block or outlived its time")
+	}
+	p.silenceQUIC("104.18.1.1", true, now)
+	p.silenceQUIC("104.18.2.2", true, now)
+	if p.quicRefused("104.18.3.3", true, now) {
+		t.Fatal("a provider with other edges was refused by block")
+	}
+}
+
+func TestAnAnsweringBlockStaysOpen(t *testing.T) {
+	p := &Proxy{}
+	now := time.Now()
+	p.quicHeardLocked("151.101.200.1")
+	p.silenceQUIC("151.101.0.159", false, now)
+	p.silenceQUIC("151.101.64.159", false, now)
+	if p.quicRefused("151.101.128.159", false, now) {
+		t.Fatal("a block that has answered was refused")
+	}
+}
+
+func TestANetworkThatNeverAnswersQUICIsSentToTCP(t *testing.T) {
+	p := &Proxy{}
+	now := time.Now()
+	for i, destination := range []string{"104.18.1.1", "104.18.2.2", "57.144.1.34", "57.144.2.34"} {
+		if p.quicRefused("104.18.9.9", true, now) {
+			t.Fatalf("refused after %d silent destinations", i)
+		}
+		p.silenceQUIC(destination, true, now)
+	}
+	if !p.quicRefused("104.18.9.9", true, now) || !p.quicRefused("8.8.8.8", false, now) {
+		t.Fatal("a silent network still waited for QUIC")
+	}
+	later := now.Add(quicProbeEvery)
+	if p.quicRefused("8.8.4.4", false, later) != true || p.quicRefused("104.18.9.9", true, later) {
+		t.Fatal("no probe was let through")
+	}
+	if !p.quicRefused("104.18.8.8", true, later) {
+		t.Fatal("more than one probe was let through")
+	}
+	p.quicHeardLocked("104.18.9.9")
+	if p.quicRefused("104.18.8.8", true, later) {
+		t.Fatal("an answer did not reopen QUIC")
 	}
 }
