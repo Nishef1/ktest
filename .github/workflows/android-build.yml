@@ -85,11 +85,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
         with:
           gradle-version: '9.9.4'
-          cache-provider: basic
+          cache-provider: external
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-build-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties') }}
+          restore-keys: gradle-android-build-
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
           cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-android-build-${{ hashFiles('go.mod', 'go.sum', '.github/workflows/android-build.yml') }}
+          restore-keys: go-android-build-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: aether-android-*.tar.gz
@@ -114,14 +128,25 @@ jobs:
           tar -xzf aether-dist/aether-android-arm64.tar.gz -C aether-dist LICENSES
           mkdir -p android/app/src/main/assets/third_party/aether
           cp -R aether-dist/LICENSES/. android/app/src/main/assets/third_party/aether/
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: lantern-cache
+        with:
+          path: |
+            android/app/src/main/jniLibs/arm64-v8a/liblantern.so
+            android/app/src/main/assets/third_party/lantern
+          key: lantern-arm64-v8a-ndk30.0.16248370-${{ hashFiles('lantern-core/**', 'go.mod', 'android/scripts/build-lantern-core.sh', 'android/scripts/prepare-native-cores.py') }}
       - name: Build pinned Lantern core
+        if: steps.lantern-cache.outputs.cache-hit != 'true'
+        env:
+          GOCACHE: ${{ runner.temp }}/lantern-go-build
+          GOMODCACHE: ${{ runner.temp }}/lantern-go-mod
         run: |
           export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/30.0.16248370"
           bash android/scripts/build-lantern-core.sh arm64-v8a
       - name: Validate Go mobile API
         run: |
           gofmt -w mobilebridge
-          go test ./mobilebridge ./internal/pathdiag
+          go test -count=1 ./mobilebridge ./internal/pathdiag
       - name: Build Go mobile AAR
         run: |
           export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/30.0.16248370"
