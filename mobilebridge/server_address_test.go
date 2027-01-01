@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -166,5 +167,16 @@ func TestAServerOverItsLimitIsNamedWithoutASearch(t *testing.T) {
 	_, err := findAddress(t.Context(), dial, server, planAddresses(server, []netip.Addr{netip.MustParseAddr("104.24.4.6")}, nil))
 	if err == nil || !strings.Contains(err.Error(), "limit") || asked.Load() > 2*addressWorkers {
 		t.Fatal(err, asked.Load())
+	}
+}
+
+func TestMeasuredEdgesAreTriedBeforeSamples(t *testing.T) {
+	var book addressBook
+	working := netip.MustParseAddr("104.24.4.9")
+	book.add(working)
+	book.offer([]string{"104.24.4.6", "broken", working.String(), "104.24.4.7"})
+	want := []netip.Addr{working, netip.MustParseAddr("104.24.4.6"), netip.MustParseAddr("104.24.4.7")}
+	if got := book.list(); !slices.Equal(got, want) {
+		t.Fatal(got)
 	}
 }

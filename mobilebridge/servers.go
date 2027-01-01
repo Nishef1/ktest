@@ -400,6 +400,7 @@ func serverOptions(ctx context.Context, privateDir string, entries []serverlist.
 		return o, nil
 	}
 	saved := loadSavedAddresses(privateDir)
+	knownEdges.offer(loadVerifiedCDNEdges(privateDir, "cloudflare"))
 	reasons := map[string]error{}
 	for _, entry := range entries {
 		server := entry.Servers[len(entry.Servers)-1]

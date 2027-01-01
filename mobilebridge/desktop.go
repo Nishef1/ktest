@@ -130,6 +130,8 @@ func DesktopIKEv2Server(dir, id string) (DesktopIKEv2, bool, error) {
 		Identity: server.Identity, Certificate: server.Certificate}, true, nil
 }
 
+func OfferDesktopEdges(measured []string) { knownEdges.offer(measured) }
+
 func StartDesktopServer(ctx context.Context, dir, id string) (*DesktopConnection, error) {
 	core, err := launchServerManaged(ctx, nativeOptions{method: id, privateDir: dir})
 	if err != nil {

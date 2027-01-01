@@ -143,6 +143,9 @@ func (c *mediaClient) get(ctx context.Context, target string, limit int64) (stat
 	}
 	defer response.Body.Close()
 	body, err = io.ReadAll(io.LimitReader(response.Body, limit))
+	if err == nil {
+		err = ctx.Err()
+	}
 	return response.StatusCode, body, response.Header.Get("Location"), err
 }
 

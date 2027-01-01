@@ -41,6 +41,7 @@ func configureServers(o connectOptions) error {
 	if o.serverStore == "" {
 		return errors.New("no folder is available for your servers; set -server-store")
 	}
+	mobilebridge.OfferDesktopEdges(savedCDNEdges(networkSignature(context.Background()), "cloudflare"))
 	return mobilebridge.ConfigureDesktop(mobilebridge.DesktopConfig{Binary: serverXray(o.base), AntiDPI: o.serverAntiDPI,
 		Hop: func(ctx context.Context, mode, method string) (mobilebridge.DesktopHop, error) {
 			return startHop(ctx, o, mode, method)

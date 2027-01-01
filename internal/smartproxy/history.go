@@ -46,6 +46,7 @@ type savedHistory struct {
 	Cut          map[string]time.Time        `json:"cut,omitempty"`
 	Cutting      time.Time                   `json:"cutting"`
 	Warmed       map[string]time.Time        `json:"warmed,omitempty"`
+	Edges        []string                    `json:"edges,omitempty"`
 }
 
 func recent(saved map[string]time.Time, limit time.Duration) map[string]time.Time {
@@ -131,6 +132,7 @@ func (p *Proxy) loadHistory() {
 		p.wholeAddresses = unexpired(h.Whole, goodTTL)
 		p.cutAddresses = unexpired(h.Cut, badTTL)
 		p.warmed = recent(h.Warmed, badTTL)
+		p.edges.clean = cleanEdges(h.Edges)
 		if time.Until(h.Cutting) <= cuttingTTL {
 			p.cutting = h.Cutting
 		}
@@ -180,6 +182,7 @@ func (p *Proxy) SaveHistory() error {
 	h.Cut = unexpired(p.cutAddresses, badTTL)
 	h.Cutting = p.cutting
 	h.Warmed = recent(p.warmed, badTTL)
+	h.Edges = cleanEdges(p.edges.clean)
 	h.QUIC = map[string]savedOpener{}
 	for key, known := range p.quicWinners {
 		if time.Since(known.Updated) < p.cfg.MemoryTTL && time.Until(known.Updated) <= time.Minute {

@@ -105,6 +105,7 @@ type Config struct {
 	IPv6Healthy      func(context.Context) bool
 	VerifyAddress    func(context.Context, string) AddressVerdict
 	ProbeEdge        func(context.Context, string) bool
+	KnownEdges       []string
 	ProbeShape       func(context.Context, string, string, Shape) error
 	// MemoryTTL bounds exact host:port history and initial sibling hints.
 	MemoryTTL time.Duration

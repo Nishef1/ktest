@@ -586,6 +586,7 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 	keepAutomatic := false
 	if mode == "balanced" || mode == "fast" {
 		config.HistoryFile, config.HistoryKey = mobileHistory(mode, localStateDir)
+		config.KnownEdges = loadVerifiedCDNEdges(localStateDir, "cloudflare")
 		config.DirectQUIC = upstream == ""
 		if localDir != "" && localStateDir != "" && upstream == "" && (mode != "fast" || !fastExitOff.Load() || fastTorOn.Load()) {
 			automatic = newAutomaticExit(mode, localDir, localStateDir, config.HistoryKey)

@@ -55,6 +55,19 @@ func (b *addressBook) add(address netip.Addr) {
 	b.edges = b.edges[:min(len(b.edges), addressMemory)]
 }
 
+func (b *addressBook) offer(measured []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, text := range measured {
+		if len(b.edges) >= addressMemory {
+			return
+		}
+		if address, err := netip.ParseAddr(text); err == nil && !slices.Contains(b.edges, address) {
+			b.edges = append(b.edges, address)
+		}
+	}
+}
+
 func (b *addressBook) list() []netip.Addr {
 	b.mu.Lock()
 	defer b.mu.Unlock()

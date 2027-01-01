@@ -959,6 +959,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 	if o.mode == ModeBalanced || o.mode == ModeFast {
 		if network := networkSignature(ctx); network != "" {
 			cfg.HistoryFile, cfg.HistoryKey = routeHistory(network, o.mode)
+			cfg.KnownEdges = savedCDNEdges(network, "cloudflare")
 		}
 		cfg.EnsureExit = func(wait context.Context) error {
 			if err := wait.Err(); err != nil {

@@ -2,6 +2,7 @@ package smartproxy
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"io"
@@ -46,6 +47,7 @@ var (
 
 type edgePool struct {
 	clean    []string
+	took     map[string]time.Duration
 	scanned  time.Time
 	scanning bool
 }
@@ -128,6 +130,32 @@ func probeEdgeOnce(ctx context.Context, address string) bool {
 	return err == nil && response.StatusCode == http.StatusOK && n >= edgeProbeLength
 }
 
+func (p *Proxy) rankEdgeLocked(address string, took time.Duration) {
+	if p.edges.took == nil {
+		p.edges.took = map[string]time.Duration{}
+	}
+	p.edges.took[address] = took
+	if !slices.Contains(p.edges.clean, address) {
+		p.edges.clean = append(p.edges.clean, address)
+	}
+	slices.SortStableFunc(p.edges.clean, func(a, b string) int {
+		return cmp.Compare(p.edges.took[a], p.edges.took[b])
+	})
+	p.historyUpdates++
+	select {
+	case p.historyChanged <- struct{}{}:
+	default:
+	}
+}
+
+func cleanEdges(saved []string) []string {
+	out := slices.DeleteFunc(unique(slices.Clone(saved)), func(address string) bool {
+		ip, err := netip.ParseAddr(address)
+		return err != nil || !isCloudflare(ip)
+	})
+	return out[:min(len(out), edgeKeep)]
+}
+
 func (p *Proxy) scanEdges(ctx context.Context) {
 	p.mu.Lock()
 	if p.edges.scanning || time.Since(p.edges.scanned) < edgeScanEvery {
@@ -135,21 +163,33 @@ func (p *Proxy) scanEdges(ctx context.Context) {
 		return
 	}
 	p.edges.scanning = true
+	known := slices.Concat(p.edges.clean, p.cfg.KnownEdges)
 	p.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		jobs := make(chan string)
 		var workers sync.WaitGroup
+		measured := 0
 		for range 6 {
 			workers.Go(func() {
 				for address := range jobs {
-					if ctx.Err() != nil || !p.cfg.ProbeEdge(ctx, address) {
+					began := time.Now()
+					if ctx.Err() != nil {
 						continue
 					}
+					works := p.cfg.ProbeEdge(ctx, address)
 					p.mu.Lock()
-					p.edges.clean = append(p.edges.clean, address)
-					enough := len(p.edges.clean) >= edgeKeep
+					if !works {
+						if i := slices.Index(p.edges.clean, address); i >= 0 && ctx.Err() == nil {
+							p.edges.clean = slices.Delete(p.edges.clean, i, i+1)
+						}
+						p.mu.Unlock()
+						continue
+					}
+					measured++
+					p.rankEdgeLocked(address, time.Since(began))
+					enough := measured >= edgeKeep
 					p.mu.Unlock()
 					if enough {
 						cancel()
@@ -157,7 +197,7 @@ func (p *Proxy) scanEdges(ctx context.Context) {
 				}
 			})
 		}
-		for _, address := range append(p.popularEdges(ctx), sampleEdges(edgeSamples)...) {
+		for _, address := range unique(slices.Concat(known, p.popularEdges(ctx), sampleEdges(edgeSamples))) {
 			jobs <- address
 		}
 		close(jobs)
