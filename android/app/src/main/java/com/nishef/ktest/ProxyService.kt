@@ -4,8 +4,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -222,17 +224,7 @@ class ProxyService : Service() {
         val generation = sessionGeneration
         val network = pendingUnderlyingNetwork
         reconnectJob = worker.launch {
-            if (network == null) {
-                delay(20_000L)
-                withContext(Dispatchers.Main) {
-                    if (wanted && networkInvalidated && networkWatch === watcher && sessionGeneration == generation &&
-                        pendingUnderlyingNetwork == null) {
-                        lastError = "No stable replacement internet network appeared within 20 seconds."
-                        startService(Intent(this@ProxyService, ProxyService::class.java).apply { action = ACTION_STOP })
-                    }
-                }
-                return@launch
-            }
+            if (network == null) return@launch
 
             delay(700L)
             if (!wanted || stopping || networkWatch !== watcher || sessionGeneration != generation ||
@@ -319,11 +311,25 @@ class ProxyService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private val interactive = MutableStateFlow(true)
+    private val screenWatch = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val on = intent.action == Intent.ACTION_SCREEN_ON
+            interactive.value = on
+            if (connectionState in setOf("connected", "limited")) Mobilebridge.setScreenInteractive(on)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "KTest connection", NotificationManager.IMPORTANCE_LOW)
         )
+        interactive.value = getSystemService(PowerManager::class.java).isInteractive
+        registerReceiver(screenWatch, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        })
         worker.launch { publishTraffic() }
     }
 
@@ -774,6 +780,7 @@ class ProxyService : Service() {
     }
 
     override fun onDestroy() {
+        unregisterReceiver(screenWatch)
         if (!ownsCore) {
             worker.cancel()
             super.onDestroy()
@@ -842,19 +849,21 @@ class ProxyService : Service() {
     }
 
     private suspend fun publishTraffic() {
-        val power = getSystemService(PowerManager::class.java)
         var before: TrafficSample? = null
         var sampledAt = 0L
         var notified = ""
         while (true) {
             val connected = connectionState in setOf("connected", "limited")
-            if (connected) Mobilebridge.setScreenInteractive(power.isInteractive)
-            if (!connected || !power.isInteractive) {
+            if (connected) Mobilebridge.setScreenInteractive(interactive.value)
+            if (!interactive.value) {
                 before = null
-                if (!connected) {
-                    mutableTraffic.value = TrafficSample()
-                    notified = ""
-                }
+                interactive.first { it }
+                continue
+            }
+            if (!connected) {
+                before = null
+                mutableTraffic.value = TrafficSample()
+                notified = ""
             } else {
                 val now = SystemClock.elapsedRealtime()
                 val sample = nextTraffic(before, Mobilebridge.proxyDownloadedBytes(),
@@ -877,7 +886,7 @@ class ProxyService : Service() {
                     }
                 }
             }
-            delay(if (power.isInteractive) 2_000L else 6_000L)
+            delay(2_000L)
         }
     }
 }

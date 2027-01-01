@@ -18,9 +18,12 @@ const (
 	nativeWatchQuiet    = 45 * time.Second
 	nativeWatchCountry  = time.Minute
 	nativeWatchRetry    = 10 * time.Second
+	nativeWatchWake     = 3 * time.Second
+	nativeWatchDozing   = time.Minute
 	nativeWatchProbeFor = 10 * time.Second
 	nativeWatchSilent   = 2
 	nativeWatchFailures = 4
+	nativeWatchAwakened = 3
 )
 
 var (
@@ -71,6 +74,7 @@ type nativeSignals struct {
 	healthy, probed               time.Time
 	failures                      int
 	screenOn, country             bool
+	woke, urgent                  bool
 }
 
 func nativeStalled(lastUp, lastDown, now time.Time, silence, recent time.Duration) bool {
@@ -84,7 +88,16 @@ func nativeStalled(lastUp, lastDown, now time.Time, silence, recent time.Duratio
 }
 
 func nativeProbeDue(s nativeSignals, now time.Time) bool {
+	if s.woke {
+		return now.Sub(s.probed) >= nativeWatchWake && now.Sub(s.lastDown) >= nativeWatchWake
+	}
 	if s.failures > 0 {
+		switch {
+		case !s.screenOn:
+			return now.Sub(s.probed) >= nativeWatchDozing
+		case s.urgent:
+			return now.Sub(s.probed) >= nativeWatchWake
+		}
 		return now.Sub(s.probed) >= nativeWatchRetry
 	}
 	if now.Sub(s.probed) < nativeWatchSpacing {
@@ -102,27 +115,29 @@ func nativeProbeDue(s nativeSignals, now time.Time) bool {
 	return s.screenOn && now.Sub(s.healthy) >= nativeWatchQuiet && now.Sub(s.lastDown) >= nativeWatchQuiet
 }
 
+func wallClock() time.Time { return time.Now().Round(0) }
+
 func superviseNativeLiveness(ctx context.Context, n *nativeCore, mode string,
 	probe func(context.Context, string, string) (observedExit, error), onDead func()) {
 	timer := time.NewTimer(nativeWatchTick)
 	defer timer.Stop()
-	healthy := time.Now()
+	healthy := wallClock()
 	probed := healthy
 	failures := 0
+	urgent := false
 	for {
+		woke := false
 		select {
 		case <-ctx.Done():
 			return
 		case <-n.done:
 			return
 		case <-nativeScreenWake:
+			woke, urgent = true, true
 		case <-timer.C:
 		}
-		interval := nativeWatchTick
-		if nativeScreenOff.Load() && failures == 0 {
-			interval = nativeWatchIdleTick
-		}
-		timer.Reset(interval)
+		screenOn := !nativeScreenOff.Load()
+		urgent = urgent && screenOn
 		signals := nativeSignals{
 			lastUp:      smartproxy.LastCoreUpstream(n.address),
 			lastDown:    smartproxy.LastCoreDownstream(n.address),
@@ -130,29 +145,44 @@ func superviseNativeLiveness(ctx context.Context, n *nativeCore, mode string,
 			healthy:     healthy,
 			probed:      probed,
 			failures:    failures,
-			screenOn:    !nativeScreenOff.Load(),
+			screenOn:    screenOn,
 			country:     n.requestedCountry != "",
+			woke:        woke,
+			urgent:      urgent,
 		}
-		if !nativeProbeDue(signals, time.Now()) {
-			continue
+		if nativeProbeDue(signals, wallClock()) {
+			probeCtx, stop := context.WithTimeout(ctx, nativeWatchProbeFor)
+			_, err := probe(probeCtx, mode, n.address)
+			stop()
+			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+				return
+			}
+			probed = wallClock()
+			if err == nil {
+				healthy, failures, urgent = probed, 0, false
+				n.silent.Store(false)
+			} else {
+				failures++
+				n.silent.Store(failures >= nativeWatchSilent)
+				limit := nativeWatchFailures
+				if urgent {
+					limit = nativeWatchAwakened
+				}
+				if failures >= limit {
+					onDead()
+					return
+				}
+			}
+		} else if woke && failures == 0 {
+			urgent = false
 		}
-		probeCtx, stop := context.WithTimeout(ctx, nativeWatchProbeFor)
-		_, err := probe(probeCtx, mode, n.address)
-		stop()
-		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
-			return
+		interval := nativeWatchTick
+		switch {
+		case urgent && failures > 0:
+			interval = nativeWatchWake
+		case nativeScreenOff.Load():
+			interval = nativeWatchIdleTick
 		}
-		probed = time.Now()
-		if err == nil {
-			healthy, failures = probed, 0
-			n.silent.Store(false)
-			continue
-		}
-		failures++
-		n.silent.Store(failures >= nativeWatchSilent)
-		if failures >= nativeWatchFailures {
-			onDead()
-			return
-		}
+		timer.Reset(interval)
 	}
 }

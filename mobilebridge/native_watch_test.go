@@ -55,7 +55,12 @@ func TestNativeProbeDue(t *testing.T) {
 		{"a failure while data arrives", with(func(s *nativeSignals) { s.lastFailure, s.lastDown = ago(2*time.Second), ago(time.Second) }), false},
 		{"sent and never answered", with(func(s *nativeSignals) { s.lastUp = ago(time.Second) }), true},
 		{"asked a moment ago", with(func(s *nativeSignals) { s.probed, s.lastFailure = ago(time.Second), ago(time.Second) }), false},
-		{"retrying an unanswered probe", with(func(s *nativeSignals) { s.failures, s.probed, s.screenOn = 1, ago(nativeWatchRetry), false }), true},
+		{"retrying an unanswered probe", with(func(s *nativeSignals) { s.failures, s.probed = 1, ago(nativeWatchRetry) }), true},
+		{"retrying too soon with the screen off", with(func(s *nativeSignals) { s.failures, s.probed, s.screenOn = 1, ago(nativeWatchRetry), false }), false},
+		{"retrying a minute later with the screen off", with(func(s *nativeSignals) { s.failures, s.probed, s.screenOn = 1, ago(nativeWatchDozing), false }), true},
+		{"retrying quickly after the screen came on", with(func(s *nativeSignals) { s.failures, s.probed, s.urgent = 1, ago(nativeWatchWake), true }), true},
+		{"the screen just came on", with(func(s *nativeSignals) { s.woke = true }), true},
+		{"the screen came on while data arrives", with(func(s *nativeSignals) { s.woke, s.lastDown = true, ago(time.Second) }), false},
 	}
 	for _, c := range cases {
 		if got := nativeProbeDue(c.signals, now); got != c.want {
