@@ -105,6 +105,7 @@ internal fun ConnectScreen(
         ServerCard(serverTitle, serverSubtitle, serverPing, locked, onServers)
         TrafficCards(if (active) traffic else TrafficSample(traffic.down, traffic.up))
         if (shared.lan) SharedCard(shared, active, onShare)
+        status.optString("lan_error").takeIf { active && it.isNotBlank() }?.let { Note(it, Tone.Danger) }
         if (activeMode.id == "sni-spoof") {
             Note("SNI Spoof keeps your ISP address. Only TCP is supported.", Tone.Warn)
         }

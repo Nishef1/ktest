@@ -89,6 +89,7 @@ android {
 }
 
 dependencies {
+    testImplementation("org.json:json:20250517")
     testImplementation("junit:junit:4.13.2")
     implementation(files("libs/mobilebridge.aar"))
     implementation(files("libs/hev-socks5-tunnel.aar"))

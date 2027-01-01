@@ -51,7 +51,8 @@ internal data class CoreOptions(
         const val PREFERENCE = "core_settings"
 
         fun parse(raw: String?): CoreOptions {
-            val saved = runCatching { JSONObject(raw.orEmpty()) }.getOrNull() ?: return CoreOptions()
+            if (raw.isNullOrBlank()) return CoreOptions()
+            val saved = runCatching { JSONObject(raw) }.getOrNull() ?: return CoreOptions()
             val base = CoreOptions()
             return CoreOptions(
                 sniffing = saved.optBoolean("sniffing", base.sniffing),
