@@ -321,6 +321,9 @@ func vpnPacketEndpoint(s *proxySession) (address string, err error) {
 	if s.socks == nil {
 		return "", errors.New("Go SOCKS listener is unavailable")
 	}
+	if s.tunSocks != "" {
+		return s.tunSocks, nil
+	}
 	return s.socks.Addr().String(), nil
 }
 

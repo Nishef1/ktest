@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Nishef1/ktest/internal/byedpi"
+	"github.com/Nishef1/ktest/internal/corelog"
 	"github.com/Nishef1/ktest/internal/coreprocess"
 	"github.com/Nishef1/ktest/internal/packetdesync"
 	"github.com/Nishef1/ktest/internal/smartproxy"
@@ -196,7 +197,7 @@ func attachAndroidXrayProfile(ctx context.Context, set *localCoreSet, nativeDir,
 		defer close(core.done)
 		defer os.Remove(configPath)
 		cmd := coreprocess.Command(runCtx, bin, "run", "-c", configPath)
-		cmd.Stdout, cmd.Stderr = io.Discard, errBuf
+		cmd.Stdout, cmd.Stderr = &corelog.Writer{}, io.MultiWriter(errBuf, &corelog.Writer{})
 		err := coreprocess.Run(cmd)
 		if err != nil && errBuf.String() != "" {
 			err = fmt.Errorf("%w: %s", err, errBuf.String())

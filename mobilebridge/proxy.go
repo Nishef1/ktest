@@ -13,6 +13,7 @@ import (
 	"github.com/Nishef1/ktest/internal/connectiondns"
 	"github.com/Nishef1/ktest/internal/connectionpolicy"
 	"github.com/Nishef1/ktest/internal/connectionsession"
+	"github.com/Nishef1/ktest/internal/corelog"
 	"github.com/Nishef1/ktest/internal/egresscheck"
 	"github.com/Nishef1/ktest/internal/front"
 	"github.com/Nishef1/ktest/internal/smartproxy"
@@ -29,6 +30,9 @@ type proxySession struct {
 	exitLocation string
 	socks        net.Listener
 	httpAddress  string
+	tunSocks     string
+	lanAddress   string
+	lanError     string
 	ctx          context.Context
 	cancel       context.CancelFunc
 	core         *connectionsession.Session
@@ -69,6 +73,8 @@ type proxyReport struct {
 	Mode                string `json:"mode,omitempty"`
 	Socks               string `json:"socks,omitempty"`
 	HTTP                string `json:"http,omitempty"`
+	LAN                 string `json:"lan,omitempty"`
+	LANError            string `json:"lan_error,omitempty"`
 	Coverage            string `json:"coverage"`
 	Detail              string `json:"detail"`
 	Upstream            string `json:"upstream,omitempty"`
@@ -155,6 +161,8 @@ func currentReportLocked() proxyReport {
 		Phase:             "listening",
 		Socks:             activeProxy.socks.Addr().String(),
 		HTTP:              activeProxy.httpAddress,
+		LAN:               activeProxy.lanAddress,
+		LANError:          activeProxy.lanError,
 		Coverage:          "proxy",
 		Upstream:          activeProxy.upstream,
 		ExitLocation:      activeProxy.exitLocation,
@@ -558,7 +566,8 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 			Rank: 9,
 		})
 	}
-	config := smartproxy.Config{Upstreams: upstreams, RecoverIPHostSNI: localDir != "", DestinationFamily: family, PreferIPv6: true, VerifyAddress: smartproxy.VerifyAddress}
+	settings := currentCoreSettings()
+	config := smartproxy.Config{Upstreams: upstreams, RecoverIPHostSNI: localDir != "" && settings.Sniffing, DestinationFamily: family, PreferIPv6: true, VerifyAddress: smartproxy.VerifyAddress}
 	var automatic *automaticExit
 	keepAutomatic := false
 	if mode == "balanced" || mode == "fast" {
@@ -592,7 +601,11 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 		}
 	}
 	diagnostics := &proxyDiagnostics{}
+	if corelog.Enabled("debug") {
+		config.LogLine = func(line string) { corelog.Add("debug", "route", line) }
+	}
 	config.OnEvent = func(e smartproxy.Event) {
+		logCoreEvent(e)
 		diagnostics.mu.Lock()
 		defer diagnostics.mu.Unlock()
 		if e.Port == "53" && e.Err != "" {
@@ -636,6 +649,10 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 	dnsSOCKS, customDNS := upstream, savedDNS
 	dnsPolicy := "automatic"
 	switch {
+	case connectiondns.IsDoH(customDNS) && dnsSOCKS != "":
+		dnsPolicy = "manual encrypted DNS through exit"
+	case connectiondns.IsDoH(customDNS):
+		dnsPolicy = "manual encrypted DNS"
 	case customDNS != "" && dnsSOCKS != "":
 		dnsPolicy = "manual TCP through exit; encrypted fallback through exit"
 	case customDNS != "":
@@ -659,6 +676,12 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 			closeDNS()
 		}
 	}()
+	closeDirect, err := applyCoreDNS(&config, settings)
+	if err != nil {
+		return "", err
+	}
+	closeRemote := closeDNS
+	closeDNS = func() { closeDirect(); closeRemote() }
 	var fronter *front.Fronter
 	if frontDir != "" {
 		if mode != "balanced" && mode != "fast" {
@@ -746,20 +769,13 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	androidSession := localStateDir != "" || (native != nil && native.privateDir != "")
-	socksBind, httpBind := localProxyAddresses(androidSession)
-	core, err := connectionsession.Start(ctx, proxy, socksBind)
+	core, listeners, err := startListeners(ctx, proxy, androidSession, settings)
 	if err != nil {
 		cancel()
-		return "", listenerError("SOCKS5", socksBind, err)
-	}
-	httpAddress, err := core.StartHTTP(httpBind, nil)
-	if err != nil {
-		cancel()
-		core.Stop()
-		return "", listenerError("HTTP", httpBind, err)
+		return "", err
 	}
 	// The session owns the listeners; Android only consumes their addresses.
-	session := &proxySession{generation: generation, split: split != nil, family: family, mode: mode, upstream: upstream, exitLocation: location, socks: core.SOCKS, httpAddress: httpAddress, ctx: ctx, cancel: cancel, core: core, closeDNS: closeDNS, dnsOverride: savedDNS, dnsPolicy: dnsPolicy, diagnostics: diagnostics, native: managed, carrier: carrier, localCores: localCores, fronter: fronter, xrayError: xrayError, automatic: automatic}
+	session := &proxySession{generation: generation, split: split != nil, family: family, mode: mode, upstream: upstream, exitLocation: location, socks: core.SOCKS, httpAddress: listeners.http, tunSocks: listeners.tun, lanAddress: listeners.lan, lanError: listeners.lanError, ctx: ctx, cancel: cancel, core: core, closeDNS: closeDNS, dnsOverride: savedDNS, dnsPolicy: dnsPolicy, diagnostics: diagnostics, native: managed, carrier: carrier, localCores: localCores, fronter: fronter, xrayError: xrayError, automatic: automatic}
 	activeProxy = session
 	session.frontDir = frontDir
 	// Android uses packaged/cached CDN ranges and starts foreign exits only

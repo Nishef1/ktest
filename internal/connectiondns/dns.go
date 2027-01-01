@@ -54,12 +54,18 @@ func MobileResolversPolicy(mode, exitSOCKS, customDNS string, encryptedOnly bool
 	endpoints := mobileResolverEndpoints(strict || exitSOCKS != "", encryptedOnly)
 	var system func(context.Context, string, string) ([]net.IP, error)
 	if strings.TrimSpace(customDNS) != "" {
-		resolver, err := resolverForServer(customDNS, "", dial)
-		if err != nil {
+		if IsDoH(customDNS) {
+			exchange, _, err := newRemoteExchange(customDNS, dial)
+			if err != nil {
+				return nil, nil, err
+			}
+			system = lookupThrough(exchange)
+		} else if resolver, err := resolverForServer(customDNS, "", dial); err != nil {
 			return nil, nil, err
-		}
-		system = func(ctx context.Context, network, host string) ([]net.IP, error) {
-			return resolver.LookupIP(ctx, network, host)
+		} else {
+			system = func(ctx context.Context, network, host string) ([]net.IP, error) {
+				return resolver.LookupIP(ctx, network, host)
+			}
 		}
 	} else if strict || encryptedOnly {
 		system = func(context.Context, string, string) ([]net.IP, error) {
@@ -68,7 +74,7 @@ func MobileResolversPolicy(mode, exitSOCKS, customDNS string, encryptedOnly bool
 	}
 	options := smartproxy.TrustedOptions{
 		System: system,
-		DoH:    smartproxy.NewDoH(endpoints, dial, nil),
+		DoH:    smartproxy.NewDoH(endpoints, dial, Roots()),
 	}
 	options.Filtering = filteringDNS(customDNS)
 	options.Forged = new(atomic.Bool)
@@ -77,7 +83,7 @@ func MobileResolversPolicy(mode, exitSOCKS, customDNS string, encryptedOnly bool
 		options.DoH = WithEvasiveLookup(options.DoH, false)
 	}
 	a := smartproxy.NewTrusted(options)
-	options.DoH = smartproxy.NewDoHType(endpoints, dial, nil, "AAAA")
+	options.DoH = smartproxy.NewDoHType(endpoints, dial, Roots(), "AAAA")
 	if evasive {
 		options.DoH = WithEvasiveLookup(options.DoH, true)
 	}
@@ -123,14 +129,14 @@ func MobilePacketDNSWithCustom(mode, exitSOCKS, customDNS string) (func(context.
 			return smartproxy.DialVia(ctx, exitSOCKS, host, port, 8*time.Second)
 		}
 	}
-	exchange, closeIdle := smartproxy.NewWireDoH(PacketEndpoints(!strict && exitSOCKS == ""), dial, nil)
+	exchange, closeIdle := smartproxy.NewWireDoH(PacketEndpoints(!strict && exitSOCKS == ""), dial, Roots())
 	if !strict && exitSOCKS == "" {
 		exchange = WithEvasiveExchange(exchange)
 	}
 	if strings.TrimSpace(customDNS) == "" {
 		return exchange, closeIdle, nil
 	}
-	customExchange, err := NewCustomWireDNS(customDNS, dial)
+	customExchange, closeCustom, err := newRemoteExchange(customDNS, dial)
 	if err != nil {
 		closeIdle()
 		return nil, nil, err
@@ -143,7 +149,7 @@ func MobilePacketDNSWithCustom(mode, exitSOCKS, customDNS string) (func(context.
 			return response, nil
 		}
 		return exchange(ctx, query)
-	}, closeIdle, nil
+	}, func() { closeCustom(); closeIdle() }, nil
 }
 
 func PacketEndpoints(directECH bool) []smartproxy.DoHEndpoint {

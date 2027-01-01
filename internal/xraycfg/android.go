@@ -111,7 +111,7 @@ func localClientConfig(port int, tag string, settings, sockopt map[string]any) (
 	// Keep the generated config small: no subscription, remote proxy, DNS
 	// fallback, TUN, API, management listener or certificate/key material.
 	root := map[string]any{
-		"log": map[string]any{"loglevel": "warning", "access": "none"},
+		"log": map[string]any{"loglevel": current().LogLevel, "access": "none"},
 		"inbounds": []any{map[string]any{
 			"tag": "local-socks", "listen": "127.0.0.1", "port": port,
 			"protocol": "socks",
@@ -135,7 +135,7 @@ func TunConfigForSplit(socksPort, mtu int, family string) ([]byte, error) {
 }
 
 func TunSniffingEnabled(family string, split bool) bool {
-	return !split && family == "both"
+	return !split && family == "both" && current().Sniffing
 }
 
 func tunConfigForFamily(socksPort, mtu int, family string, split bool) ([]byte, error) {
@@ -149,7 +149,7 @@ func tunConfigForFamily(socksPort, mtu int, family string, split bool) ([]byte, 
 		return nil, errors.New("invalid Android TUN MTU")
 	}
 	root := map[string]any{
-		"log": map[string]any{"loglevel": "warning", "access": "none"},
+		"log": map[string]any{"loglevel": current().LogLevel, "access": "none"},
 		"inbounds": []any{map[string]any{
 			"tag":      "ktest-tun",
 			"protocol": "tun",
@@ -157,7 +157,7 @@ func tunConfigForFamily(socksPort, mtu int, family string, split bool) ([]byte, 
 			"sniffing": map[string]any{
 				"enabled":      TunSniffingEnabled(family, split),
 				"destOverride": []string{"http", "tls", "quic"},
-				"routeOnly":    split || family != "both",
+				"routeOnly":    split || family != "both" || current().RouteOnly,
 			},
 		}},
 		"outbounds": []any{map[string]any{

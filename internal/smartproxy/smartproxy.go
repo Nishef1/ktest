@@ -1,7 +1,6 @@
 package smartproxy
 
 import (
-	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -125,6 +124,8 @@ type Config struct {
 	RecoverPinnedExit bool
 	Resolve           Resolver
 	Resolve6          Resolver
+	LookupDirect      func(ctx context.Context, network, host string) ([]netip.Addr, error)
+	MapHost           func(host string) []netip.Addr
 	// ExchangeDNS forwards complete DNS messages over an encrypted transport.
 	// UDP port 53 is intercepted here and never sent to the system resolver.
 	ExchangeDNS func(context.Context, []byte) ([]byte, error)
@@ -132,6 +133,7 @@ type Config struct {
 	// unlike Windows sing-box fake-IP DNS. Only when explicitly enabled can a
 	// valid ClientHello SNI recover the target name for routing and fronting.
 	RecoverIPHostSNI bool
+	LogLine          func(string)
 	Logf             func(format string, args ...any)
 	// OnEvent reports raced outcomes and unverified local TCP establishment;
 	// it must not block.
@@ -364,6 +366,9 @@ func New(cfg Config) (*Proxy, error) {
 func (p *Proxy) logf(format string, args ...any) {
 	if p.cfg.Logf != nil {
 		p.cfg.Logf(format, args...)
+	}
+	if p.cfg.LogLine != nil {
+		p.cfg.LogLine(fmt.Sprintf(format, args...))
 	}
 }
 
@@ -632,6 +637,10 @@ func (p *Proxy) dialManagedExit(ctx context.Context, host, port string, foreign 
 }
 
 func (p *Proxy) Serve(ctx context.Context, l net.Listener) error {
+	return p.ServeWith(ctx, l, ListenerPolicy{})
+}
+
+func (p *Proxy) ServeWith(ctx context.Context, l net.Listener, policy ListenerPolicy) error {
 	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(ctx, func() { _ = l.Close() })
 	var handlers sync.WaitGroup
@@ -653,13 +662,17 @@ func (p *Proxy) Serve(ctx context.Context, l net.Listener) error {
 			}
 			return err
 		}
+		if !policy.admits(c.RemoteAddr()) {
+			_ = c.Close()
+			continue
+		}
 		// Admission is shared by normal and diagnostic listeners. Refuse
 		// excess connections before allocating a handler or UDP association.
 		select {
 		case p.connections <- struct{}{}:
 			handlers.Go(func() {
 				defer func() { <-p.connections }()
-				p.handle(ctx, &meteredConn{Conn: c, traffic: &p.traffic})
+				p.handleWith(ctx, &meteredConn{Conn: c, traffic: &p.traffic}, policy)
 			})
 		default:
 			_ = c.Close()
@@ -668,11 +681,15 @@ func (p *Proxy) Serve(ctx context.Context, l net.Listener) error {
 }
 
 func (p *Proxy) handle(ctx context.Context, client net.Conn) {
+	p.handleWith(ctx, client, ListenerPolicy{})
+}
+
+func (p *Proxy) handleWith(ctx context.Context, client net.Conn, policy ListenerPolicy) {
 	defer client.Close()
 	rawClient := client
 	stopClient := context.AfterFunc(ctx, func() { _ = rawClient.Close() })
 	defer stopClient()
-	command, host, port, err := socksCommand(client)
+	command, host, port, err := socksCommandWith(client, policy)
 	if err != nil {
 		return
 	}
@@ -696,6 +713,12 @@ func (p *Proxy) handle(ctx context.Context, client net.Conn) {
 		if direct {
 			p.serveSplitTCP(ctx, client, name, port, family)
 			return
+		}
+		if mapped := p.mappedAddress(host); mapped != "" {
+			ctx = context.WithValue(ctx, dialAddrKey{}, mapped)
+			if p.cfg.FixedExit {
+				host = mapped
+			}
 		}
 	}
 	if p.cfg.NativeLocalProfile && !(port == "53" && p.cfg.ExchangeDNS != nil) {
@@ -741,7 +764,7 @@ func (p *Proxy) handle(ctx context.Context, client net.Conn) {
 			p.logf("%s offers ECH with a hidden name; routing it as protected", host)
 			name = host
 		}
-		if ip := net.ParseIP(host); ip != nil && name != host && !Bogus(ip) {
+		if ip := net.ParseIP(host); ip != nil && name != host && (!Bogus(ip) || p.mappedAddress(name) != "") {
 			ctx = context.WithValue(ctx, dialAddrKey{}, host)
 		}
 		host = name
@@ -1497,6 +1520,7 @@ func (p *Proxy) dial(ctx context.Context, u *upstreamState, host, port string) (
 		}
 	}
 	name := host
+	pinned := p.mappedAddress(name) != ""
 	var answers []string
 	if addr, ok := ctx.Value(dialAddrKey{}).(string); ok {
 		host = addr
@@ -1557,13 +1581,13 @@ func (p *Proxy) dial(ctx context.Context, u *upstreamState, host, port string) (
 				p.logf("%s: no trusted address (%v); using the name as given", host, err)
 			}
 		}
-	} else if !u.Exit && u.Takeover == nil && u.Via == "" && host != name && net.ParseIP(host) != nil {
+	} else if !pinned && !u.Exit && u.Takeover == nil && u.Via == "" && host != name && net.ParseIP(host) != nil {
 		host = p.edgeFor(ctx, name, port, []string{host})
 	}
-	if !u.Exit && u.Takeover == nil && u.Via == "" && net.ParseIP(host) != nil {
+	if !pinned && !u.Exit && u.Takeover == nil && u.Via == "" && net.ParseIP(host) != nil {
 		host = p.verified(ctx, name, port, host, answers)
 	}
-	if u.Addr == "" && u.Dial == nil && !u.Exit && u.Takeover == nil && u.Via == "" && u.Network == "" {
+	if !pinned && u.Addr == "" && u.Dial == nil && !u.Exit && u.Takeover == nil && u.Via == "" && u.Network == "" {
 		if six := p.preferIPv6(ctx, name, port, host); six != "" {
 			sctx, scancel := context.WithTimeout(dctx, ipv6ConnectBudget)
 			conn, err := d.DialContext(sctx, "tcp6", net.JoinHostPort(six, port))
@@ -1606,6 +1630,10 @@ func isTLSFlight(b []byte) bool {
 }
 
 func socksCommand(c net.Conn) (command byte, host, port string, err error) {
+	return socksCommandWith(c, ListenerPolicy{})
+}
+
+func socksCommandWith(c net.Conn, policy ListenerPolicy) (command byte, host, port string, err error) {
 	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
 	defer c.SetDeadline(time.Time{})
 	hdr := make([]byte, 2)
@@ -1619,12 +1647,8 @@ func socksCommand(c net.Conn) (command byte, host, port string, err error) {
 	if _, err = io.ReadFull(c, methods); err != nil {
 		return
 	}
-	if !bytes.Contains(methods, []byte{0}) {
-		_, _ = c.Write([]byte{5, 0xff})
-		return 0, "", "", errors.New("no acceptable auth method")
-	}
-	if _, err = c.Write([]byte{5, 0}); err != nil {
-		return
+	if err = policy.authenticate(c, methods); err != nil {
+		return 0, "", "", err
 	}
 	req := make([]byte, 4)
 	if _, err = io.ReadFull(c, req); err != nil {
@@ -1674,6 +1698,10 @@ func socksCommand(c net.Conn) (command byte, host, port string, err error) {
 	if command == 1 && number == 0 {
 		_, _ = c.Write([]byte{5, 1, 0, 1, 0, 0, 0, 0, 0, 0})
 		return 0, "", "", errors.New("invalid SOCKS CONNECT port")
+	}
+	if policy.refuses(command, host) {
+		_, _ = c.Write([]byte{5, 2, 0, 1, 0, 0, 0, 0, 0, 0})
+		return 0, "", "", errors.New("this listener does not allow that request")
 	}
 	return command, host, strconv.Itoa(int(number)), nil
 }

@@ -327,10 +327,12 @@ func (p *Proxy) splitDial(ctx context.Context, network, name, port, family strin
 	resolved := false
 	if ip, err := netip.ParseAddr(name); err == nil {
 		ips = []netip.Addr{ip}
+	} else if mapped := p.mapped(name); len(mapped) > 0 {
+		ips = mapped
 	} else {
 		resolved = true
 		var err error
-		ips, err = net.DefaultResolver.LookupNetIP(ctx, "ip"+family, name)
+		ips, err = p.lookupDirect(ctx, "ip"+family, name)
 		if err != nil {
 			return nil, err
 		}

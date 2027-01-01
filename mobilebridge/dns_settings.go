@@ -19,7 +19,7 @@ func ValidateDNSOverride(raw string) (string, error) {
 	if raw == "" {
 		return "", nil
 	}
-	return connectiondns.NormalizeServer(raw)
+	return connectiondns.NormalizeRemote(raw)
 }
 
 func currentDNSOverride() string {

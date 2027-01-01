@@ -24,6 +24,10 @@ type Session struct {
 }
 
 func Start(parent context.Context, proxy *smartproxy.Proxy, address string) (*Session, error) {
+	return StartWith(parent, proxy, address, smartproxy.ListenerPolicy{})
+}
+
+func StartWith(parent context.Context, proxy *smartproxy.Proxy, address string, policy smartproxy.ListenerPolicy) (*Session, error) {
 	if proxy == nil {
 		return nil, errors.New("connection requires a Go proxy")
 	}
@@ -36,7 +40,7 @@ func Start(parent context.Context, proxy *smartproxy.Proxy, address string) (*Se
 	}
 	ctx, cancel := context.WithCancel(parent)
 	s := &Session{Proxy: proxy, SOCKS: listener, ctx: ctx, cancel: cancel, listeners: []net.Listener{listener}, historyDone: make(chan struct{})}
-	s.serve("SOCKS", listener, func() error { return proxy.Serve(ctx, listener) })
+	s.serve("SOCKS", listener, func() error { return proxy.ServeWith(ctx, listener, policy) })
 	go proxy.Warm(ctx)
 	go func() {
 		defer close(s.historyDone)
@@ -82,6 +86,14 @@ func (s *Session) listen(address, name string, run func(net.Listener) error) (ne
 	s.listeners = append(s.listeners, listener)
 	s.serve(name, listener, func() error { return run(listener) })
 	return listener, nil
+}
+
+func (s *Session) StartSOCKS(address string, policy smartproxy.ListenerPolicy) (string, error) {
+	listener, err := s.listen(address, "SOCKS", func(l net.Listener) error { return s.Proxy.ServeWith(s.ctx, l, policy) })
+	if err != nil {
+		return "", err
+	}
+	return listener.Addr().String(), nil
 }
 
 func (s *Session) StartHTTP(address string, dial func(context.Context, string, string) (net.Conn, error)) (string, error) {

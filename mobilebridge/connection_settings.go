@@ -62,7 +62,7 @@ func ConfigureConnectionRouting(family, dns, fingerprint, sni, fragment, region 
 	}
 	dns = strings.TrimSpace(dns)
 	if dns != "" {
-		normalized, err := connectiondns.NormalizeServer(dns)
+		normalized, err := connectiondns.NormalizeRemote(dns)
 		if err != nil {
 			return fmt.Errorf("invalid DNS: %w", err)
 		}

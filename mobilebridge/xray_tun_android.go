@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Nishef1/ktest/internal/corelog"
 	"github.com/Nishef1/ktest/internal/coreprocess"
 	"github.com/Nishef1/ktest/internal/xraycfg"
 	"golang.org/x/sys/unix"
@@ -234,7 +235,8 @@ func (a *xrayTunPacketAdapter) Start(fd int, socksAddress string) bool {
 	cmd.ExtraFiles = []*os.File{tunFile}
 	ready := make(chan struct{})
 	startupLog := &boundedProcessLog{limit: 4096, ready: ready}
-	cmd.Stdout, cmd.Stderr = startupLog, startupLog
+	output := io.MultiWriter(startupLog, &corelog.Writer{})
+	cmd.Stdout, cmd.Stderr = output, output
 	done := make(chan struct{})
 
 	a.mu.Lock()
