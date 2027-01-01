@@ -49,7 +49,7 @@ func TestExitCountryMenuSetsOneForAllAndOnePerProtocol(t *testing.T) {
 
 func TestWindscribeMenuChoosesTheAetherMethod(t *testing.T) {
 	term := scriptedTerminal(t)
-	if !term.windscribeMenu(t.TempDir(), scripted("7", "2", "0")) {
+	if !term.windscribeMenu(t.TempDir(), scripted("6", "2", "0")) {
 		t.Fatal("menu reported closed input")
 	}
 	if want := aetherMethodChoices[1].value; term.settings.Connect["aether-method"] != want {

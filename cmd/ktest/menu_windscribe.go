@@ -16,16 +16,15 @@ func (t *terminal) windscribeMenu(base string, in *input) bool {
 			message = ""
 		}
 		t.ui.menuOption("1", "Automatic (recommended)", "Anti-DPI first; WARP when the line cuts it")
-		t.ui.menuOption("2", "Anti-DPI only", "No extra tunnel")
-		t.ui.menuOption("3", "Through Aether", "WARP carries Windscribe from the start")
-		t.ui.menuOption("4", "Zapret2", "Packet tricks; experimental")
+		t.ui.menuOption("2", "Through Aether", "WARP carries Windscribe from the start")
+		t.ui.menuOption("3", "Zapret2", "Packet tricks; experimental")
 		guard := "Off"
 		if t.options.killSwitch {
 			guard = "On: other apps stay offline if the VPN drops"
 		}
-		t.ui.menuOption("5", "Kill switch", guard)
-		t.ui.menuOption("6", "Tests", "Check routes and the VPN")
-		t.ui.menuOption("7", "Aether method", autoIfEmpty(t.options.aetherMethod))
+		t.ui.menuOption("4", "Kill switch", guard)
+		t.ui.menuOption("5", "Tests", "Check routes and the VPN")
+		t.ui.menuOption("6", "Aether method", autoIfEmpty(t.options.aetherMethod))
 		t.ui.menuOption("0", "Back", backHint)
 		t.ui.Printf("\n  Windscribe > ")
 		answer, ok := in.read()
@@ -36,36 +35,36 @@ func (t *terminal) windscribeMenu(base string, in *input) bool {
 			return true
 		}
 		switch answer {
-		case "1", "2", "3":
+		case "1", "2":
 			mode := ModeWindscribe
-			if answer == "3" {
+			if answer == "2" {
 				mode = ModeWindscribeAether
 			}
 			previous, fallback := t.options.ws.zapret, t.options.windscribeWARP
-			t.options.windscribeWARP = answer != "2"
+			t.options.windscribeWARP = true
 			t.options.ws.zapret = ""
 			alive := t.connectFromMenu(base, in, mode)
 			t.options.ws.zapret, t.options.windscribeWARP = previous, fallback
 			if !alive {
 				return false
 			}
-		case "4":
+		case "3":
 			if !t.windscribeZapretMenu(base, in) {
 				return false
 			}
-		case "5":
+		case "4":
 			t.options.killSwitch = !t.options.killSwitch
 			t.rememberConnect("kill-switch", strconv.FormatBool(t.options.killSwitch))
-		case "6":
+		case "5":
 			if !t.windscribeToolsMenu(base, in) {
 				return false
 			}
-		case "7":
+		case "6":
 			if !t.chooseAetherMethod(in) {
 				return false
 			}
 		default:
-			message = "Select 1-7, or 0"
+			message = "Select 1-6, or 0"
 		}
 	}
 }

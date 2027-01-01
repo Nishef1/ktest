@@ -180,9 +180,9 @@ func TestSubmenusKeepInvalidInputAndNestedBackInTheirOwnMenu(t *testing.T) {
 		{"CDN provider", "11\ninvalid\n0\n0\n", "Provider: cloudflare", 2},
 		{"CDN hostname back", "11\ncloudflare\n0\n0\n0\n", "Provider: cloudflare", 2},
 		{"CDN hostname invalid", "11\ncloudflare\nhttps://invalid\n0\n0\n", "Provider: cloudflare", 2},
-		{"Windscribe target", "5\n6\n2\nback\n0\n0\n0\n", "Location or TCP IP", 1},
-		{"Windscribe SNI back", "5\n6\n2\nexample\n0\n0\n0\n0\n0\n", "Location or TCP IP", 2},
-		{"Windscribe SNI invalid", "5\n6\n2\nexample\nhttps://invalid\n0\n0\n0\n0\n", "Location or TCP IP", 2},
+		{"Windscribe target", "5\n5\n2\nback\n0\n0\n0\n", "Location or TCP IP", 1},
+		{"Windscribe SNI back", "5\n5\n2\nexample\n0\n0\n0\n0\n0\n", "Location or TCP IP", 2},
+		{"Windscribe SNI invalid", "5\n5\n2\nexample\nhttps://invalid\n0\n0\n0\n0\n", "Location or TCP IP", 2},
 		{"Windscribe modes", "5\ninvalid\n0\n0\n", "Windscribe >", 2},
 		{"Aether method back", "3\n2\n0\n0\n0\n", "Aether >", 2},
 	} {
@@ -559,7 +559,7 @@ func TestCtrlCQuitsFromAnywhereInTheMenus(t *testing.T) {
 	}{
 		{"main menu", "Select >", nil},
 		{"submenu", "Windscribe >", []string{"5"}},
-		{"nested submenu", "Windscribe test >", []string{"5", "6"}},
+		{"nested submenu", "Windscribe test >", []string{"5", "5"}},
 		{"nested prompt", "Provider: cloudflare", []string{"11"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -581,7 +581,7 @@ func TestEnterKeepsItsMeaningInMenus(t *testing.T) {
 	s.send("5")
 	s.waitFor("Windscribe >", 1)
 	s.send("")
-	s.waitFor("Select 1-7, or 0", 1)
+	s.waitFor("Select 1-6, or 0", 1)
 	s.send("0")
 	s.waitFor("Select >", 2)
 	s.send("0")
@@ -589,7 +589,7 @@ func TestEnterKeepsItsMeaningInMenus(t *testing.T) {
 }
 
 func TestWindscribeZapretMenuDetectsTargetsWithoutManualInput(t *testing.T) {
-	out := menuOutput(t, "5\n4\n0\n0\n0\n")
+	out := menuOutput(t, "5\n3\n0\n0\n0\n")
 	for _, want := range []string{
 		"Packet tricks; experimental",
 		"On: other apps stay offline if the VPN drops",

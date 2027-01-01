@@ -661,13 +661,6 @@ func TestWindscribeHeavyMethodsLeadButRoundRobinRemainsFair(t *testing.T) {
 
 func TestWindscribeRealCarriersExcludeRawAcrossAllWrappers(t *testing.T) {
 	b := newWSBridge(wsOptions{direct: true, sni: "www.speedtest.net", cdnHost: "ws.example.com"}, nil, nil, func(string, ...any) {})
-	b.methods = func() []smartproxy.WindscribeMethod {
-		return []smartproxy.WindscribeMethod{
-			{Name: "ByeDPI disorder + fake packet"},
-			{Name: "Xray local TCP fragment B"},
-			{Name: "self: TLS records and TCP segments", TLSOnly: true},
-		}
-	}
 	b.catalog = newWSNodeCatalog()
 	if err := b.catalog.replace("global", []byte(`{"data":[{"nodes":[{"ip":"192.0.2.10","ip2":"203.0.113.12","ip3":"192.0.2.11","hostname":"node.example.com"}]}]}`), time.Now()); err != nil {
 		t.Fatal(err)
@@ -683,7 +676,7 @@ func TestWindscribeRealCarriersExcludeRawAcrossAllWrappers(t *testing.T) {
 		}
 		methods[c.method] = true
 	}
-	for _, name := range []string{"direct", "ByeDPI disorder + fake packet", "Xray local TCP fragment B", "self: TLS records and TCP segments"} {
+	for _, name := range []string{"direct", "local anti-DPI rotation"} {
 		if !methods[name] {
 			t.Fatalf("lost wrapped technique %q", name)
 		}

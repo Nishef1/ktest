@@ -154,7 +154,6 @@ type wsBridge struct {
 	stagger      time.Duration
 	replyTimeout time.Duration // TCP, TLS/upgrade and initial OpenVPN reply per carrier
 	catalog      *wsNodeCatalog
-	methods      func() []smartproxy.WindscribeMethod
 	view         *wsProgressView
 	onProgress   func(string, bool)
 	candidates   func(host string) []wsCarrier
@@ -173,6 +172,7 @@ type wsBridge struct {
 	startedAt     time.Time
 	rescue        proxyDial
 	cut           *cutMemory
+	tried         *triedMemory
 }
 
 // CLI authentication is attributed only if a single OpenVPN stream is
@@ -299,21 +299,8 @@ func (b *wsBridge) carriersFor(host string) []wsCarrier {
 	if o := b.opts; o.packetEnabled() {
 		legs[0].suffix = " +Zapret2 " + o.zapret
 		legs[0].method = "Zapret2 " + o.zapret
-	} else if b.methods == nil {
-		legs = append(legs, wsLeg{suffix: " +anti-DPI", method: "local anti-DPI rotation", dial: viaLocal})
 	} else {
-		for _, method := range b.methods() {
-			if method.IPv6Only {
-				continue
-			} // provider carrier entries are IPv4
-			legs = append(legs, wsLeg{suffix: " +" + method.Name, method: method.Name, dial: func(ctx context.Context, addr string) (net.Conn, error) {
-				h, p, err := net.SplitHostPort(addr)
-				if err != nil {
-					return nil, err
-				}
-				return method.Dial(ctx, h, p)
-			}})
-		}
+		legs = append(legs, wsLeg{suffix: " +anti-DPI", method: "local anti-DPI rotation", dial: viaLocal})
 	}
 	var out []wsCarrier
 	o := b.opts

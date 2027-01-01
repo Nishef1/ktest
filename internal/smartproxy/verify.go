@@ -96,7 +96,7 @@ func fetchThrough(parent context.Context, address, target string) AddressVerdict
 				unreachable.Store(true)
 				return nil, err
 			}
-			return &windscribeHelloConn{Conn: raw, send: SendNewerRecord}, nil
+			return &shapedHelloConn{Conn: raw, send: SendNewerRecord}, nil
 		},
 	}
 	silence := time.AfterFunc(2*verifySilence, cancel)

@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/Nishef1/ktest/internal/smartproxy"
 )
 
 func TestWindscribeCoverageKeepsCanceledAndReplyOnlyVariantsAvailable(t *testing.T) {
@@ -67,30 +65,6 @@ func TestWindscribeCatalogGapNeverReportsExhaustedCoverage(t *testing.T) {
 	(&wsProgressView{t: plainTerm(&out)}).show(s, true)
 	if strings.Contains(out.String(), "pass is exhausted") || !strings.Contains(out.String(), "discovery incomplete") {
 		t.Fatalf("misleading report with an unknown provider node: %s", out.String())
-	}
-}
-
-func TestWindscribeInventoryNamesEveryMethodAndExcludesRawVPN(t *testing.T) {
-	b := newWSBridge(wsOptions{direct: true, sni: "example.com", serverIP: "198.51.100.10"}, nil, nil, func(string, ...any) {})
-	b.methods = func() []smartproxy.WindscribeMethod {
-		return []smartproxy.WindscribeMethod{{Name: "ByeDPI A"}, {Name: "ByeDPI B"}, {Name: "TLS cut", TLSOnly: true}, {Name: "IPv6 cut", TLSOnly: true, IPv6Only: true}}
-	}
-	seen := make(map[string]int)
-	for _, c := range b.carriersFor("203.0.113.100") {
-		seen[c.method]++
-		if strings.HasPrefix(c.name, "raw OpenVPN") {
-			t.Fatalf("raw OpenVPN should never be queued: %+v", c)
-		}
-	}
-	for _, method := range []string{"direct", "ByeDPI A", "ByeDPI B", "TLS cut"} {
-		if seen[method] == 0 {
-			t.Fatalf("method hidden from coverage: %s", method)
-		}
-	}
-	b.registerCarriers("203.0.113.100:443", "203.0.113.100", b.carriersFor("203.0.113.100"))
-	s := b.progressSnapshot("203.0.113.100:443")
-	if seen["IPv6 cut"] != 0 || len(s.inapplicable) != 1 || s.inapplicable[0] != "IPv6 cut" {
-		t.Fatal("IPv6 incompatibility was hidden or counted as an IPv4 trial")
 	}
 }
 
@@ -183,15 +157,14 @@ func TestWindscribeSummaryRetainsFullMethodDetails(t *testing.T) {
 	v := &wsProgressView{t: plainTerm(&out)}
 	snapshot := wsProgressSnapshot{
 		key: "203.0.113.100:443", total: 2, tried: 1, remaining: 1,
-		methods:      []wsMethodProgress{{name: "ByeDPI", tried: 1, total: 2, last: "TLS reset"}},
-		inapplicable: []string{"IPv6-only"},
+		methods: []wsMethodProgress{{name: "ByeDPI", tried: 1, total: 2, last: "TLS reset"}},
 	}
 	v.show(snapshot, true)
 	if strings.Contains(out.String(), "TLS reset") {
 		t.Fatal("live feed printed the full method table")
 	}
 	v.summary(snapshot)
-	if !strings.Contains(out.String(), "ByeDPI: 1/2 checked | 0 live | 0 failed | 0 replied | TLS reset") || !strings.Contains(out.String(), "Not applicable to IPv4") {
+	if !strings.Contains(out.String(), "ByeDPI: 1/2 checked | 0 live | 0 failed | 0 replied | TLS reset") {
 		t.Fatalf("final summary lost diagnostic detail: %s", out.String())
 	}
 }

@@ -22,11 +22,10 @@ type wsCarrierProgress struct {
 func (p *wsCarrierProgress) needsTrial() bool { return p.failures == 0 && p.selected == 0 }
 
 type wsTargetProgress struct {
-	location     string
-	inventory    []string
-	paths        map[string]*wsCarrierProgress
-	inapplicable []string
-	seq          uint64 // event ordering independent of Windows wall-clock granularity
+	location  string
+	inventory []string
+	paths     map[string]*wsCarrierProgress
+	seq       uint64 // event ordering independent of Windows wall-clock granularity
 }
 
 type wsMethodProgress struct {
@@ -49,19 +48,10 @@ type wsProgressSnapshot struct {
 	methods                                                []wsMethodProgress
 	incomplete                                             bool
 	mappingReason                                          string
-	inapplicable                                           []string
 }
 
 func (b *wsBridge) registerCarriers(key, host string, carriers []wsCarrier) {
 	var labels []string
-	var inapplicable []string
-	if b.methods != nil {
-		for _, method := range b.methods() {
-			if method.IPv6Only {
-				inapplicable = append(inapplicable, method.Name)
-			}
-		}
-	}
 	if matches := b.catalog.matches(host); len(matches) > 0 {
 		for _, label := range []string{matches[0].node.Country, matches[0].node.Group} {
 			if label != "" {
@@ -80,13 +70,15 @@ func (b *wsBridge) registerCarriers(key, host string, carriers []wsCarrier) {
 		b.targets[key] = target
 	}
 	target.location = strings.Join(labels, " / ")
-	target.inapplicable = inapplicable
 	target.inventory = nil
 	for _, carrier := range carriers {
 		target.inventory = append(target.inventory, carrier.name)
 		p := target.paths[carrier.name]
 		if p == nil {
 			p = &wsCarrierProgress{last: "not tried"}
+			if b.tried.failed(key, carrier.name) {
+				p.failures, p.last = 1, "failed earlier"
+			}
 			target.paths[carrier.name] = p
 		}
 		p.method, p.entry = carrier.method, carrier.addr
@@ -125,6 +117,7 @@ func (b *wsBridge) carrierProgress(key, name, outcome string) {
 				p.replies++
 				p.last = "OpenVPN reply; VPN unverified"
 			default:
+				b.tried.add(key, name)
 				p.failures++
 				p.failureStage = strings.TrimSpace(strings.SplitN(outcome, ":", 2)[0])
 				p.last = outcome
@@ -144,7 +137,6 @@ func (b *wsBridge) progressSnapshot(key string) wsProgressSnapshot {
 		return s
 	}
 	s.location = target.location
-	s.inapplicable = append([]string(nil), target.inapplicable...)
 	rows := make(map[string]*wsMethodProgress)
 	now := time.Now()
 	var currentSeq, latestSeq uint64
@@ -409,9 +401,6 @@ func wsPanelLines(s wsProgressSnapshot, width int) []string {
 			lines = append(lines, line)
 		}
 	}
-	if len(s.inapplicable) > 0 {
-		lines = append(lines, fmt.Sprintf("%d IPv6-only methods excluded from this IPv4 target", len(s.inapplicable)))
-	}
 	lines = append(lines, "Checked = failed or selected; only Windscribe confirms the VPN.")
 	lines = append(lines, "Left includes canceled/unselected variants; it is not a failure count.")
 	return lines
@@ -493,9 +482,6 @@ func (v *wsProgressView) summary(s wsProgressSnapshot) {
 	} else if s.cooling > 0 {
 		lines = append(lines, "Recovery cooldown: "+s.retryAfter.Round(time.Second).String())
 	}
-	if len(s.inapplicable) > 0 {
-		lines = append(lines, "Not applicable to IPv4: "+strings.Join(s.inapplicable, "; "))
-	}
 	lines = append(lines, "Checked = transport failure or selected OpenVPN reply, not VPN success; only Windscribe confirms its VPN.")
 	v.t.Box(title, k, lines)
 }
@@ -509,6 +495,9 @@ func (b *wsBridge) reportProgress() {
 		keys = append(keys, key)
 	}
 	successes := append([]wsConfirmation(nil), b.confirmations...)
+	if err := b.tried.save(); err != nil && b.view != nil {
+		b.view.t.Line(toneWarn, "Windscribe test progress not saved: %v", err)
+	}
 	b.mu.Unlock()
 	sort.Strings(keys)
 

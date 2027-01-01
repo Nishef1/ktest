@@ -41,7 +41,7 @@ func probeShape(ctx context.Context, host, address string, shape Shape) error {
 		return fmt.Errorf("%w: %v", errAddressUnreachable, err)
 	}
 	defer raw.Close()
-	conn := tls.Client(&windscribeHelloConn{Conn: raw, send: shape.send}, &tls.Config{ServerName: host, NextProtos: []string{"h2", "http/1.1"}})
+	conn := tls.Client(&shapedHelloConn{Conn: raw, send: shape.send}, &tls.Config{ServerName: host, NextProtos: []string{"h2", "http/1.1"}})
 	return conn.HandshakeContext(ctx)
 }
 

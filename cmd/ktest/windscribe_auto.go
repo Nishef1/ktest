@@ -44,7 +44,6 @@ func newWindscribeAuto(ctx context.Context, o connectOptions, proxy *smartproxy.
 	options := o.ws
 	options.zapret = ""
 	bridge := newWSBridge(options, site, report, logf)
-	bridge.methods = proxy.WindscribeMethods
 	bridge.carrierLocal = proxy.DialWindscribeCarrier
 	bridge.catalog = newWSNodeCatalog()
 	bridge.cut = loadCutMemory(filepath.Join(o.base, "cache", "windscribe-cut.json"), networkSignature(ctx))

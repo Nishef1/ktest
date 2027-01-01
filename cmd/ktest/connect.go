@@ -1155,6 +1155,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 				windscribeBridge = bridge
 				bridge.note = func(f string, a ...any) { t.Line(toneInfo, f, a...) }
 				bridge.cut = loadCutMemory(filepath.Join(o.base, "cache", "windscribe-cut.json"), networkSignature(ctx))
+				bridge.tried = loadTriedMemory(filepath.Join(o.base, "cache", "windscribe-tried.json"), networkSignature(ctx))
 				if rescueAllowed {
 					rescue, stopRescue, err := startWindscribeRescue(ctx, o, ups, cfg, t)
 					if err != nil {
@@ -1165,7 +1166,6 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 					}
 				}
 				bridge.historyPath = filepath.Join(o.base, "cache", "windscribe-method-history.jsonl")
-				bridge.methods = proxy.WindscribeMethods
 				bridge.view = &wsProgressView{t: t, verbose: o.verbose}
 				bridge.onProgress = func(key string, force bool) {
 					select {
