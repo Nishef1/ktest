@@ -514,12 +514,13 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
             row.mode == SERVER_MODE && !servers.supported ->
                 servers.error = "Your own servers need a 64-bit ARM phone. This device cannot connect to them."
             offline -> choose(row.mode, method)
-            linkState == LinkState.Active && !connectBlocked && !(row.mode == modeId && method == nativeMethod) -> {
+            row.mode == modeId && method == nativeMethod -> Unit
+            (linkState == LinkState.Active || linkState == LinkState.Connecting) && !connectBlocked -> {
                 choose(row.mode, method)
                 onPower()
-                switching = true
+                switching = disconnecting
             }
-            linkState != LinkState.Active -> servers.error = "Wait for the current task to finish, then choose again."
+            else -> servers.error = "Wait for the current task to finish, then choose again."
         }
     }
     val shownMethod = proxySnapshot.activeSettings?.requestedMethod ?: nativeMethod
