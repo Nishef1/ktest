@@ -169,6 +169,7 @@ func startWindscribeRescue(ctx context.Context, o connectOptions, routes []smart
 	if err != nil {
 		return nil, nil, err
 	}
+	unpin := keepWARPDirect(&o, t)
 	_, stop := startWarp(ctx, o, proxy, newTerm(io.Discard))
 	watch, cancel := context.WithCancel(ctx)
 	go func() {
@@ -176,5 +177,5 @@ func startWindscribeRescue(ctx context.Context, o connectOptions, routes []smart
 			t.Line(toneOK, "WARP carrier ready for Windscribe")
 		}
 	}()
-	return dialWhenExitWorks(proxy, func() {}), func() { cancel(); stop() }, nil
+	return dialWhenExitWorks(proxy, func() {}), func() { cancel(); stop(); unpin() }, nil
 }

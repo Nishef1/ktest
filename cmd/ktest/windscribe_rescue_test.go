@@ -92,43 +92,58 @@ func TestACutLineUsesWARPAndFallsBackToAntiDPI(t *testing.T) {
 	}
 }
 
-type fakeSwitch struct {
-	allowed  atomic.Int32
-	released atomic.Bool
-}
+type fakeSwitch struct{ blocked *atomic.Int32 }
 
-func (f *fakeSwitch) AllowInterface(int) error { f.allowed.Add(1); return nil }
-func (f *fakeSwitch) Release()                 { f.released.Store(true) }
+func (f *fakeSwitch) AllowInterface(int) error { return nil }
+func (f *fakeSwitch) Release()                 { f.blocked.Add(-1) }
 
-func TestKillSwitchStaysOnUntilKtestStops(t *testing.T) {
-	var online atomic.Bool
-	var engaged atomic.Int32
-	guard := &fakeSwitch{}
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		watchKillSwitch(ctx, newTerm(io.Discard), func() []int {
-			if online.Load() {
-				return []int{7}
+func TestKillSwitchBlocksOtherAppsOnlyWhenItShould(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		full                 bool
+		blockedWhileUp       bool
+		blockedAfterSettling bool
+	}{{"full VPN", true, true, true}, {"split tunneling", false, false, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var online atomic.Bool
+			var blocked atomic.Int32
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				watchKillSwitch(ctx, newTerm(io.Discard), vpnState{
+					tunnels: func() []int {
+						if online.Load() {
+							return []int{7}
+						}
+						return nil
+					},
+					full:   func([]int) bool { return tc.full },
+					engage: func() (killSwitch, error) { blocked.Add(1); return &fakeSwitch{blocked: &blocked}, nil },
+					tick:   5 * time.Millisecond, settle: 50 * time.Millisecond,
+				})
+			}()
+			expect := func(when string, want bool) {
+				t.Helper()
+				time.Sleep(200 * time.Millisecond)
+				if got := blocked.Load() == 1; got != want || blocked.Load() > 1 {
+					t.Fatalf("%s: blocked=%v (%d)", when, got, blocked.Load())
+				}
 			}
-			return nil
-		}, func() (killSwitch, error) { engaged.Add(1); return guard, nil })
-	}()
-	time.Sleep(700 * time.Millisecond)
-	if engaged.Load() != 0 {
-		t.Fatal("apps were blocked before the first connection")
-	}
-	online.Store(true)
-	time.Sleep(800 * time.Millisecond)
-	online.Store(false)
-	time.Sleep(800 * time.Millisecond)
-	if engaged.Load() != 1 || guard.allowed.Load() == 0 || guard.released.Load() {
-		t.Fatal("the block did not survive the drop")
-	}
-	cancel()
-	<-done
-	if !guard.released.Load() {
-		t.Fatal("the block stayed after ktest stopped")
+			expect("before the first connection", false)
+			online.Store(true)
+			expect("while connected", tc.blockedWhileUp)
+			online.Store(false)
+			expect("after a drop", true)
+			online.Store(true)
+			expect("after reconnecting", tc.blockedAfterSettling)
+			online.Store(false)
+			expect("after the second drop", true)
+			cancel()
+			<-done
+			if blocked.Load() != 0 {
+				t.Fatal("the block stayed after ktest stopped")
+			}
+		})
 	}
 }

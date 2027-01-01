@@ -1231,10 +1231,16 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		currentExitStatus, stopWarp = startServer(ctx, o, proxy, t)
 	} else if o.mode == ModeWindscribe {
 		warpNote = "disabled: local anti-DPI only; Psiphon/Aether/WARP/Tor and foreign exits prohibited"
+		if rescueAllowed {
+			warpNote = "WARP stands by for Windscribe servers this line cuts"
+		}
 		stopWarp = func() {}
 	} else if o.mode == ModeBalanced || o.mode == ModeFast {
 		currentExitStatus, stopWarp = startWarpOnDemand(ctx, o, proxy, t, exitDemand)
 	} else {
+		if o.mode == ModeWindscribeAether {
+			defer keepWARPDirect(&o, t)()
+		}
 		currentExitStatus, stopWarp = startWarp(ctx, o, proxy, t, monitor)
 	}
 	defer stopWarp()

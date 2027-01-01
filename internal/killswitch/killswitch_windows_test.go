@@ -3,6 +3,7 @@ package killswitch
 import (
 	"context"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -81,5 +82,38 @@ func TestShortWindowsPathsAreResolved(t *testing.T) {
 	}
 	if got := fullPath(short); got != want {
 		t.Fatalf("%s is not %s", got, want)
+	}
+}
+
+func TestTheRealNetworkIsFoundBehindAVPN(t *testing.T) {
+	gateway, index, err := directGateway()
+	if err != nil {
+		t.Skip(err)
+	}
+	adapter, err := net.InterfaceByIndex(index)
+	if err != nil || virtualAdapter(adapter.Name) || !gateway.Is4() {
+		t.Fatal(gateway, adapter, err)
+	}
+	if CarriesEverything(nil) {
+		t.Fatal("no tunnel carries everything")
+	}
+}
+
+func TestDirectRouteIsAddedAndRemoved(t *testing.T) {
+	if os.Getenv("KTEST_KILLSWITCH_TEST") == "" {
+		t.Skip("set KTEST_KILLSWITCH_TEST=1 on a disposable Windows machine")
+	}
+	destination := netip.MustParsePrefix("203.0.113.0/24")
+	undo, err := KeepDirect(destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, index, err := directGateway()
+	if err != nil || !hasRoute(destination, index) {
+		t.Fatal("the route is missing", err)
+	}
+	undo()
+	if hasRoute(destination, index) {
+		t.Fatal("the route stayed")
 	}
 }
