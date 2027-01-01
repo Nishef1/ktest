@@ -497,6 +497,10 @@ func localPorts(count int) ([]int, error) {
 }
 
 func startServerCore(ctx context.Context, nativeDir, privateDir string, entries []serverlist.Entry, shield bool) (*serverCore, error) {
+	return runServerCore(ctx, nativeDir, privateDir, entries, shield, knownTechniques(privateDir, entries))
+}
+
+func runServerCore(ctx context.Context, nativeDir, privateDir string, entries []serverlist.Entry, shield bool, techniques map[string]serverlist.Technique) (*serverCore, error) {
 	if !realPrivateDirectory(privateDir) {
 		return nil, errors.New("custom servers need an app-private directory")
 	}
@@ -509,7 +513,8 @@ func startServerCore(ctx context.Context, nativeDir, privateDir string, entries 
 		return nil, err
 	}
 	options, reasons := serverOptions(ctx, privateDir, entries, shield)
-	relayed, relays, err := relayWireGuard(entries, options.Addresses)
+	options.Techniques = techniques
+	relayed, relays, err := relayWireGuard(entries, options.Addresses, techniques)
 	if err != nil {
 		return nil, err
 	}
@@ -574,7 +579,6 @@ func startServerCore(ctx context.Context, nativeDir, privateDir string, entries 
 		conn, err := (&net.Dialer{Timeout: 300 * time.Millisecond}).DialContext(ready, "tcp4", core.address(len(ports)-1))
 		if err == nil {
 			_ = conn.Close()
-			relays.settle(ctx, entries, core.address)
 			return core, nil
 		}
 		select {

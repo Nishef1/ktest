@@ -83,7 +83,7 @@ func startChain(ctx context.Context, opts nativeOptions, chain serverlist.Chain)
 		for from > 0 && chain.Servers[from-1].Protocol != "ssh" {
 			from--
 		}
-		core, err := startServerCore(ctx, opts.libraryDir, opts.privateDir, []serverlist.Entry{{Servers: chain.Servers[from : last+1], Upstream: upstream, Carrier: carried}}, shield)
+		core, err := startAdaptiveCore(ctx, opts.libraryDir, opts.privateDir, serverlist.Entry{Servers: chain.Servers[from : last+1], Upstream: upstream, Carrier: carried}, shield)
 		if err != nil {
 			return nil, err
 		}

@@ -30,25 +30,24 @@ type flow struct {
 type Relay struct {
 	local  *net.UDPConn
 	server netip.AddrPort
-	rotate atomic.Bool
+	stun   bool
+	rotate bool
 	client atomic.Pointer[netip.AddrPort]
 	mu     sync.Mutex
 	flows  []*flow
 	closed bool
 }
 
-func Start(server netip.AddrPort) (*Relay, error) {
+func Start(server netip.AddrPort, stun, rotate bool) (*Relay, error) {
 	local, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		return nil, err
 	}
 	_ = local.SetReadBuffer(1 << 21)
-	r := &Relay{local: local, server: netip.AddrPortFrom(server.Addr().Unmap(), server.Port())}
+	r := &Relay{local: local, server: netip.AddrPortFrom(server.Addr().Unmap(), server.Port()), stun: stun, rotate: rotate}
 	go r.forward()
 	return r, nil
 }
-
-func (r *Relay) Rotate() { r.rotate.Store(true) }
 
 func (r *Relay) Port() int { return r.local.LocalAddr().(*net.UDPAddr).Port }
 
@@ -76,7 +75,7 @@ func (r *Relay) forward() {
 			continue
 		}
 		r.client.Store(&from)
-		if current == nil || r.rotate.Load() && sent+int(current.received.Load()) >= flowBudget {
+		if current == nil || r.rotate && sent+int(current.received.Load()) >= flowBudget {
 			if next, err := r.open(); err == nil {
 				current, sent = next, 0
 			}
@@ -106,9 +105,11 @@ func (r *Relay) open() (*flow, error) {
 		return nil, errors.New("not a UDP socket")
 	}
 	_ = conn.SetReadBuffer(1 << 18)
-	if _, err := conn.WriteToUDPAddrPort(bindingRequest(), r.server); err != nil {
-		_ = conn.Close()
-		return nil, err
+	if r.stun {
+		if _, err := conn.WriteToUDPAddrPort(bindingRequest(), r.server); err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -3,6 +3,7 @@ package serverlist
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -24,6 +25,7 @@ type Options struct {
 	FragmentLength   string
 	FragmentInterval string
 	AntiDPI          bool
+	Techniques       map[string]Technique
 	Reached          map[string]netip.AddrPort
 	SystemCA         bool
 }
@@ -253,7 +255,7 @@ func ChainConfig(entries []Entry, ports []int, o Options) ([]byte, error) {
 		DNS:     &dnsSection{Hosts: map[string][]string{}, Servers: o.DNS},
 		Routing: routing{DomainStrategy: "AsIs"},
 	}
-	shields := map[string]bool{}
+	shields := map[string]outbound{}
 	for i, entry := range entries {
 		if ports[i] < 1 || ports[i] > 65535 {
 			return nil, errors.New("invalid local port")
@@ -286,13 +288,13 @@ func ChainConfig(entries []Entry, ports []int, o Options) ([]byte, error) {
 			if err != nil {
 				return nil, err
 			}
-			if kind := server.Shield(); o.AntiDPI && next == "" && kind != "" {
-				shield := shieldOutbound(kind)
+			if kind := server.Shield(); o.AntiDPI && next == "" && kind != "" && o.Techniques[server.ID] != TechniquePlain {
+				shield := shieldOutbound(kind, o.Techniques[server.ID])
 				if built.Stream == nil {
 					built.Stream = &stream{Network: "tcp", Security: "none"}
 				}
 				built.Stream.Sockopt = &sockopt{DialerProxy: shield.Tag}
-				shields[shield.Tag] = true
+				shields[shield.Tag] = shield
 			}
 			root.Outbounds = append(root.Outbounds, built)
 			if server.Protocol == "wireguard" && hop == 0 {
@@ -328,10 +330,8 @@ func ChainConfig(entries []Entry, ports []int, o Options) ([]byte, error) {
 	if len(root.DNS.Hosts) == 0 && len(root.DNS.Servers) == 0 {
 		root.DNS = nil
 	}
-	for _, kind := range []string{ShieldHello, ShieldSplit, ShieldNoise} {
-		if shields[kind] {
-			root.Outbounds = append(root.Outbounds, shieldOutbound(kind))
-		}
+	for _, tag := range slices.Sorted(maps.Keys(shields)) {
+		root.Outbounds = append(root.Outbounds, shields[tag])
 	}
 	if o.Fragment {
 		root.Outbounds = append(root.Outbounds, outbound{Tag: fragmentTag, Protocol: "freedom", Settings: outboundSettings{
