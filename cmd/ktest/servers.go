@@ -53,9 +53,13 @@ func hopOptions(o connectOptions, mode, method, listen string) (connectOptions, 
 	hop.serverStore = o.serverStore
 	hop.hop, hop.noHTTP, hop.tun, hop.listen = true, true, false, listen
 	hop.masqueSNI, hop.aetherHandshakeVia, hop.aetherNAT64 = o.masqueSNI, o.aetherHandshakeVia, o.aetherNAT64
+	hop.aetherFingerprint, hop.aetherFragment, hop.aetherOpener = o.aetherFingerprint, o.aetherFragment, o.aetherOpener
+	hop.aetherGoolExitLoc, hop.aetherRouteOptions, hop.psiphonCountry = o.aetherGoolExitLoc, o.aetherRouteOptions, o.psiphonCountry
+	hop.warm = o.warm
 	switch ConnectionMode(mode) {
 	case ModeAether:
 		hop.mode = ModeAether
+		hop.aetherMethod = o.aetherMethod
 		if method != "" && method != "auto" {
 			hop.aetherMethod = method
 		}

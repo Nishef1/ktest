@@ -90,6 +90,11 @@ func TestChainStartsOnlyWithModesThisComputerHas(t *testing.T) {
 			t.Fatalf("%s: %v %+v", mode, err, hop)
 		}
 	}
+	base.aetherMethod, base.aetherGoolExitLoc, base.warm = "gool-h3", "NL", &warmExits{}
+	saved, err := hopOptions(base, "aether", "auto", "127.0.0.1:45991")
+	if err != nil || saved.aetherMethod != "gool-h3" || saved.aetherGoolExitLoc != "NL" || saved.warm != base.warm {
+		t.Fatalf("a chain through WARP forgot the saved Aether choices: %v %+v", err, saved)
+	}
 	if _, err := hopOptions(base, "mozilla", "auto", "127.0.0.1:45991"); err == nil {
 		t.Fatal("mozilla is not available on Windows")
 	}

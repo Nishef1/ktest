@@ -305,6 +305,7 @@ func (t *terminal) run(job func(ctx context.Context), lines ...<-chan string) (a
 }
 
 func (t *terminal) tool(in *input, job func(ctx context.Context)) bool {
+	t.options.warm.drop()
 	alive, finished := t.run(job, in.enter())
 	if !alive {
 		return false
@@ -419,6 +420,8 @@ func runInteractive(in io.Reader, out io.Writer, base string) int {
 func runInteractiveWith(in io.Reader, out io.Writer, base string, interrupts <-chan os.Signal) int {
 	defer reapTracked()
 	settings, path, options, err := loadPreferences(base)
+	options.warm = &warmExits{}
+	defer options.warm.drop()
 	t := &terminal{ui: newTerm(out), settings: settings, settingsFile: path, options: options}
 	defer t.ui.leaveMenu()
 	if err != nil {

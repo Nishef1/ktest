@@ -11,7 +11,10 @@ import (
 	"strings"
 )
 
-const defaultWireGuardMTU = 1280
+const (
+	defaultWireGuardMTU = 1280
+	chainedWireGuardMTU = 1160
+)
 
 func wireGuardKey(raw string) (string, error) {
 	raw = strings.ReplaceAll(strings.TrimSpace(raw), " ", "+")

@@ -581,7 +581,7 @@ func TestEnterKeepsItsMeaningInMenus(t *testing.T) {
 	s.send("5")
 	s.waitFor("Windscribe >", 1)
 	s.send("")
-	s.waitFor("Select 1-6, or 0", 1)
+	s.waitFor("Select 1-7, or 0", 1)
 	s.send("0")
 	s.waitFor("Select >", 2)
 	s.send("0")

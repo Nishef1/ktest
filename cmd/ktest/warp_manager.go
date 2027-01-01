@@ -289,7 +289,7 @@ func (m *warpManager) run(ctx context.Context) {
 	ended := make(chan *warpFound, maxExits)
 	stopAll := func() {
 		for _, w := range active {
-			w.rc.stop()
+			m.retireOnStop(w)
 		}
 		for _, w := range active {
 			if w.unregistered != nil {
@@ -439,6 +439,17 @@ func (m *warpManager) search(ctx context.Context, active map[string]*warpFound) 
 	if limit <= 0 {
 		return nil
 	}
+	var results []measuredAetherExit
+	if len(active) == 0 {
+		results = m.adoptWarm(ctx)
+	}
+	if results == nil {
+		results = m.discover(ctx, active, limit)
+	}
+	return m.publish(ctx, results)
+}
+
+func (m *warpManager) discover(ctx context.Context, active map[string]*warpFound, limit int) []measuredAetherExit {
 	history, _ := cachedNetwork(m.network, m.core)
 	indices := m.orderedCandidateIndices(active, history)
 	if len(indices) == 0 {
@@ -460,8 +471,11 @@ func (m *warpManager) search(ctx context.Context, active map[string]*warpFound) 
 		}
 	}
 	searchCtx, stopSearch := context.WithTimeout(ctx, m.searchBudget(indices))
-	results := m.compare(searchCtx, limit, false, indices)
-	stopSearch()
+	defer stopSearch()
+	return m.compare(searchCtx, limit, false, indices)
+}
+
+func (m *warpManager) publish(ctx context.Context, results []measuredAetherExit) []*warpFound {
 	var found []*warpFound
 	for i, r := range results {
 		select {
@@ -544,6 +558,9 @@ func (m *warpManager) startProfile(ctx context.Context, i int, p aetherProfile) 
 	processCtx := m.processCtx
 	if processCtx == nil {
 		processCtx = ctx
+	}
+	if m.keepsWarm(p) {
+		processCtx = context.WithoutCancel(processCtx)
 	}
 	cctx, cancel := context.WithCancel(processCtx)
 	rc := &runningCore{cancel: cancel, done: make(chan struct{})}

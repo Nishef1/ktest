@@ -360,8 +360,12 @@ func (s Server) wireGuard(tag, next string, o Options) (outbound, error) {
 			}
 		}
 	}
+	mtu := s.MTU
+	if next != "" && (mtu == 0 || mtu > chainedWireGuardMTU) {
+		mtu = chainedWireGuardMTU
+	}
 	out := outbound{Tag: tag, Protocol: "wireguard", Settings: outboundSettings{
-		SecretKey: s.Secret, Address: &addresses{local: s.Local}, MTU: s.MTU, Reserved: s.Reserved, NoKernelTun: true, DomainStrategy: strategy,
+		SecretKey: s.Secret, Address: &addresses{local: s.Local}, MTU: mtu, Reserved: s.Reserved, NoKernelTun: true, DomainStrategy: strategy,
 		Peers: []wireGuardPeer{{Endpoint: net.JoinHostPort(address, strconv.Itoa(s.Port)), PublicKey: s.PublicKey, PreShared: s.PreShared,
 			KeepAlive: s.KeepAlive, AllowedIPs: []string{"0.0.0.0/0", "::/0"}}},
 	}}

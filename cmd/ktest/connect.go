@@ -118,6 +118,7 @@ type connectOptions struct {
 	serverStore         string
 	serverAntiDPI       bool
 	hop                 bool
+	warm                *warmExits
 }
 
 // A local MITM CA powers optional website fronting, not WARP/Aether tunnels.
