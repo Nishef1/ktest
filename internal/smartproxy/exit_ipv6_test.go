@@ -149,3 +149,41 @@ func TestAConnectTheExitRefusesIsRemembered(t *testing.T) {
 		t.Fatalf("failure time %v", at)
 	}
 }
+
+func TestAConnectTheExitNeverAnswersFailsCleanly(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				_, _ = io.Copy(io.Discard, conn)
+			}()
+		}
+	}()
+	address := listener.Addr().String()
+	p := exitIPv6Proxy(t, address, false)
+	p.cfg.ConnectTimeout = 15 * time.Millisecond
+	p.ups[0].verifiedUntil.Store(1<<63 - 1)
+	var group sync.WaitGroup
+	for range 16 {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			for range 10 {
+				if conn, err := p.dial(context.Background(), p.ups[0], "silent.example.com", "443"); err == nil {
+					conn.Close()
+					t.Error("a silent exit answered")
+				}
+			}
+		}()
+	}
+	group.Wait()
+}
