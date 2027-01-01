@@ -446,7 +446,7 @@ func (a *automaticExit) run() {
 			continue
 		}
 		name := "Exit: " + r.profile.Label
-		if err := a.proxy.Add(smartproxy.Upstream{Name: name, Addr: r.core.address, Exit: true, AIEligible: foreignRegion(r.checked), Late: true, Rank: 9, TCPOnly: r.profile.Has("--tor-only")}); err != nil {
+		if err := a.proxy.Add(smartproxy.Upstream{Name: name, Addr: r.core.address, Exit: true, IPv6Exit: r.core.warpExit, AIEligible: foreignRegion(r.checked), Late: true, Rank: 9, TCPOnly: r.profile.Has("--tor-only")}); err != nil {
 			r.core.stop()
 			continue
 		}

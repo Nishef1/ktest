@@ -68,6 +68,10 @@ func (p Profile) Has(flag string) bool {
 
 func (p Profile) Psiphon() bool { return p.Has("--psiphon-only") }
 
+func (p Profile) WARPExit() bool {
+	return !p.Psiphon() && !p.Has("--tor-only") && p.ChainFlag() == ""
+}
+
 func (p Profile) ChainFlag() string {
 	switch {
 	case p.Has("--psiphon") && !p.Psiphon():

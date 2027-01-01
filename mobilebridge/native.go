@@ -71,6 +71,7 @@ type nativeCore struct {
 	remote               []netip.Addr
 	address              string
 	method               string
+	warpExit             bool
 	requestedCountry     string
 	tlsSummary           string
 	cancel               context.CancelFunc
@@ -659,7 +660,7 @@ func launchNative(ctx context.Context, mode string, o nativeOptions) (*nativeCor
 	if requestedCountry == "" && (p.Psiphon() || p.ChainFlag() == "--psiphon") {
 		requestedCountry = p.Value("--psiphon-region")
 	}
-	n := &nativeCore{address: address, method: p.Method(), requestedCountry: requestedCountry, tlsSummary: tlsshape.ActiveSummary(p), cancel: cancel, done: make(chan struct{}), log: newStageLog()}
+	n := &nativeCore{address: address, method: p.Method(), warpExit: p.WARPExit(), requestedCountry: requestedCountry, tlsSummary: tlsshape.ActiveSummary(p), cancel: cancel, done: make(chan struct{}), log: newStageLog()}
 	n.log.onPsiphonCountries = func(codes []string) { rememberPsiphonCountries(o.privateDir, codes) }
 	launched = true
 	n.usesExternalCarrier = usesExternalCarrier

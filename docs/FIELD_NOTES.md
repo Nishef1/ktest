@@ -4,6 +4,23 @@ Dated measurements. The filter changes often, so read each entry as true for
 its date and line, not as a property of the network. Add new entries at the top;
 do not edit old ones.
 
+## 2027-01-01, a fixed line: slow IPv4 TCP inside WARP
+
+Measured through a live Aether 2.5.4 MASQUE HTTP/3 tunnel (exit via FRA).
+
+| Destination inside the tunnel | TCP connect |
+| --- | --- |
+| Cloudflare, IPv4 or IPv6 | about 0.1 s |
+| Google, YouTube, Instagram, Telegram, GitHub, Quad9 over IPv4 | 3-11 s, some time out |
+| Google, YouTube, Instagram, Telegram over IPv6 | 0.08-0.2 s |
+| QUIC to Google over IPv4 or IPv6 | about 0.085 s |
+
+ktest gave a connection 5 seconds, so many IPv4 ones failed and video stopped
+until a later attempt got through. Through a WARP exit ktest now asks for the
+destination's IPv6 address first, and allows 15 seconds when it has only IPv4.
+The same test through the new code: YouTube, Google and Instagram in about
+0.2 s with no failures, GitHub (IPv4 only) in 5-11 s.
+
 ## 2027-01-01 00:30, MCI LTE: IPv4 cut on every address, IPv6 whole
 
 No tunnel, a 512 KB range over HTTP/2, TLS record version 0x0304. Three hours

@@ -470,7 +470,7 @@ func (m *warpManager) search(ctx context.Context, active map[string]*warpFound) 
 			continue
 		default:
 		}
-		err := m.proxy.Add(smartproxy.Upstream{Name: "Exit: " + r.p.Label, Addr: fmt.Sprintf("127.0.0.1:%d", r.port), Rank: 5 + i, Exit: true, AIEligible: r.result.State == "verified", Late: !m.o.mode.exitOnly()})
+		err := m.proxy.Add(smartproxy.Upstream{Name: "Exit: " + r.p.Label, Addr: fmt.Sprintf("127.0.0.1:%d", r.port), Rank: 5 + i, Exit: true, IPv6Exit: r.p.WARPExit(), AIEligible: r.result.State == "verified", Late: !m.o.mode.exitOnly()})
 		if err != nil {
 			r.rc.stop()
 			continue

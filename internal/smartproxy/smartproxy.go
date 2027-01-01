@@ -36,6 +36,7 @@ type Upstream struct {
 	// AIEligible means the remote exit IP was independently checked as non-Iran.
 	// An external SOCKS listener opening is not sufficient to set this flag.
 	AIEligible bool
+	IPv6Exit   bool
 	// LocalBypass is reserved for local anti-DPI SOCKS cores that dial the
 	// destination themselves via the user's network, never via a foreign exit.
 	// It is NOT inferred from a loopback address, which can hide a VPN.
@@ -238,46 +239,49 @@ type memo struct {
 }
 
 type Proxy struct {
-	edges           edgePool
-	search          shapeSearch
-	cfg             Config
-	connections     chan struct{}
-	traffic         clientTraffic
-	attemptSlots    chan struct{}
-	mu              sync.Mutex
-	ups             []*upstreamState
-	mem             map[string]*destinationMemory
-	hints           map[string]memo
-	historyUpdates  uint64
-	historyChanged  chan struct{}
-	started         time.Time // do not challenge a cached winner during cold startup
-	lastRecheck     time.Time // cap exploration across all destinations
-	saved           map[string]savedDestination
-	exitGeneration  uint64
-	quicWinners     map[string]savedOpener
-	quicSilent      map[string]time.Time
-	quicAnswered    map[netip.Prefix]bool
-	quicHealth      map[string]quicHealth
-	quicCounts      QUICCounts
-	cutAddresses    map[string]time.Time
-	wholeAddresses  map[string]time.Time
-	ipv6Known       map[string]*ipv6Name
-	ipv6Failures    int
-	ipv6Until       time.Time
-	directIPv6      atomic.Int64
-	directIPv4      atomic.Int64
-	cutting         time.Time
-	verifying       map[string]bool
-	hunting         map[string]bool
-	warmed          map[string]time.Time
-	barren          map[string]time.Time
-	verdicts        chan struct{}
-	verifyTurn      int
-	aiPinned        string          // first working AI exit stays selected until this session ends
-	bootstrapPinned string          // legacy verified foreign-exit dialer; never used for local bypass
-	localAttempts   map[string]memo // last local method attempted per exact host:port
-	priors          map[FailureKind]*familyPrior
-	resolved        resolvedNames
+	edges            edgePool
+	search           shapeSearch
+	cfg              Config
+	connections      chan struct{}
+	traffic          clientTraffic
+	attemptSlots     chan struct{}
+	mu               sync.Mutex
+	ups              []*upstreamState
+	mem              map[string]*destinationMemory
+	hints            map[string]memo
+	historyUpdates   uint64
+	historyChanged   chan struct{}
+	started          time.Time // do not challenge a cached winner during cold startup
+	lastRecheck      time.Time // cap exploration across all destinations
+	saved            map[string]savedDestination
+	exitGeneration   uint64
+	quicWinners      map[string]savedOpener
+	quicSilent       map[string]time.Time
+	quicAnswered     map[netip.Prefix]bool
+	quicHealth       map[string]quicHealth
+	quicCounts       QUICCounts
+	cutAddresses     map[string]time.Time
+	wholeAddresses   map[string]time.Time
+	ipv6Known        map[string]*ipv6Name
+	ipv6Failures     int
+	ipv6Until        time.Time
+	exitIPv6Skip     map[string]time.Time
+	exitIPv6Failures int
+	exitIPv6Until    time.Time
+	directIPv6       atomic.Int64
+	directIPv4       atomic.Int64
+	cutting          time.Time
+	verifying        map[string]bool
+	hunting          map[string]bool
+	warmed           map[string]time.Time
+	barren           map[string]time.Time
+	verdicts         chan struct{}
+	verifyTurn       int
+	aiPinned         string          // first working AI exit stays selected until this session ends
+	bootstrapPinned  string          // legacy verified foreign-exit dialer; never used for local bypass
+	localAttempts    map[string]memo // last local method attempted per exact host:port
+	priors           map[FailureKind]*familyPrior
+	resolved         resolvedNames
 }
 
 func allowedLocalOnly(u Upstream) bool {
@@ -1537,7 +1541,8 @@ func (p *Proxy) dial(ctx context.Context, u *upstreamState, host, port string) (
 	if u.Via != "" {
 		host = u.Via
 	}
-	dctx, cancel := context.WithTimeout(ctx, p.cfg.ConnectTimeout)
+	budget := p.connectBudget(u)
+	dctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	d := net.Dialer{}
 	network, resolver := "tcp", p.cfg.Resolve
@@ -1609,6 +1614,18 @@ func (p *Proxy) dial(ctx context.Context, u *upstreamState, host, port string) (
 			}
 		}
 	}
+	if !pinned {
+		if known, six := p.exitIPv6(dctx, u, name, port, host); six != "" {
+			conn, err := DialVia(dctx, u.Addr, six, port, exitIPv6Budget)
+			if err == nil {
+				p.noteExitIPv6(known, true)
+				return conn, nil
+			}
+			if ctx.Err() == nil {
+				p.noteExitIPv6(known, false)
+			}
+		}
+	}
 	if u.Addr == "" {
 		if u.Dial != nil {
 			return u.Dial(dctx, network, net.JoinHostPort(host, port))
@@ -1621,7 +1638,7 @@ func (p *Proxy) dial(ctx context.Context, u *upstreamState, host, port string) (
 	}
 	stop := context.AfterFunc(dctx, func() { _ = conn.Close() })
 	defer stop()
-	_ = conn.SetDeadline(time.Now().Add(p.cfg.ConnectTimeout))
+	_ = conn.SetDeadline(time.Now().Add(budget))
 	if err := socksConnect(conn, host, port); err != nil {
 		_ = conn.Close()
 		return nil, err

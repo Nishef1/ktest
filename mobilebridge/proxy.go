@@ -577,7 +577,8 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 		upstreams = append(upstreams, smartproxy.Upstream{
 			Name: "Verified " + mode + " SOCKS5", Addr: upstream,
 			Exit: true, AIEligible: foreignRegion(checked), Late: mode == "balanced" || mode == "fast",
-			Rank: 9,
+			IPv6Exit: mode == "aether" && managed != nil && managed.warpExit,
+			Rank:     9,
 		})
 	}
 	settings := currentCoreSettings()
