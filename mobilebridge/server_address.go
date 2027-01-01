@@ -250,7 +250,7 @@ func findAddress(ctx context.Context, dial contextDial, server serverlist.Server
 	first.Wait()
 	rest.Wait()
 	if found.IsValid() {
-		if plan.cdn && smartproxy.CloudflareAddress(found.Addr()) {
+		if plan.cdn && !slices.Contains(plan.own, found) {
 			knownEdges.add(found.Addr())
 		}
 		return found, nil

@@ -92,6 +92,8 @@ type connectOptions struct {
 	exitSocks           string
 	windscribeCLI       string
 	windscribeReconnect bool
+	windscribeWARP      bool
+	killSwitch          bool
 	ws                  wsOptions
 	tun                 bool
 	cert                bool
@@ -127,7 +129,7 @@ func frontingAllowed(mode ConnectionMode) bool {
 func defaultConnectOptions(base string) connectOptions {
 	return connectOptions{
 		server: "auto", serverStore: defaultServerStore(),
-		base: base, mode: ModeBalanced, destinationFamily: "both", listen: connectListenDefault, httpListen: connectHTTPDefault, strategies: 12, windscribeReconnect: false,
+		base: base, mode: ModeBalanced, destinationFamily: "both", listen: connectListenDefault, httpListen: connectHTTPDefault, strategies: 12, windscribeReconnect: false, windscribeWARP: true, killSwitch: true,
 		tun:        runtime.GOOS == "windows",
 		iranDirect: runtime.GOOS == "windows",
 		ws:         wsOptions{direct: true, sni: defaultWindscribeSNIs},
@@ -146,6 +148,8 @@ func connectFlagSet(o *connectOptions) *flag.FlagSet {
 	fs.BoolVar(&o.serverAntiDPI, "server-anti-dpi", o.serverAntiDPI, "server mode: hide the first packets to your server (every type except IKEv2)")
 	fs.StringVar(&o.serverStore, "server-store", o.serverStore, "folder that holds your saved servers")
 	fs.StringVar(&o.windscribeCLI, "windscribe-cli", o.windscribeCLI, "absolute path to Windscribe desktop CLI (auto-detected on Windows)")
+	fs.BoolVar(&o.windscribeWARP, "windscribe-warp", o.windscribeWARP, "mode windscribe: when the line cuts every anti-DPI route, carry Windscribe through WARP")
+	fs.BoolVar(&o.killSwitch, "kill-switch", o.killSwitch, "Windscribe modes on Windows: after the first connection, only ktest and Windscribe may use the internet while the VPN is down (Administrator)")
 	fs.BoolVar(&o.windscribeReconnect, "windscribe-auto-reconnect", o.windscribeReconnect, "opt in to reconnecting Windscribe after confirmed disconnect (off by default; Windscribe normally manages its own retries)")
 	fs.BoolVar(&o.ws.direct, "windscribe-wstunnel", o.ws.direct, "Windscribe mode: race WStunnel and Stealth straight to the Windscribe node with chosen SNIs")
 	fs.StringVar(&o.ws.zapret, "windscribe-zapret", o.ws.zapret, "Windows Windscribe bridge: off, fake, split or combo; automatically use the app's requested node (Administrator)")
@@ -588,6 +592,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		t.Line(toneFail, "Aether to Psiphon forbids external SOCKS exits (-exit-socks)")
 		return 2
 	}
+	rescueAllowed := false
 	if o.mode == ModeWindscribe {
 		if o.exitSocks != "" {
 			t.Line(toneFail, "Windscribe local-only mode forbids external SOCKS exits (-exit-socks)")
@@ -595,6 +600,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		}
 		// Mode policy is non-negotiable. Never load Aether, Psiphon, WARP,
 		// Tor or foreign SOCKS, even when the user enabled them in Setup.
+		rescueAllowed = o.windscribeWARP && !o.noWarp && !o.ws.packetEnabled() && fileOK(aetherBinary(o.base))
 		o.noWarp = true
 	}
 	if o.mode.isWindscribe() && o.tun {
@@ -1115,7 +1121,16 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 			site := func(ctx context.Context, host, port string) (net.Conn, error) {
 				return smartproxy.DialVia(ctx, l.Addr().String(), host, port, 8*time.Second)
 			}
-			httpDial = newWindscribeAuto(ctx, o, proxy, site, cfg).Dial
+			auto := newWindscribeAuto(ctx, o, proxy, site, cfg)
+			if !o.noWarp && fileOK(aetherBinary(o.base)) {
+				auto.bridge.rescue = dialWhenExitWorks(proxy, func() {
+					select {
+					case exitDemand <- struct{}{}:
+					default:
+					}
+				})
+			}
+			httpDial = auto.Dial
 		}
 		if o.mode.isWindscribe() {
 			dial := proxy.DialWindscribeLocal
@@ -1137,6 +1152,17 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 					bridge.packet = newWSPacketDesync(o.base, o.ws.zapret, t.Note)
 				}
 				windscribeBridge = bridge
+				bridge.note = func(f string, a ...any) { t.Line(toneInfo, f, a...) }
+				bridge.cut = loadCutMemory(filepath.Join(o.base, "cache", "windscribe-cut.json"), networkSignature(ctx))
+				if rescueAllowed {
+					rescue, stopRescue, err := startWindscribeRescue(ctx, o, ups, cfg, t)
+					if err != nil {
+						t.Line(toneWarn, "WARP fallback is unavailable: %v", err)
+					} else {
+						defer stopRescue()
+						bridge.rescue = rescue
+					}
+				}
 				bridge.historyPath = filepath.Join(o.base, "cache", "windscribe-method-history.jsonl")
 				bridge.methods = proxy.WindscribeMethods
 				bridge.view = &wsProgressView{t: t, verbose: o.verbose}
@@ -1169,7 +1195,6 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 				// its first CONNECT; scheduling the goroutine is not enough.
 				bridge.catalog.beginFetch()
 				go bridge.catalog.run(ctx, catalogClient, cachePath, logf)
-				bridge.note = func(f string, a ...any) { t.Line(toneInfo, f, a...) }
 				if o.ws.cdnHost != "" && o.ws.cdnEdges == "" {
 					if ips, err := edges.CloudflareCandidates(300); err == nil {
 						ips = withSavedCloudflareEdges(networkSignature(ctx), ips)
@@ -1312,6 +1337,9 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 	}
 	if o.mode.isWindscribe() {
 		pathsDesc = fmt.Sprintf("%d local anti-DPI paths; no plain or foreign exits", len(ups))
+		if rescueAllowed {
+			pathsDesc = fmt.Sprintf("%d local anti-DPI paths; WARP if the line cuts them", len(ups))
+		}
 		if o.mode == ModeWindscribeAether {
 			pathsDesc = "Aether WARP only; no plain/local/Psiphon/Tor fallback"
 		}
@@ -1386,6 +1414,9 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 			t.Note(f, a...)
 		}
 	})
+	if o.mode.isWindscribe() && o.killSwitch {
+		defer startKillSwitch(ctx, o, t)()
+	}
 	feed := &siteEvents{t: t, last: map[string]string{}, failedAt: map[string]time.Time{}, verbose: o.verbose, dropped: &dropped, fronts: frontHistory, windscribe: o.mode.isWindscribe(),
 		filtering: proxy.FilteringSummary}
 	if windscribeBridge != nil {

@@ -47,7 +47,7 @@ const usageText = `ktest: free access toolkit
     -mode psiphon          Aether to Psiphon; Psiphon profiles only
     -mode tor              Aether to Tor; Tor circuit only
     -mode server           your own server (-server ID or auto; -server-anti-dpi)
-    -mode windscribe       carry the Windscribe app (OpenVPN TCP over WStunnel)
+    -mode windscribe       carry the Windscribe app (anti-DPI first, WARP if the line cuts it)
     -mode windscribe-aether carry Windscribe OpenVPN TCP through Aether WARP
     -aether-method auto    choose by saved network measurements; see connect -h
     -tun                   Whole PC TCP (initial Windows default; Administrator)

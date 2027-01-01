@@ -47,6 +47,7 @@ func newWindscribeAuto(ctx context.Context, o connectOptions, proxy *smartproxy.
 	bridge.methods = proxy.WindscribeMethods
 	bridge.carrierLocal = proxy.DialWindscribeCarrier
 	bridge.catalog = newWSNodeCatalog()
+	bridge.cut = loadCutMemory(filepath.Join(o.base, "cache", "windscribe-cut.json"), networkSignature(ctx))
 	cache := filepath.Join(o.base, "cache", "windscribe-nodes.json")
 	bridge.catalog.load(cache)
 	return &windscribeAuto{bridge: bridge, site: site, fetch: func() {

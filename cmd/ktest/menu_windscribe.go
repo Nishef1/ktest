@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strconv"
 	"time"
 )
 
@@ -14,10 +15,16 @@ func (t *terminal) windscribeMenu(base string, in *input) bool {
 			t.ui.Line(toneWarn, "%s", message)
 			message = ""
 		}
-		t.ui.menuOption("1", "Local anti-DPI bridge", "Fixed HTTP 127.0.0.1:10801 · no extra VPN")
-		t.ui.menuOption("2", "Windscribe through Aether", "WARP carries OpenVPN TCP; keep Aether running")
-		t.ui.menuOption("3", "Zapret2 bridge (Windows experimental)", "Detect the node automatically when you click Connect in Windscribe")
-		t.ui.menuOption("4", "Diagnostics and tests", "")
+		t.ui.menuOption("1", "Automatic (recommended)", "Anti-DPI first; WARP when the line cuts it")
+		t.ui.menuOption("2", "Anti-DPI only", "No extra tunnel")
+		t.ui.menuOption("3", "Through Aether", "WARP carries Windscribe from the start")
+		t.ui.menuOption("4", "Zapret2", "Packet tricks; experimental")
+		guard := "Off"
+		if t.options.killSwitch {
+			guard = "On: other apps stay offline if the VPN drops"
+		}
+		t.ui.menuOption("5", "Kill switch", guard)
+		t.ui.menuOption("6", "Tests", "Check routes and the VPN")
 		t.ui.menuOption("0", "Back", backHint)
 		t.ui.Printf("\n  Windscribe > ")
 		answer, ok := in.read()
@@ -28,30 +35,32 @@ func (t *terminal) windscribeMenu(base string, in *input) bool {
 			return true
 		}
 		switch answer {
-		case "1", "2":
+		case "1", "2", "3":
 			mode := ModeWindscribe
-			if answer == "2" {
+			if answer == "3" {
 				mode = ModeWindscribeAether
 			}
-			// Option 1 always means the ordinary local bridge, even when a
-			// packet strategy was previously saved from the CLI.
-			previous := t.options.ws.zapret
+			previous, fallback := t.options.ws.zapret, t.options.windscribeWARP
+			t.options.windscribeWARP = answer != "2"
 			t.options.ws.zapret = ""
 			alive := t.connectFromMenu(base, in, mode)
-			t.options.ws.zapret = previous
+			t.options.ws.zapret, t.options.windscribeWARP = previous, fallback
 			if !alive {
 				return false
 			}
-		case "3":
+		case "4":
 			if !t.windscribeZapretMenu(base, in) {
 				return false
 			}
-		case "4":
+		case "5":
+			t.options.killSwitch = !t.options.killSwitch
+			t.rememberConnect("kill-switch", strconv.FormatBool(t.options.killSwitch))
+		case "6":
 			if !t.windscribeToolsMenu(base, in) {
 				return false
 			}
 		default:
-			message = "Select 1-4, or 0"
+			message = "Select 1-6, or 0"
 		}
 	}
 }
@@ -70,12 +79,9 @@ func (t *terminal) windscribeToolsMenu(base string, in *input) bool {
 			{"2", "Compare WStunnel entries and SNIs", "TLS + WebSocket 101"},
 			{"3", "Compare Stealth entries and SNIs", "TLS only"},
 			{"4", "Compare both transports", "Fixed Windscribe node"},
-			{"5", "Run local bridge / observe VPN", "Real client owns OpenVPN authentication"},
-			{"6", "Compare Aether carrier methods", "3 min · neutral requests"},
-			{"7", "Run Windscribe through Aether", "OpenVPN TCP; explicit extra tunnel"},
-			{"8", "Verify connected VPN data", "System HTTPS + optional app-reported VPN IP"},
-			{"9", "Test own CDN route", "Requires your configured hostname"},
-			{"10", "Zapret2 manual A/B comparison", "Fixed entry/SNI; transport test only"},
+			{"5", "Compare Aether carrier methods", "3 min · neutral requests"},
+			{"6", "Verify connected VPN data", "System HTTPS + optional app-reported VPN IP"},
+			{"7", "Zapret2 manual A/B comparison", "Fixed entry/SNI; transport test only"},
 		} {
 			t.ui.menuOption(row.key, row.name, row.detail)
 		}
@@ -90,22 +96,14 @@ func (t *terminal) windscribeToolsMenu(base string, in *input) bool {
 		}
 		alive := true
 		switch answer {
-		case "10":
+		case "7":
 			alive = t.windscribeZapretTestMenu(base, in)
 		case "2", "3", "4":
 			transport := map[string]string{"2": "wstunnel", "3": "stealth", "4": "both"}[answer]
 			t.settings.Tools.WindscribeTransport = transport
 			t.savePreferences()
 			alive = t.windscribeTestMenu(base, in)
-		case "5", "7":
-			mode := ModeWindscribe
-			if answer == "7" {
-				mode = ModeWindscribeAether
-			}
-			alive = t.connectFromMenu(base, in, mode)
-		case "9":
-			alive = t.cdnScanMenu(in)
-		case "8":
+		case "6":
 			t.ui.Printf("  VPN IP shown in Windscribe app (Enter = measure only; 0 = back) > ")
 			expected, ok := in.read()
 			if !ok {
@@ -122,7 +120,7 @@ func (t *terminal) windscribeToolsMenu(base string, in *input) bool {
 			alive = t.tool(in, func(ctx context.Context) {
 				runWindscribeTestContext(ctx, args, t.ui)
 			})
-		case "1", "6":
+		case "1", "5":
 			t.ui.leaveMenu()
 			alive = t.tool(in, func(ctx context.Context) {
 				if answer == "1" {
@@ -132,7 +130,7 @@ func (t *terminal) windscribeToolsMenu(base string, in *input) bool {
 				}
 			})
 		default:
-			message = "Select 1-10, or 0"
+			message = "Select 1-7, or 0"
 		}
 		if !alive {
 			return false

@@ -63,7 +63,7 @@ var menuSections = []struct {
 		connectItem("2", connectionpolicy.Title(string(ModeFast)), "Faster fallback", ModeFast),
 		{key: "3", name: connectionpolicy.Title(string(ModeAether)), desc: "WARP exit only", mode: ModeAether, action: func(t *terminal, base string, in *input) bool { return t.aetherMenu(base, in) }},
 		connectItem("4", connectionpolicy.Title(string(ModeTor)), "Tor", ModeTor),
-		{key: "5", name: connectionpolicy.Title(string(ModeWindscribe)), desc: "Local bridge / through Aether", mode: ModeWindscribe, action: func(t *terminal, base string, in *input) bool { return t.windscribeMenu(base, in) }},
+		{key: "5", name: connectionpolicy.Title(string(ModeWindscribe)), desc: "Open the Windscribe app; kill switch", mode: ModeWindscribe, action: func(t *terminal, base string, in *input) bool { return t.windscribeMenu(base, in) }},
 		connectItem("6", connectionpolicy.Title(string(ModePsiphon)), "Psiphon", ModePsiphon),
 		{key: "7", name: "My servers", desc: "VLESS, WireGuard, SSH, IKEv2 ...", mode: ModeServer, action: func(t *terminal, base string, in *input) bool { return t.serversMenu(base, in) }},
 	}},
@@ -77,10 +77,9 @@ var menuSections = []struct {
 		{key: "10", name: "Setup", action: func(t *terminal, base string, in *input) bool {
 			return t.setup(base, in)
 		}},
-		{key: "11", name: "CDN scan", action: func(t *terminal, _ string, in *input) bool {
+		{key: "11", name: "CDN scan", desc: "Find the fastest addresses", action: func(t *terminal, _ string, in *input) bool {
 			return t.cdnScanMenu(in)
 		}},
-		{key: "12", name: "Windscribe test", action: func(t *terminal, base string, in *input) bool { return t.windscribeToolsMenu(base, in) }},
 	}},
 }
 
@@ -493,7 +492,7 @@ func runInteractiveWith(in io.Reader, out io.Writer, base string, interrupts <-c
 		}
 		it, found := findItem(line)
 		if !found {
-			t.notice, t.noticeTone = "Unknown option. Use 1-6, 8-12, Enter, or 0.", toneWarn
+			t.notice, t.noticeTone = "Unknown option. Use 1-11, Enter, or 0.", toneWarn
 			continue
 		}
 		if !it.action(t, base, stdin) {

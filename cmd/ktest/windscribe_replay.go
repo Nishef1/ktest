@@ -6,6 +6,8 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
+	"time"
 )
 
 // carrierReplay retains the client stream until a carrier answers. Each
@@ -17,6 +19,7 @@ type carrierReplay struct {
 	base    int64
 	winner  net.Conn
 	changed chan struct{}
+	last    atomic.Int64
 }
 
 const maxCarrierReplay = 1 << 20
@@ -43,7 +46,10 @@ func (r *carrierReplay) isWinner(c net.Conn) bool {
 	return r.winner == c
 }
 
+func (r *carrierReplay) appended() time.Time { return time.Unix(0, r.last.Load()) }
+
 func (r *carrierReplay) append(ctx context.Context, p []byte) error {
+	r.last.Store(time.Now().UnixNano())
 	for {
 		r.mu.Lock()
 		if len(r.data)+len(p) <= maxCarrierReplay {

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,7 +13,7 @@ func (t *terminal) chooseCoverage(in *input) bool {
 	message := ""
 	for {
 		t.ui.menuView()
-		t.ui.Heading("traffic coverage", "Applies to methods 1-4 and 6. Windscribe uses its own VPN.")
+		t.ui.Heading("traffic coverage", "Applies to every method except 5. Windscribe uses its own VPN.")
 		if message != "" {
 			t.ui.Line(toneWarn, "%s", message)
 			message = ""
@@ -91,16 +92,17 @@ func (t *terminal) diagnoseMenu(base string, in *input) bool {
 	message := ""
 	for {
 		t.ui.menuView()
-		t.ui.Heading("diagnostics", "General network or Windscribe.")
+		t.ui.Heading("diagnostics", "Find what stops the connection on this network.")
 		if message != "" {
 			t.ui.Line(toneWarn, "%s", message)
 			message = ""
 		}
-		previous := t.settings.Tools.DiagnosisMode
-		if previous != "2" && previous != "3" && previous != "4" && previous != "5" && previous != "6" {
-			previous = "1"
+		codes := []string{"1", "3", "4", "5", "6"}
+		previous := "1"
+		if at := slices.Index(codes, t.settings.Tools.DiagnosisMode); at >= 0 {
+			previous = strconv.Itoa(at + 1)
 		}
-		t.ui.Printf("   1  General network\n   2  Windscribe prerequisites\n   3  Aether comparison (3 min; low data)\n   4  Aether comparison + small transfer samples\n   5  Saved recommendations for this network\n   6  Deep Aether comparison (8 min; auto-save)\n   0  Back\n\n  Diagnose (Enter = %s) > ", previous)
+		t.ui.Printf("   1  General network\n   2  Aether comparison (3 min; low data)\n   3  Aether comparison + small transfer samples\n   4  Saved recommendations for this network\n   5  Deep Aether comparison (8 min; auto-save)\n   0  Back\n\n  Diagnose (Enter = %s) > ", previous)
 		choice, ok := in.read()
 		if !ok {
 			return false
@@ -111,16 +113,12 @@ func (t *terminal) diagnoseMenu(base string, in *input) bool {
 		if choice == "" {
 			choice = previous
 		}
-		mode := ModeBalanced
-		switch choice {
-		case "1":
-		case "2":
-			mode = ModeWindscribe
-		case "3", "4", "5", "6":
-		default:
-			message = "Select 1-6, or 0"
+		at, err := strconv.Atoi(choice)
+		if err != nil || at < 1 || at > len(codes) {
+			message = "Select 1-5, or 0"
 			continue
 		}
+		choice = codes[at-1]
 		t.settings.Tools.DiagnosisMode = choice
 		t.savePreferences()
 		t.ui.leaveMenu()
@@ -134,7 +132,7 @@ func (t *terminal) diagnoseMenu(base string, in *input) bool {
 			case "5":
 				printSavedAether(ctx, t.ui, t.options)
 			default:
-				runDoctorMode(ctx, t.ui, base, false, mode)
+				runDoctorMode(ctx, t.ui, base, false, ModeBalanced)
 			}
 		}) {
 			return false

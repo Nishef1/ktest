@@ -171,6 +171,8 @@ type wsBridge struct {
 	confirmations []wsConfirmation // append-only CLI-correlated session evidence
 	historyPath   string           // optional local JSONL history, saved at session end
 	startedAt     time.Time
+	rescue        proxyDial
+	cut           *cutMemory
 }
 
 // CLI authentication is attributed only if a single OpenVPN stream is
@@ -449,6 +451,16 @@ func (b *wsBridge) Dial(ctx context.Context, host, port string) (net.Conn, error
 				}
 			}
 			return c, nil, err
+		}
+		if b.rescue == nil {
+			return b.race(ctx, host, port, first, input)
+		}
+		if b.cut.active() {
+			if c, err := b.throughRescue(ctx, host, port, first, input); err == nil {
+				return c, nil, nil
+			} else if b.logf != nil {
+				b.logf("Windscribe %s: WARP carrier unavailable: %v", net.JoinHostPort(host, port), err)
+			}
 		}
 		return b.race(ctx, host, port, first, input)
 	}), nil
@@ -1164,7 +1176,7 @@ func (b *wsBridge) race(ctx context.Context, host, port string, first []byte, in
 		b.logf("Windscribe attempt=%d target=%s carrier=%s session ended after %s, returned=%d bytes, CLI-correlated=%v, upstream-ended=%v (not proof of DPI or per-carrier authentication)", attemptID, key, r.c.name, shortDur(lived), received, confirmed, session.upstreamEnd)
 	}
 	stopClose := context.AfterFunc(live, func() { _ = r.conn.Close() })
-	return &carrierConn{Conn: &prefixConn{Conn: r.conn, pending: r.reply}, cancel: stopLive, stopClose: stopClose, logf: b.logf, name: r.c.name, destination: key, started: time.Now(), onUpstreamEnd: func() {
+	return &carrierConn{Conn: b.watchStall(live, &prefixConn{Conn: r.conn, pending: r.reply}, replay.appended), cancel: stopLive, stopClose: stopClose, logf: b.logf, name: r.c.name, destination: key, started: time.Now(), onUpstreamEnd: func() {
 		b.mu.Lock()
 		session.upstreamEnd = true
 		b.mu.Unlock()
