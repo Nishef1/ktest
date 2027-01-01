@@ -509,7 +509,17 @@ func startServerCore(ctx context.Context, nativeDir, privateDir string, entries 
 		return nil, err
 	}
 	options, reasons := serverOptions(ctx, privateDir, entries, shield)
-	payload, err := serverlist.ChainConfig(entries, ports, options)
+	relayed, relays, err := relayWireGuard(entries, options.Addresses)
+	if err != nil {
+		return nil, err
+	}
+	handedOver := false
+	defer func() {
+		if !handedOver {
+			relays.close()
+		}
+	}()
+	payload, err := serverlist.ChainConfig(relayed, ports, options)
 	if err != nil {
 		return nil, err
 	}
@@ -537,8 +547,10 @@ func startServerCore(ctx context.Context, nativeDir, privateDir string, entries 
 	command.Env = environment
 	command.Stdout = io.MultiWriter(tail, &corelog.Writer{})
 	command.Stderr = command.Stdout
+	handedOver = true
 	go func() {
 		defer close(core.done)
+		defer relays.close()
 		defer func() {
 			_ = os.Remove(config)
 			if certificates != "" {
@@ -562,6 +574,7 @@ func startServerCore(ctx context.Context, nativeDir, privateDir string, entries 
 		conn, err := (&net.Dialer{Timeout: 300 * time.Millisecond}).DialContext(ready, "tcp4", core.address(len(ports)-1))
 		if err == nil {
 			_ = conn.Close()
+			relays.settle(ctx, entries, core.address)
 			return core, nil
 		}
 		select {

@@ -1,5 +1,7 @@
 package serverlist
 
+import "net"
+
 const (
 	ShieldHello = "hello"
 	ShieldSplit = "split"
@@ -24,7 +26,7 @@ func (s Server) CDNTransport() bool {
 
 func (s Server) Shield() string {
 	switch {
-	case s.Protocol == "ikev2":
+	case s.Protocol == "ikev2" || s.Protocol == "wireguard" && net.ParseIP(s.Address).IsLoopback():
 		return ""
 	case s.Protocol == "wireguard" || s.Network == "kcp":
 		return ShieldNoise

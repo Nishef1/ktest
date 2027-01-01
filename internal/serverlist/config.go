@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -351,21 +352,17 @@ func (s Server) wireGuard(tag, next string, o Options) (outbound, error) {
 		}
 		address = found[0].String()
 	}
-	strategy := "ForceIPv4"
-	for _, local := range s.Local {
-		if strings.Contains(local, ":") {
-			strategy = "ForceIPv6v4"
-			if len(s.Local) > 1 {
-				strategy = "ForceIPv4v6"
-			}
-		}
+	locals, strategy := s.Local, "ForceIPv6"
+	isIPv6 := func(local string) bool { return strings.Contains(local, ":") }
+	if four := slices.DeleteFunc(slices.Clone(s.Local), isIPv6); len(four) > 0 {
+		locals, strategy = four, "ForceIPv4"
 	}
 	mtu := s.MTU
 	if next != "" && (mtu == 0 || mtu > chainedWireGuardMTU) {
 		mtu = chainedWireGuardMTU
 	}
 	out := outbound{Tag: tag, Protocol: "wireguard", Settings: outboundSettings{
-		SecretKey: s.Secret, Address: &addresses{local: s.Local}, MTU: mtu, Reserved: s.Reserved, NoKernelTun: true, DomainStrategy: strategy,
+		SecretKey: s.Secret, Address: &addresses{local: locals}, MTU: mtu, Reserved: s.Reserved, NoKernelTun: true, DomainStrategy: strategy,
 		Peers: []wireGuardPeer{{Endpoint: net.JoinHostPort(address, strconv.Itoa(s.Port)), PublicKey: s.PublicKey, PreShared: s.PreShared,
 			KeepAlive: s.KeepAlive, AllowedIPs: []string{"0.0.0.0/0", "::/0"}}},
 	}}
