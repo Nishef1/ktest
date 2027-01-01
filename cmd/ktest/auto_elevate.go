@@ -13,7 +13,7 @@ func autoElevate(args []string) bool {
 	if runtime.GOOS != "windows" || os.Getenv("KTEST_NO_ELEVATE") != "" {
 		return false
 	}
-	if len(args) > 0 && args[0] != "connect" {
+	if len(args) > 0 && args[0] != "connect" && args[0] != "unblock" {
 		return false
 	}
 	if len(args) > 0 && len(args) > 1 && args[1] == elevatedSessionArg {

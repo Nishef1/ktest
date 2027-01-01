@@ -105,6 +105,8 @@ func run(args []string) int {
 		return runConnect(args[1:])
 	case "doctor":
 		return runDoctor(args[1:])
+	case "unblock":
+		return runUnblock(args[1:])
 	case "windscribe-test":
 		return runWindscribeTest(args[1:])
 	case "aether-test":

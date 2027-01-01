@@ -26,6 +26,7 @@ func (t *terminal) windscribeMenu(base string, in *input) bool {
 		t.ui.menuOption("5", "Tests", "Check routes and the VPN")
 		t.ui.menuOption("6", "Aether method", autoIfEmpty(t.options.aetherMethod))
 		t.ui.menuOption("7", "Servers and configs", "Locations and config files")
+		t.ui.menuOption("8", "WireGuard in the Windscribe app", "Open it here; no config or account needed")
 		t.ui.menuOption("0", "Back", backHint)
 		t.ui.Printf("\n  Windscribe > ")
 		answer, ok := in.read()
@@ -68,8 +69,17 @@ func (t *terminal) windscribeMenu(base string, in *input) bool {
 			if !t.windscribeServersMenu(base, in) {
 				return false
 			}
+		case "8":
+			t.ui.leaveMenu()
+			if !t.tool(in, func(ctx context.Context) {
+				if err := unblockWireGuard(ctx, base, t.ui); err != nil {
+					t.ui.Line(toneFail, "%v", err)
+				}
+			}) {
+				return false
+			}
 		default:
-			message = "Select 1-7, or 0"
+			message = "Select 1-8, or 0"
 		}
 	}
 }

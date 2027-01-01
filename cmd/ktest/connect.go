@@ -614,6 +614,20 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 			return 2
 		}
 	}
+	if canUnblockWireGuard(o.mode, o.tun) {
+		helper, stop := context.WithCancel(ctx)
+		finished := make(chan struct{})
+		go func() {
+			defer close(finished)
+			if err := unblockWireGuard(helper, o.base, t); err != nil {
+				t.Line(toneWarn, "WireGuard helper: %v", err)
+			}
+		}()
+		defer func() {
+			stop()
+			<-finished
+		}()
+	}
 	// First use should not require visiting Setup manually. Install only the
 	// pinned native core here, before starting anti-DPI helper processes;
 	// registration itself happens later through the local ByeDPI/Xray/fast
