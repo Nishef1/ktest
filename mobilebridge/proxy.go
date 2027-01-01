@@ -837,7 +837,7 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 		}()
 	}
 	if managed != nil && (mode == "aether" || mode == "psiphon" || mode == "tor") {
-		go superviseNativeLiveness(ctx, managed, mode, managed.verifyExit, func() {
+		go superviseNativeLiveness(ctx, managed, mode, managed.watchProbe, func() {
 			stopFailedProxySession(session, "Native tunnel stopped answering; reconnecting")
 		})
 	}

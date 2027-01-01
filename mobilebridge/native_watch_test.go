@@ -1,6 +1,10 @@
 package mobilebridge
 
 import (
+	"context"
+	"io"
+	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -57,5 +61,50 @@ func TestNativeProbeDue(t *testing.T) {
 		if got := nativeProbeDue(c.signals, now); got != c.want {
 			t.Errorf("%s: got %v want %v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestNativeAliveAsksForOnlyAConnect(t *testing.T) {
+	var asked atomic.Int32
+	var refuse atomic.Bool
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				greeting := make([]byte, 3)
+				request := make([]byte, 10)
+				if _, err := io.ReadFull(conn, greeting); err != nil {
+					return
+				}
+				if _, err := conn.Write([]byte{5, 0}); err != nil {
+					return
+				}
+				if _, err := io.ReadFull(conn, request); err != nil {
+					return
+				}
+				asked.Add(1)
+				code := byte(0)
+				if refuse.Load() {
+					code = 1
+				}
+				_, _ = conn.Write([]byte{5, code, 0, 1, 0, 0, 0, 0, 0, 0})
+			}()
+		}
+	}()
+	if err := nativeAlive(context.Background(), listener.Addr().String()); err != nil || asked.Load() != 1 {
+		t.Fatalf("error %v after %d connects", err, asked.Load())
+	}
+	refuse.Store(true)
+	if err := nativeAlive(context.Background(), listener.Addr().String()); err == nil || asked.Load() != 3 {
+		t.Fatalf("error %v after %d connects", err, asked.Load())
 	}
 }

@@ -844,12 +844,16 @@ class ProxyService : Service() {
         val power = getSystemService(PowerManager::class.java)
         var before: TrafficSample? = null
         var sampledAt = 0L
+        var notified = ""
         while (true) {
             val connected = connectionState in setOf("connected", "limited")
             if (connected) Mobilebridge.setScreenInteractive(power.isInteractive)
             if (!connected || !power.isInteractive) {
                 before = null
-                if (!connected) mutableTraffic.value = TrafficSample()
+                if (!connected) {
+                    mutableTraffic.value = TrafficSample()
+                    notified = ""
+                }
             } else {
                 val now = SystemClock.elapsedRealtime()
                 val sample = nextTraffic(before, Mobilebridge.proxyDownloadedBytes(),
@@ -859,8 +863,11 @@ class ProxyService : Service() {
                 val silent = !Mobilebridge.tunnelAnswering()
                 val silenceChanged = mutableSnapshot.value.tunnelSilent != silent
                 if (silenceChanged) mutableSnapshot.update { it.copy(tunnelSilent = silent) }
-                if (mutableTraffic.value != sample || silenceChanged) {
-                    mutableTraffic.value = sample
+                if (mutableTraffic.value != sample) mutableTraffic.value = sample
+                val shown = listOf(sample.down, sample.up, sample.downRate, sample.upRate)
+                    .joinToString("|") { formatBytes(it) }
+                if (shown != notified || silenceChanged) {
+                    notified = shown
                     withContext(Dispatchers.Main) {
                         if (wanted && !stopping && connectionState in setOf("connected", "limited")) {
                             getSystemService(NotificationManager::class.java)
@@ -869,7 +876,7 @@ class ProxyService : Service() {
                     }
                 }
             }
-            delay(2_000L)
+            delay(if (power.isInteractive) 2_000L else 6_000L)
         }
     }
 }
