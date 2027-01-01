@@ -1,6 +1,7 @@
 package tlsshape
 
 import (
+	"cmp"
 	"sort"
 	"strconv"
 	"strings"
@@ -54,8 +55,8 @@ func applyWithPolicy(profiles []aether.Profile, o Options, r *Result, modern boo
 	if o.AutomaticShaping() {
 		shaped := applyTransportOptions(applyProfiles(profiles, o, r, modern), o.Transport, modern)
 		helper := o.Transport.Routes.H3HelperRegion
-		if helper == "" && len(o.Transport.Routes.MasqueCountry) == 2 {
-			helper = o.Transport.Routes.MasqueCountry
+		if country, _, _ := o.Transport.Routes.ForTransport("masque-h3"); helper == "" && len(country) == 2 {
+			helper = country
 		}
 		if modern && o.Transport.HandshakeVia == "" && helper != "" {
 			shaped = withH3HelperCandidates(shaped, helper)
@@ -198,7 +199,7 @@ func applyTransportOptions(profiles []aether.Profile, o aether.TransportOptions,
 		nat64 := gool && o.NAT64 != ""
 		country, peerFlag, peer := o.Routes.ForTransport(p.Transport())
 		if gool {
-			country = o.GoolExitLoc
+			country = cmp.Or(o.GoolExitLoc, o.Routes.ExitCountry)
 		}
 		exitLoc := p.ChainFlag() == "" && country != ""
 		// On Aether v2.5+ in automatic mode, explicitly enable the STUN opener

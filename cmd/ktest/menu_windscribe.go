@@ -25,6 +25,7 @@ func (t *terminal) windscribeMenu(base string, in *input) bool {
 		}
 		t.ui.menuOption("5", "Kill switch", guard)
 		t.ui.menuOption("6", "Tests", "Check routes and the VPN")
+		t.ui.menuOption("7", "Aether method", autoIfEmpty(t.options.aetherMethod))
 		t.ui.menuOption("0", "Back", backHint)
 		t.ui.Printf("\n  Windscribe > ")
 		answer, ok := in.read()
@@ -59,8 +60,12 @@ func (t *terminal) windscribeMenu(base string, in *input) bool {
 			if !t.windscribeToolsMenu(base, in) {
 				return false
 			}
+		case "7":
+			if !t.chooseAetherMethod(in) {
+				return false
+			}
 		default:
-			message = "Select 1-6, or 0"
+			message = "Select 1-7, or 0"
 		}
 	}
 }

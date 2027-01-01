@@ -28,6 +28,7 @@ internal data class ConnectionOptions(
     val h3Opener: String = "auto",
     val goolExitLoc: String = "auto",
     val aetherRoutes: String = "{}",
+    val sharedExitCountry: String = "",
     val splitBlockedDomains: String = "",
     val splitBlockedCIDRs: String = "",
     val mozillaViaFast: Boolean = false,
@@ -77,6 +78,7 @@ internal data class ConnectionOptions(
                 h3Opener = string("aether_h3_opener", "auto"),
                 goolExitLoc = string("aether_gool_exit_loc", "auto"),
                 aetherRoutes = string("aether_route_options", "{}"),
+                sharedExitCountry = string(SHARED_EXIT_COUNTRY, ""),
                 splitBlockedDomains = string("split_block_domains", ""),
                 splitBlockedCIDRs = string("split_block_cidrs", ""),
                 mozillaViaFast = flag("mozilla_via_fast", false),
@@ -104,7 +106,8 @@ internal data class ConnectionOptions(
         Mobilebridge.configureConnectionRouting(family, dns, fingerprint, sni, fragmentation,
             psiphonRegion, nativeViaAether, socksPort.toLong(), httpPort.toLong(),
             if (vpn) Mobilebridge.iranDirectDomains(splitDomains, iranDirect) else "",
-            if (vpn) splitCIDRs else "", vpn && splitLAN, handshakeVia, nat64, h3Opener, goolExitLoc, aetherRoutes,
+            if (vpn) splitCIDRs else "", vpn && splitLAN, handshakeVia, nat64, h3Opener, goolExitLoc,
+            routesWithSharedCountry(aetherRoutes, sharedExitCountry),
             if (vpn) splitBlockedDomains else "", if (vpn) splitBlockedCIDRs else "")
     }
 

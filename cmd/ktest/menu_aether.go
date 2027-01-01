@@ -93,6 +93,7 @@ func (t *terminal) aetherMenu(base string, in *input) bool {
 		t.ui.menuOption("3", "Compare this network", "3 min · low data")
 		t.ui.menuOption("4", "Saved recommendations", "")
 		t.ui.menuOption("5", "Aether connection settings", t.tlsChoiceSummary())
+		t.ui.menuOption("6", "Exit country", t.exitCountrySummary())
 		if strings.HasPrefix(method, "gool-") {
 			t.ui.Note("Requested Gool country: %s (change in connection settings)", autoIfEmpty(t.options.aetherGoolExitLoc))
 		} else if method == "auto" && autoIfEmpty(t.options.aetherGoolExitLoc) != "auto" {
@@ -131,8 +132,12 @@ func (t *terminal) aetherMenu(base string, in *input) bool {
 			if !t.aetherTLSMenu(in) {
 				return false
 			}
+		case "6":
+			if !t.exitCountryMenu(in) {
+				return false
+			}
 		default:
-			message = "Select 1-5, or 0"
+			message = "Select 1-6, or 0"
 		}
 	}
 }
@@ -186,7 +191,7 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 	message := ""
 	for {
 		t.ui.menuViewHeight(32)
-		t.ui.Heading("Aether connection settings", "TLS, Gool country and H3 options · next connection")
+		t.ui.Heading("Aether connection settings", "TLS and H3 options · next connection")
 		if message != "" {
 			t.ui.Line(toneWarn, "%s", message)
 			message = ""
@@ -199,8 +204,8 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 		t.ui.menuOption("6", "H3 handshake via", autoIfEmpty(t.options.aetherHandshakeVia))
 		t.ui.menuOption("7", "Gool NAT64", autoIfEmpty(t.options.aetherNAT64))
 		t.ui.menuOption("8", "H3 opener", autoIfEmpty(t.options.aetherOpener))
-		t.ui.menuOption("9", "Gool exit country", autoIfEmpty(t.options.aetherGoolExitLoc))
-		t.ui.menuOption("10", "Advanced transport policies", "Country · endpoint · MTU · TLS · upstream")
+		t.ui.menuOption("9", "Exit country", t.exitCountrySummary())
+		t.ui.menuOption("10", "Advanced transport policies", "Endpoint · MTU · TLS · upstream")
 		t.ui.menuOption("0", "Back", backHint)
 		t.ui.Printf("\n")
 		t.ui.Note("Gool: select H2 or H3 to require a country; NAT64 Auto is recommended.")
@@ -262,8 +267,10 @@ func (t *terminal) aetherTLSMenu(in *input) bool {
 			}
 			continue
 		case "9":
-			flagName, current = "aether-gool-exit-loc", t.options.aetherGoolExitLoc
-			prompt = "auto / NL,GB,FI,US / other country codes / !IR (Gool only)"
+			if !t.exitCountryMenu(in) {
+				return false
+			}
+			continue
 		default:
 			message = "Select 1-10, or 0"
 			continue
@@ -333,7 +340,6 @@ func (t *terminal) aetherRouteMenu(in *input) bool {
 		fields []field
 	}{
 		{"Aether anti-DPI", []field{{"anti_dpi", "Connection shaping", "auto/off/manual"}, {"h3_helper_region", "Optional H3 helper country", "off or DE"}}},
-		{"Exit country", []field{{"masque_country", "MASQUE", "NL,GB or !IR"}, {"wg_country", "WireGuard", "NL,GB or !IR"}, {"mim_country", "MiM", "NL,GB or !IR"}, {"wiw_country", "WARP-in-WARP", "NL,GB or !IR"}, {"exit_seconds", "Recheck seconds", "60–86400"}}},
 		{"Endpoint", []field{{"masque_peer", "MASQUE peer", "IP:port"}, {"wg_peer", "WireGuard peer", "IP:port"}, {"gool_peer", "Gool inner peer", "IP:port"}, {"mim_peers", "MiM peers", "outer[,inner] IP:port"}, {"wiw_peers", "WARP-in-WARP peers", "outer[,inner] IP:port"}}},
 		{"Outer MTU (Aether 2.5+)", []field{{"masque_mtu", "MASQUE", "1280–1500"}, {"gool_mtu", "Gool", "1280–1500"}, {"mim_mtu", "MiM", "1280–1500"}}},
 		{"TLS / ECH", []field{{"ech_mode", "ECH", "on/off/auto"}, {"ech_domain", "ECH domain", "DNS hostname"}, {"ech_dns", "ECH DNS", "https:// URL"}, {"tls_verify", "TLS verification", "on/auto"}, {"tls_groups", "TLS groups", "X25519:P-256"}, {"tls_key_shares", "TLS key shares", "colon-separated names"}, {"tls_sigalgs", "TLS signature algorithms", "colon-separated names"}, {"tls_compress", "Certificate compression", "zlib:brotli:zstd"}}},
@@ -405,26 +411,162 @@ func (t *terminal) aetherRouteMenu(in *input) bool {
 		if value == "" || isBackChoice(value) {
 			continue
 		}
-		values[f.key] = value
 		if f.key == "ech_mode" && !strings.EqualFold(value, "on") {
 			delete(values, "ech_domain")
 			delete(values, "ech_dns")
 		}
-		raw, _ := json.Marshal(values)
-		normalized, err := aether.ParseRouteOptions(string(raw))
-		if err == nil {
-			err = normalized.ValidateSNI(autoIfEmpty(t.options.masqueSNI))
-		}
-		if err == nil {
-			err = normalized.ValidateListeners(t.options.listen, t.options.httpListen)
-		}
-		if err != nil {
+		values[f.key] = value
+		if err := t.saveRouteOptions(values); err != nil {
 			message = err.Error()
 			continue
 		}
-		raw, _ = json.Marshal(normalized)
-		t.options.aetherRouteOptions = string(raw)
-		t.rememberConnect("aether-route-options", string(raw))
 		message = "Saved for the next compatible connection."
+	}
+}
+
+func (t *terminal) routeOptionValues() (map[string]string, error) {
+	values := map[string]string{}
+	if t.options.aetherRouteOptions == "" {
+		return values, nil
+	}
+	err := json.Unmarshal([]byte(t.options.aetherRouteOptions), &values)
+	return values, err
+}
+
+func (t *terminal) saveRouteOptions(values map[string]string) error {
+	raw, err := json.Marshal(values)
+	if err != nil {
+		return err
+	}
+	normalized, err := aether.ParseRouteOptions(string(raw))
+	if err == nil {
+		err = normalized.ValidateSNI(autoIfEmpty(t.options.masqueSNI))
+	}
+	if err == nil {
+		err = normalized.ValidateListeners(t.options.listen, t.options.httpListen)
+	}
+	if err != nil {
+		return err
+	}
+	if raw, err = json.Marshal(normalized); err != nil {
+		return err
+	}
+	t.options.aetherRouteOptions = string(raw)
+	t.rememberConnect("aether-route-options", string(raw))
+	return nil
+}
+
+func (t *terminal) saveGoolExit(value string) error {
+	next := t.options
+	next.aetherGoolExitLoc = value
+	opts, err := aetherTLSOptions(next)
+	if err != nil {
+		return err
+	}
+	t.options.aetherGoolExitLoc = savedAetherValue(opts.Transport.GoolExitLoc, "auto")
+	t.rememberConnect("aether-gool-exit-loc", t.options.aetherGoolExitLoc)
+	return nil
+}
+
+var exitCountryFields = []struct{ key, label string }{
+	{"exit_country", "All protocols"},
+	{"masque_country", "MASQUE only"},
+	{"wg_country", "WireGuard only"},
+	{"mim_country", "MASQUE-in-MASQUE only"},
+	{"wiw_country", "WARP-in-WARP only"},
+}
+
+func (t *terminal) exitCountrySummary() string {
+	values, err := t.routeOptionValues()
+	if err != nil {
+		return "invalid saved value"
+	}
+	own := 0
+	for _, f := range exitCountryFields[1:] {
+		if values[f.key] != "" {
+			own++
+		}
+	}
+	if country, _ := aether.NormalizeExitLocation(t.options.aetherGoolExitLoc); country != "" {
+		own++
+	}
+	summary := autoIfEmpty(values["exit_country"])
+	if own > 0 {
+		summary += fmt.Sprintf(" · %d protocol with its own", own)
+	}
+	return summary
+}
+
+func (t *terminal) exitCountryMenu(in *input) bool {
+	message := ""
+	gool := strconv.Itoa(len(exitCountryFields) + 1)
+	recheck := strconv.Itoa(len(exitCountryFields) + 2)
+	clear := strconv.Itoa(len(exitCountryFields) + 3)
+	for {
+		values, err := t.routeOptionValues()
+		if err != nil {
+			t.ui.Note("%v", err)
+			return true
+		}
+		t.ui.menuViewHeight(24)
+		t.ui.Heading("Exit country", "One country for every Aether protocol, or one for a single protocol.")
+		if message != "" {
+			t.ui.Line(toneWarn, "%s", message)
+			message = ""
+		}
+		for i, f := range exitCountryFields {
+			t.ui.menuOption(strconv.Itoa(i+1), f.label, autoIfEmpty(values[f.key]))
+		}
+		t.ui.menuOption(gool, "Gool only (NL, GB, FI, US)", autoIfEmpty(t.options.aetherGoolExitLoc))
+		t.ui.menuOption(recheck, "Check the country again every", autoIfEmpty(values["exit_seconds"]))
+		t.ui.menuOption(clear, "Accept any country", "")
+		t.ui.menuOption("0", "Back", backHint)
+		t.ui.Printf("\n")
+		t.ui.Note("WARP cannot be moved: a country only refuses other exits, so connecting can fail. HTTP/3 also tries a Psiphon helper in a single chosen country.")
+		t.ui.Printf("\n  Country > ")
+		answer, ok := in.read()
+		if !ok {
+			return false
+		}
+		if answer == "" || isBackChoice(answer) {
+			return true
+		}
+		if answer == clear {
+			for _, f := range exitCountryFields {
+				delete(values, f.key)
+			}
+			if err := t.saveRouteOptions(values); err != nil {
+				message = err.Error()
+			} else if err := t.saveGoolExit("auto"); err != nil {
+				message = err.Error()
+			}
+			continue
+		}
+		key, hint := "", "DE, or NL,GB, or !IR; auto clears"
+		if i, err := strconv.Atoi(answer); err == nil && i >= 1 && i <= len(exitCountryFields) {
+			key = exitCountryFields[i-1].key
+		} else if answer == recheck {
+			key, hint = "exit_seconds", "60-86400 seconds; auto clears"
+		} else if answer != gool {
+			message = "Select 1-" + clear + ", or 0"
+			continue
+		}
+		t.ui.Printf("  %s (Enter keeps current) > ", hint)
+		value, ok := in.read()
+		if !ok {
+			return false
+		}
+		if value == "" || isBackChoice(value) {
+			continue
+		}
+		if key == "" {
+			err = t.saveGoolExit(value)
+		} else {
+			values[key] = value
+			err = t.saveRouteOptions(values)
+		}
+		if err != nil {
+			message = err.Error()
+		}
 	}
 }

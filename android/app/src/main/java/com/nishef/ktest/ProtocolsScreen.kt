@@ -71,6 +71,7 @@ internal fun ProtocolPage(
             if (item.group == GROUP_SMART || method == "auto") {
                 Note("Balanced, Fast and WARP Automatic use these same settings.")
             }
+            SharedExitCountryPanel(preferences, editable) { state.forgetResults(method) }
             ProtocolEditor(method, state, preferences, editable)
             if (item.mode == "aether" && method in setOf("auto", "masque-h2", "gool-h2", "mim-h2")) {
                 Panel {

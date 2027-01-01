@@ -181,6 +181,7 @@ type RouteOptions struct {
 	AntiDPI        string `json:"anti_dpi,omitempty"`
 	SNISpoofDomain string `json:"sni_spoof_domain,omitempty"`
 	H3HelperRegion string `json:"h3_helper_region,omitempty"`
+	ExitCountry    string `json:"exit_country,omitempty"`
 	MasqueCountry  string `json:"masque_country,omitempty"`
 	WGCountry      string `json:"wg_country,omitempty"`
 	MimCountry     string `json:"mim_country,omitempty"`
@@ -234,6 +235,8 @@ func ParseRouteOptions(raw string) (RouteOptions, error) {
 			dest = &r.SNISpoofDomain
 		case "h3_helper_region":
 			dest = &r.H3HelperRegion
+		case "exit_country":
+			dest = &r.ExitCountry
 		case "masque_country":
 			dest = &r.MasqueCountry
 		case "wg_country":
@@ -411,6 +414,14 @@ func normalizePeers(value string, nested bool) (string, error) {
 }
 
 func (r RouteOptions) ForTransport(transport string) (country, flag, peer string) {
+	country, flag, peer = r.ownRoute(transport)
+	if country == "" && flag != "" {
+		country = r.ExitCountry
+	}
+	return country, flag, peer
+}
+
+func (r RouteOptions) ownRoute(transport string) (country, flag, peer string) {
 	switch transport {
 	case "masque-h2", "masque-h3":
 		return r.MasqueCountry, "--peer", r.MasquePeer
