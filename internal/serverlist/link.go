@@ -21,6 +21,7 @@ type Server struct {
 	Name          string
 	Protocol      string
 	Address       string
+	Relayed       bool
 	Port          int
 	User          string
 	Secret        string

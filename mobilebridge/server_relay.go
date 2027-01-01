@@ -51,6 +51,7 @@ func relayWireGuard(entries []serverlist.Entry, addresses map[string][]netip.Add
 		out[i].Servers = slices.Clone(entry.Servers)
 		out[i].Servers[last].Address = "127.0.0.1"
 		out[i].Servers[last].Port = relay.Port()
+		out[i].Servers[last].Relayed = true
 	}
 	return out, relays, nil
 }

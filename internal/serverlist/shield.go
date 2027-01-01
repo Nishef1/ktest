@@ -3,7 +3,6 @@ package serverlist
 import (
 	"crypto/rand"
 	"encoding/base64"
-	"net"
 )
 
 const (
@@ -65,7 +64,7 @@ func (s Server) CDNTransport() bool {
 
 func (s Server) Shield() string {
 	switch {
-	case s.Protocol == "ikev2" || s.Protocol == "wireguard" && net.ParseIP(s.Address).IsLoopback():
+	case s.Protocol == "ikev2" || s.Protocol == "wireguard" && s.Relayed:
 		return ""
 	case s.Protocol == "wireguard" || s.Network == "kcp":
 		return ShieldNoise
