@@ -312,6 +312,14 @@ func launchSessionCore(ctx context.Context, mode string, native *nativeOptions) 
 			carrier = nil
 		}
 	}()
+	if mode == "mozilla" && !native.direct {
+		if carrier, err = startMozillaChain(ctx, *native); err != nil {
+			return
+		}
+		if carrier != nil {
+			native.carrier, native.viaFast = carrier.address, false
+		}
+	}
 	if native.viaFast && mode == "aether" && native.profile == nil && (!currentAetherTLS().AutomaticShaping() || !aetherFastEligible(native.method, currentAetherTLS().Fragment) || currentAetherTLS().Transport.Routes.H2Upstream != "") {
 		native.viaFast = false
 	}

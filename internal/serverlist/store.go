@@ -27,7 +27,9 @@ type Group struct {
 }
 
 type List struct {
-	Groups []Group `json:"groups"`
+	Groups []Group           `json:"groups"`
+	Via    map[string]string `json:"via,omitempty"`
+	Names  map[string]string `json:"names,omitempty"`
 }
 
 func path(dir string) string { return filepath.Join(dir, "servers", "list.json") }

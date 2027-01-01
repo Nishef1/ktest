@@ -42,6 +42,16 @@ type Server struct {
 	Mode          string
 	Extra         json.RawMessage
 	AllowInsecure bool
+	PreShared     string
+	Local         []string
+	DNS           []string
+	Reserved      []int
+	MTU           int
+	KeepAlive     int
+	PrivateKey    string
+	HostKey       string
+	Identity      string
+	Certificate   string
 }
 
 var errUnsupported = errors.New("this kind of server is not supported")
@@ -70,6 +80,12 @@ func ParseLink(raw string) (Server, error) {
 		s, err = parseShadowsocks(raw)
 	case "socks", "socks5":
 		s, err = parseSOCKS(raw)
+	case "wireguard", "wg":
+		s, err = parseWireGuard(raw)
+	case "ssh":
+		s, err = parseSSH(raw)
+	case "ikev2":
+		s, err = parseIKEv2(raw)
 	default:
 		return Server{}, fmt.Errorf("%s: %w", clean(scheme, 24), errUnsupported)
 	}
@@ -138,7 +154,7 @@ func (s *Server) check() error {
 	if s.Security == "none" && (s.Protocol == "trojan" || s.Protocol == "vless" && s.Encryption == "none") && !privateAddress(s.Address) {
 		return errors.New("this server has no encryption, so the core refuses it")
 	}
-	if s.Protocol != "socks" && s.Secret == "" {
+	if s.Protocol != "socks" && s.Protocol != "ssh" && s.Protocol != "ikev2" && s.Secret == "" {
 		return errors.New("the server link has no ID or password")
 	}
 	return nil
@@ -456,6 +472,7 @@ func regional(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }
 func (s Server) Detail() string {
 	parts := []string{map[string]string{
 		"vless": "VLESS", "vmess": "VMess", "trojan": "Trojan", "shadowsocks": "Shadowsocks", "socks": "SOCKS5",
+		"wireguard": "WireGuard", "ssh": "SSH", "ikev2": "IKEv2",
 	}[s.Protocol]}
 	if name := map[string]string{"ws": "WebSocket", "grpc": "gRPC", "httpupgrade": "HTTPUpgrade", "xhttp": "XHTTP", "kcp": "mKCP"}[s.Network]; name != "" {
 		parts = append(parts, name)
@@ -471,6 +488,13 @@ func (s Server) Detail() string {
 
 func ParseList(body string) (servers []Server, skipped int) {
 	body = strings.TrimSpace(strings.TrimPrefix(body, "\ufeff"))
+	if looksLikeWireGuardFile(body) {
+		link, err := wireGuardFileLink(body)
+		if err != nil {
+			return nil, 1
+		}
+		body = link
+	}
 	if !strings.Contains(body, "://") {
 		decoded, err := decodeBase64(body)
 		if err != nil {
@@ -495,4 +519,25 @@ func ParseList(body string) (servers []Server, skipped int) {
 		}
 	}
 	return servers, skipped
+}
+
+func ReadText(body string) ([]Server, int, error) {
+	body = strings.TrimSpace(strings.TrimPrefix(body, "\ufeff"))
+	if looksLikeWireGuardFile(body) {
+		link, err := wireGuardFileLink(body)
+		if err != nil {
+			return nil, 0, err
+		}
+		body = link
+	}
+	servers, skipped := ParseList(body)
+	if len(servers) > 0 {
+		return servers, skipped, nil
+	}
+	if !strings.ContainsAny(body, "\r\n") {
+		if _, err := ParseLink(body); err != nil {
+			return nil, skipped, err
+		}
+	}
+	return nil, skipped, errors.New("no usable server link was found in this text")
 }

@@ -310,7 +310,7 @@ func FuzzParseLink(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, link string) {
 		s, err := ParseLink(link)
-		if err != nil {
+		if err != nil || s.Protocol == "ssh" || s.Protocol == "ikev2" || s.Protocol == "wireguard" {
 			return
 		}
 		raw, err := Config([]Server{s}, []int{1080}, Options{})

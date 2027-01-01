@@ -23,6 +23,7 @@ import (
 type nativeOptions struct {
 	method, libraryDir, stateDir string
 	viaFast                      bool
+	direct                       bool
 	privateDir                   string
 	carrier                      string
 	ensureCarrier                func(context.Context) (string, error)

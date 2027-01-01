@@ -38,6 +38,7 @@ type logSection struct {
 }
 
 type dnsSection struct {
+	Tag     string              `json:"tag,omitempty"`
 	Hosts   map[string][]string `json:"hosts,omitempty"`
 	Servers []string            `json:"servers,omitempty"`
 }
@@ -81,6 +82,22 @@ type outboundSettings struct {
 	VNext    []vnext   `json:"vnext,omitempty"`
 	Servers  []account `json:"servers,omitempty"`
 	Fragment *fragment `json:"fragment,omitempty"`
+
+	SecretKey      string          `json:"secretKey,omitempty"`
+	Address        []string        `json:"address,omitempty"`
+	Peers          []wireGuardPeer `json:"peers,omitempty"`
+	MTU            int             `json:"mtu,omitempty"`
+	Reserved       []int           `json:"reserved,omitempty"`
+	NoKernelTun    bool            `json:"noKernelTun,omitempty"`
+	DomainStrategy string          `json:"domainStrategy,omitempty"`
+}
+
+type wireGuardPeer struct {
+	Endpoint   string   `json:"endpoint"`
+	PublicKey  string   `json:"publicKey"`
+	PreShared  string   `json:"preSharedKey,omitempty"`
+	KeepAlive  int      `json:"keepAlive,omitempty"`
+	AllowedIPs []string `json:"allowedIPs"`
 }
 
 type fragment struct {
@@ -194,10 +211,26 @@ type rule struct {
 	Outbound string   `json:"outboundTag"`
 }
 
-const fragmentTag = "fragment"
+const (
+	fragmentTag = "fragment"
+	dnsTag      = "dns"
+)
+
+type Entry struct {
+	Servers  []Server
+	Upstream string
+}
 
 func Config(servers []Server, ports []int, o Options) ([]byte, error) {
-	if len(servers) == 0 || len(servers) != len(ports) {
+	entries := make([]Entry, len(servers))
+	for i, server := range servers {
+		entries[i] = Entry{Servers: []Server{server}}
+	}
+	return ChainConfig(entries, ports, o)
+}
+
+func ChainConfig(entries []Entry, ports []int, o Options) ([]byte, error) {
+	if len(entries) == 0 || len(entries) != len(ports) {
 		return nil, errors.New("each server needs one local port")
 	}
 	root := document{
@@ -205,9 +238,12 @@ func Config(servers []Server, ports []int, o Options) ([]byte, error) {
 		DNS:     &dnsSection{Hosts: map[string][]string{}, Servers: o.DNS},
 		Routing: routing{DomainStrategy: "AsIs"},
 	}
-	for i, server := range servers {
+	for i, entry := range entries {
 		if ports[i] < 1 || ports[i] > 65535 {
 			return nil, errors.New("invalid local port")
+		}
+		if len(entry.Servers) == 0 {
+			return nil, errors.New("an empty chain has no server")
 		}
 		in, out := "in-"+strconv.Itoa(i), "out-"+strconv.Itoa(i)
 		entrance := inbound{Tag: in, Listen: "127.0.0.1", Port: ports[i], Protocol: "socks", Settings: inboundSOCKS{Auth: "noauth", UDP: true}}
@@ -215,12 +251,54 @@ func Config(servers []Server, ports []int, o Options) ([]byte, error) {
 			entrance.Sniffing = &sniffing{Enabled: true, DestOverride: []string{"http", "tls", "quic"}, RouteOnly: o.RouteOnly}
 		}
 		root.Inbounds = append(root.Inbounds, entrance)
-		root.Outbounds = append(root.Outbounds, server.outbound(out, o))
 		root.Routing.Rules = append(root.Routing.Rules, rule{Type: "field", Inbound: []string{in}, Outbound: out})
-		if addresses := o.Addresses[server.Address]; !o.ReplaceAddress {
-			for _, address := range addresses {
+		for hop, server := range entry.Servers {
+			if server.Protocol == "ssh" || server.Protocol == "ikev2" {
+				return nil, errors.New(server.Detail() + " runs outside this core")
+			}
+			tag := out
+			if hop > 0 {
+				tag = hopTag(out, hop)
+			}
+			next := ""
+			if hop+1 < len(entry.Servers) {
+				next = hopTag(out, hop+1)
+			} else if entry.Upstream != "" {
+				next = out + "-upstream"
+			}
+			built, err := server.outbound(tag, next, o)
+			if err != nil {
+				return nil, err
+			}
+			root.Outbounds = append(root.Outbounds, built)
+			if server.Protocol == "wireguard" && hop == 0 {
+				if len(entries) > 1 {
+					return nil, errors.New("a WireGuard server needs a core of its own")
+				}
+				root.DNS.Tag, root.DNS.Servers = dnsTag, server.DNS
+				if len(server.DNS) == 0 {
+					root.DNS.Servers = []string{"1.1.1.1", "8.8.8.8"}
+				}
+				root.Routing.Rules = append(root.Routing.Rules, rule{Type: "field", Inbound: []string{dnsTag}, Outbound: out})
+			}
+			if o.ReplaceAddress && next == "" {
+				continue
+			}
+			if _, mapped := root.DNS.Hosts[server.Address]; mapped {
+				continue
+			}
+			for _, address := range o.Addresses[server.Address] {
 				root.DNS.Hosts[server.Address] = append(root.DNS.Hosts[server.Address], address.String())
 			}
+		}
+		if entry.Upstream != "" {
+			host, text, err := net.SplitHostPort(entry.Upstream)
+			port, portErr := strconv.Atoi(text)
+			if err != nil || portErr != nil {
+				return nil, errors.New("the first connection of the chain has no valid address")
+			}
+			root.Outbounds = append(root.Outbounds, outbound{Tag: out + "-upstream", Protocol: "socks",
+				Settings: outboundSettings{Servers: []account{{Address: host, Port: port}}}})
 		}
 	}
 	if len(root.DNS.Hosts) == 0 && len(root.DNS.Servers) == 0 {
@@ -234,6 +312,37 @@ func Config(servers []Server, ports []int, o Options) ([]byte, error) {
 	return json.Marshal(root)
 }
 
+func hopTag(out string, hop int) string { return out + "-hop-" + strconv.Itoa(hop) }
+
+func (s Server) wireGuard(tag, next string, o Options) (outbound, error) {
+	address := s.Address
+	if net.ParseIP(address) == nil {
+		found := o.Addresses[s.Address]
+		if len(found) == 0 {
+			return outbound{}, errors.New("the address of the WireGuard server could not be found")
+		}
+		address = found[0].String()
+	}
+	strategy := "ForceIPv4"
+	for _, local := range s.Local {
+		if strings.Contains(local, ":") {
+			strategy = "ForceIPv6v4"
+			if len(s.Local) > 1 {
+				strategy = "ForceIPv4v6"
+			}
+		}
+	}
+	out := outbound{Tag: tag, Protocol: "wireguard", Settings: outboundSettings{
+		SecretKey: s.Secret, Address: s.Local, MTU: s.MTU, Reserved: s.Reserved, NoKernelTun: true, DomainStrategy: strategy,
+		Peers: []wireGuardPeer{{Endpoint: net.JoinHostPort(address, strconv.Itoa(s.Port)), PublicKey: s.PublicKey, PreShared: s.PreShared,
+			KeepAlive: s.KeepAlive, AllowedIPs: []string{"0.0.0.0/0", "::/0"}}},
+	}}
+	if next != "" {
+		out.Stream = &stream{Network: "tcp", Security: "none", Sockopt: &sockopt{DialerProxy: next}}
+	}
+	return out, nil
+}
+
 func (s Server) serverName() string {
 	if name := first(s.SNI, s.Host); name != "" {
 		name, _, _ = strings.Cut(name, ",")
@@ -245,9 +354,12 @@ func (s Server) serverName() string {
 	return s.Address
 }
 
-func (s Server) outbound(tag string, o Options) outbound {
+func (s Server) outbound(tag, next string, o Options) (outbound, error) {
+	if s.Protocol == "wireguard" {
+		return s.wireGuard(tag, next, o)
+	}
 	address := s.Address
-	if found := o.Addresses[s.Address]; o.ReplaceAddress && len(found) > 0 {
+	if found := o.Addresses[s.Address]; o.ReplaceAddress && next == "" && len(found) > 0 {
 		address = found[0].String()
 	}
 	out := outbound{Tag: tag, Protocol: s.Protocol}
@@ -307,5 +419,8 @@ func (s Server) outbound(tag string, o Options) outbound {
 	if o.Mux && s.Flow == "" && s.Network != "xhttp" && s.Network != "grpc" && s.Protocol != "socks" {
 		out.Mux = &mux{Enabled: true, Concurrency: o.MuxConcurrency, XUDP: 8, XUDP443: "reject"}
 	}
-	return out
+	if next != "" {
+		out.Stream.Sockopt = &sockopt{DialerProxy: next}
+	}
+	return out, nil
 }

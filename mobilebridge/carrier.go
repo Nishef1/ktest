@@ -15,6 +15,7 @@ type fastCarrier struct {
 	cancel  context.CancelFunc
 	session *connectionsession.Session
 	cores   *localCoreSet
+	chain   *chainRun
 }
 
 func aetherFastEligible(method, fragment string) bool {
@@ -94,6 +95,10 @@ func startFastPaths(ctx context.Context, nativeDir, privateDir string, withXray,
 }
 
 func (c *fastCarrier) stop() {
+	if c.chain != nil {
+		c.chain.close()
+		return
+	}
 	c.cancel()
 	c.session.Stop()
 	c.cores.stop()

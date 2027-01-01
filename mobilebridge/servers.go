@@ -44,11 +44,13 @@ var (
 )
 
 type serverView struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Country string `json:"country,omitempty"`
-	Detail  string `json:"detail"`
-	Address string `json:"address"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Country  string `json:"country,omitempty"`
+	Detail   string `json:"detail"`
+	Address  string `json:"address"`
+	Via      string `json:"via,omitempty"`
+	Protocol string `json:"protocol"`
 }
 
 type groupView struct {
@@ -90,7 +92,8 @@ func ServerGroups(privateDir string) (string, error) {
 	for _, group := range list.Groups {
 		view := groupView{ID: group.ID, Name: group.Name, URL: group.URL, Updated: group.Updated, Skipped: group.Skipped, Servers: []serverView{}}
 		for _, server := range group.Servers() {
-			view.Servers = append(view.Servers, serverView{ID: server.ID, Name: server.Title(), Country: server.Country(), Detail: server.Detail(), Address: server.Address})
+			view.Servers = append(view.Servers, serverView{ID: server.ID, Name: list.Title(server), Country: server.Country(), Detail: server.Detail(), Address: server.Address,
+				Via: list.Via[server.ID], Protocol: server.Protocol})
 		}
 		views = append(views, view)
 	}
@@ -123,15 +126,12 @@ func AddServers(privateDir, text, name, groupID string) (string, error) {
 	if (strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://")) && !strings.ContainsAny(text, "\r\n\t ") {
 		return addSubscription(privateDir, text, name)
 	}
-	servers, skipped := serverlist.ParseList(text)
-	if len(servers) == 0 {
-		if _, err := serverlist.ParseLink(text); err != nil && !strings.ContainsAny(text, "\r\n") {
-			return "", err
-		}
-		return "", errors.New("no usable server link was found in this text")
+	servers, skipped, err := serverlist.ReadText(text)
+	if err != nil {
+		return "", err
 	}
 	change := serverChange{Skipped: skipped}
-	err := changeServers(privateDir, func(list *serverlist.List) error {
+	err = changeServers(privateDir, func(list *serverlist.List) error {
 		if groupID == "" {
 			groupID = serverlist.ManualGroup
 		}
@@ -374,14 +374,11 @@ func serverOptions(ctx context.Context, servers []serverlist.Server) serverlist.
 		FragmentPackets: settings.FragmentPackets, FragmentLength: settings.FragmentLength, FragmentInterval: settings.FragmentInterval,
 		Addresses: map[string][]netip.Addr{},
 	}
-	if settings.DomainResolution == coresettings.ResolveNone {
-		return o
-	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	seen := map[string]bool{}
 	for _, server := range servers {
-		if seen[server.Address] {
+		if settings.DomainResolution == coresettings.ResolveNone && server.Protocol != "wireguard" || seen[server.Address] {
 			continue
 		}
 		seen[server.Address] = true
@@ -429,7 +426,7 @@ func localPorts(count int) ([]int, error) {
 	return ports, nil
 }
 
-func startServerCore(ctx context.Context, nativeDir, privateDir string, servers []serverlist.Server) (*serverCore, error) {
+func startServerCore(ctx context.Context, nativeDir, privateDir string, entries []serverlist.Entry) (*serverCore, error) {
 	if !realPrivateDirectory(privateDir) {
 		return nil, errors.New("custom servers need an app-private directory")
 	}
@@ -437,11 +434,15 @@ func startServerCore(ctx context.Context, nativeDir, privateDir string, servers 
 	if err != nil {
 		return nil, err
 	}
-	ports, err := localPorts(len(servers))
+	ports, err := localPorts(len(entries))
 	if err != nil {
 		return nil, err
 	}
-	payload, err := serverlist.Config(servers, ports, serverOptions(ctx, servers))
+	var servers []serverlist.Server
+	for _, entry := range entries {
+		servers = append(servers, entry.Servers...)
+	}
+	payload, err := serverlist.ChainConfig(entries, ports, serverOptions(ctx, servers))
 	if err != nil {
 		return nil, err
 	}
@@ -542,13 +543,17 @@ func (c *serverCore) close() {
 	<-c.done
 }
 
-func measureServers(ctx context.Context, nativeDir, privateDir string, servers []serverlist.Server) []serverPing {
+func measurePlain(ctx context.Context, nativeDir, privateDir string, servers []serverlist.Server) []serverPing {
 	results := make([]serverPing, len(servers))
-	core, err := startServerCore(ctx, nativeDir, privateDir, servers)
+	entries := make([]serverlist.Entry, len(servers))
+	for i, server := range servers {
+		entries[i] = serverlist.Entry{Servers: []serverlist.Server{server}}
+	}
+	core, err := startServerCore(ctx, nativeDir, privateDir, entries)
 	if err != nil {
 		if len(servers) > 1 && ctx.Err() == nil {
 			middle := len(servers) / 2
-			return append(measureServers(ctx, nativeDir, privateDir, servers[:middle]), measureServers(ctx, nativeDir, privateDir, servers[middle:])...)
+			return append(measurePlain(ctx, nativeDir, privateDir, servers[:middle]), measurePlain(ctx, nativeDir, privateDir, servers[middle:])...)
 		}
 		for i, server := range servers {
 			results[i] = serverPing{ID: server.ID, MS: -1, Error: err.Error()}
@@ -559,26 +564,86 @@ func measureServers(ctx context.Context, nativeDir, privateDir string, servers [
 	var wg sync.WaitGroup
 	for i, server := range servers {
 		wg.Go(func() {
-			results[i] = serverPing{ID: server.ID, MS: -1, Error: "Timeout"}
-			for range 2 {
-				bounded, cancel := context.WithTimeout(ctx, serverTimeout)
-				elapsed, _, err := probeHTTPSThroughSOCKS(bounded, core.address(i), realVerifyURL, nil)
-				cancel()
-				if err == nil {
-					results[i] = serverPing{ID: server.ID, MS: max(1, elapsed.Milliseconds())}
-					break
-				}
-				if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
-					break
-				}
-			}
-			serverPingsMu.Lock()
-			serverPings[server.ID] = results[i].MS
-			serverPingsMu.Unlock()
+			results[i] = measureThrough(ctx, server.ID, core.address(i))
 		})
 	}
 	wg.Wait()
 	return results
+}
+
+func measureThrough(ctx context.Context, id, address string) serverPing {
+	result := serverPing{ID: id, MS: -1, Error: "Timeout"}
+	for range 2 {
+		bounded, cancel := context.WithTimeout(ctx, serverTimeout)
+		elapsed, _, err := probeHTTPSThroughSOCKS(bounded, address, realVerifyURL, nil)
+		cancel()
+		if err == nil {
+			return serverPing{ID: id, MS: max(1, elapsed.Milliseconds())}
+		}
+		if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
+			break
+		}
+	}
+	return result
+}
+
+func measureServers(ctx context.Context, nativeDir, privateDir string, list serverlist.List, servers []serverlist.Server) []serverPing {
+	results := make([]serverPing, len(servers))
+	var plain []serverlist.Server
+	var places []int
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 4)
+	for i, server := range servers {
+		chain, err := list.Chain(server.ID)
+		switch {
+		case err != nil:
+			results[i] = serverPing{ID: server.ID, MS: -1, Error: err.Error()}
+		case server.Protocol == "ikev2" || chain.Mode != "" && chain.Mode != "fast":
+			results[i] = serverPing{ID: server.ID, Error: "Measured when you connect"}
+		case len(chain.Servers) == 1 && chain.Mode == "" && server.Protocol != "wireguard" && server.Protocol != "ssh":
+			plain, places = append(plain, server), append(places, i)
+		default:
+			wg.Go(func() {
+				slots <- struct{}{}
+				defer func() { <-slots }()
+				run, err := startChain(ctx, nativeOptions{libraryDir: nativeDir, privateDir: privateDir}, chain)
+				if err != nil {
+					results[i] = serverPing{ID: server.ID, MS: -1, Error: err.Error()}
+					return
+				}
+				defer run.close()
+				results[i] = measureThrough(ctx, server.ID, run.address)
+			})
+		}
+	}
+	if len(plain) > 0 {
+		for k, result := range measurePlain(ctx, nativeDir, privateDir, plain) {
+			results[places[k]] = result
+		}
+	}
+	wg.Wait()
+	serverPingsMu.Lock()
+	for _, result := range results {
+		if result.MS != 0 {
+			serverPings[result.ID] = result.MS
+		}
+	}
+	serverPingsMu.Unlock()
+	return results
+}
+
+func beginServerTest(cancel context.CancelFunc) (func(), error) {
+	serverTestMu.Lock()
+	defer serverTestMu.Unlock()
+	if serverTestStop != nil {
+		return nil, errors.New("a server test is already running")
+	}
+	serverTestStop = cancel
+	return func() {
+		serverTestMu.Lock()
+		serverTestStop = nil
+		serverTestMu.Unlock()
+	}, nil
 }
 
 func TestServers(nativeDir, privateDir, serverIDs string) (string, error) {
@@ -603,19 +668,12 @@ func TestServers(nativeDir, privateDir, serverIDs string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	serverTestMu.Lock()
-	if serverTestStop != nil {
-		serverTestMu.Unlock()
-		return "", errors.New("a server test is already running")
+	finish, err := beginServerTest(cancel)
+	if err != nil {
+		return "", err
 	}
-	serverTestStop = cancel
-	serverTestMu.Unlock()
-	defer func() {
-		serverTestMu.Lock()
-		serverTestStop = nil
-		serverTestMu.Unlock()
-	}()
-	results := measureServers(ctx, nativeDir, privateDir, servers)
+	defer finish()
+	results := measureServers(ctx, nativeDir, privateDir, list, servers)
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return "", errors.New("the server test was stopped")
 	}
@@ -639,7 +697,7 @@ func pickServer(ctx context.Context, nativeDir, privateDir string, list serverli
 			continue
 		}
 		for _, server := range group.Servers() {
-			if !seen[server.ID] {
+			if !seen[server.ID] && server.Protocol != "ikev2" {
 				seen[server.ID] = true
 				candidates = append(candidates, server)
 			}
@@ -666,7 +724,7 @@ func pickServer(ctx context.Context, nativeDir, privateDir string, list serverli
 	for start := 0; start < len(candidates) && ctx.Err() == nil; start += serverBatch {
 		batch := candidates[start:min(start+serverBatch, len(candidates))]
 		best := -1
-		results := measureServers(ctx, nativeDir, privateDir, batch)
+		results := measureServers(ctx, nativeDir, privateDir, list, batch)
 		for i, result := range results {
 			if result.MS > 0 && (best < 0 || result.MS < results[best].MS) {
 				best = i
@@ -698,15 +756,22 @@ func launchServerManaged(ctx context.Context, opts nativeOptions) (*nativeCore, 
 	} else if !ok {
 		return nil, errors.New("the selected server no longer exists; choose another one")
 	}
-	setNativeStartupDetail("server", "Connecting to "+server.Title())
-	core, err := startServerCore(ctx, opts.libraryDir, opts.privateDir, []serverlist.Server{server})
+	chain, err := list.Chain(server.ID)
 	if err != nil {
 		return nil, err
 	}
-	managed := &nativeCore{address: core.address(0), method: server.ID, tlsSummary: server.Detail(), cancel: core.stop, done: make(chan struct{})}
+	if server.Protocol == "ikev2" {
+		return nil, errors.New("Android connects IKEv2 servers itself, for the whole phone")
+	}
+	setNativeStartupDetail("server", "Connecting to "+list.Title(server))
+	run, err := startChain(ctx, opts, chain)
+	if err != nil {
+		return nil, err
+	}
+	managed := &nativeCore{address: run.address, method: server.ID, tlsSummary: server.Detail(), cancel: run.stop, done: make(chan struct{})}
 	go func() {
-		<-core.done
-		managed.err = core.err
+		<-run.done
+		managed.err = run.err
 		close(managed.done)
 	}()
 	return managed, nil

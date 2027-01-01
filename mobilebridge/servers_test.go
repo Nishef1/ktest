@@ -111,7 +111,7 @@ func localServer(t *testing.T) string {
 	t.Helper()
 	port := freePort(t)
 	file := filepath.Join(t.TempDir(), "remote.json")
-	config := fmt.Sprintf(`{"log":{"loglevel":"none"},"inbounds":[{"listen":"127.0.0.1","port":%d,"protocol":"vless","settings":{"clients":[{"id":"%s"}],"decryption":"none"}}],"outbounds":[{"protocol":"freedom"}]}`, port, serverTestID)
+	config := fmt.Sprintf(`{"log":{"loglevel":"none"},"inbounds":[{"listen":"127.0.0.1","port":%d,"protocol":"vless","settings":{"clients":[{"id":"%s"}],"decryption":"none"}}],"outbounds":[{"protocol":"freedom","settings":{"finalRules":[{"action":"allow"}]}}]}`, port, serverTestID)
 	if err := os.WriteFile(file, []byte(config), 0600); err != nil {
 		t.Fatal(err)
 	}
