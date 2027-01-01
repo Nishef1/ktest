@@ -525,8 +525,15 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     val ownServer = activeMode.id == SERVER_MODE
     val serverTitle = if (ownServer) servers.title(shownMethod) else protocolTitle(activeMode, shownMethod)
     val serverSubtitle = if (ownServer) servers.subtitle(shownMethod) else protocolSubtitle(activeMode, shownMethod)
+    var connectionPing by remember(proxySnapshot.connectedAt) { mutableLongStateOf(0L) }
+    if (tab == TAB_CONNECT && running && connectLook.connected) WhileVisible {
+        while (isActive) {
+            connectionPing = withContext(Dispatchers.IO) { Mobilebridge.connectionPing() }
+            delay(30_000L)
+        }
+    }
     val serverPing = when {
-        running -> status.optLong("last_route_ms", 0L)
+        running -> connectionPing
         ownServer -> servers.pings[shownMethod] ?: 0L
         else -> protocols.results["${activeMode.id}/$shownMethod"]?.takeIf { it.ok }?.latencyMs ?: 0L
     }

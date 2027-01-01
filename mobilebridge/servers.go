@@ -2,6 +2,7 @@ package mobilebridge
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -709,4 +710,33 @@ func launchServerManaged(ctx context.Context, opts nativeOptions) (*nativeCore, 
 		close(managed.done)
 	}()
 	return managed, nil
+}
+
+func ConnectionPing() int64 {
+	proxyMu.Lock()
+	address := ""
+	if activeProxy != nil && activeProxy.socks != nil {
+		address = activeProxy.socks.Addr().String()
+	}
+	proxyMu.Unlock()
+	if address == "" {
+		return -1
+	}
+	return pingThrough(address, realVerifyURL, nil)
+}
+
+func pingThrough(address, target string, secure *tls.Config) int64 {
+	best := int64(-1)
+	for range 2 {
+		ctx, cancel := context.WithTimeout(context.Background(), serverTimeout)
+		elapsed, _, err := probeHTTPSThroughSOCKS(ctx, address, target, secure)
+		cancel()
+		if err != nil {
+			continue
+		}
+		if ms := max(1, elapsed.Milliseconds()); best < 0 || ms < best {
+			best = ms
+		}
+	}
+	return best
 }

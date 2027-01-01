@@ -2,6 +2,8 @@ package mobilebridge
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -14,8 +16,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Nishef1/ktest/internal/connectionsession"
 	"github.com/Nishef1/ktest/internal/coresettings"
 	"github.com/Nishef1/ktest/internal/serverlist"
+	"github.com/Nishef1/ktest/internal/smartproxy"
 )
 
 const serverTestID = "b831381d-6324-4d53-ad4f-8cda48b30811"
@@ -166,5 +170,32 @@ func TestPingTellsAWorkingServerFromADeadOne(t *testing.T) {
 	<-core.done
 	if left, _ := filepath.Glob(filepath.Join(dir, "xray", "*")); len(left) != 0 {
 		t.Errorf("configs were left on disk: %v", left)
+	}
+}
+
+func TestConnectionPingMeasuresTheConnectionItself(t *testing.T) {
+	if got := ConnectionPing(); got != -1 {
+		t.Fatalf("ping without a connection: %d", got)
+	}
+	site := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	defer site.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(site.Certificate())
+	secure := &tls.Config{RootCAs: roots}
+	proxy, err := smartproxy.New(smartproxy.Config{Upstreams: smartproxy.PlainUpstreams()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, err := connectionsession.Start(context.Background(), proxy, "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := core.SOCKS.Addr().String()
+	if got := pingThrough(address, site.URL+"/generate_204", secure); got < 1 || got > 5000 {
+		t.Fatalf("ping: %d", got)
+	}
+	core.Stop()
+	if got := pingThrough(address, site.URL+"/generate_204", secure); got != -1 {
+		t.Fatalf("a closed connection answered in %d ms", got)
 	}
 }

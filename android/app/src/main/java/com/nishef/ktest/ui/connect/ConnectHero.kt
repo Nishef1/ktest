@@ -280,10 +280,11 @@ internal fun ServerCard(title: String, subtitle: String, pingMs: Long, locked: B
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, color = colors.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (pingMs > 0L) {
+            if (pingMs != 0L) {
+                val tone = if (pingMs > 0L) colors.connected else colors.error
                 Spacer(Modifier.width(8.dp))
-                Text("$pingMs ms", color = colors.connected, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(colors.connected.copy(alpha = 0.17f))
+                Text(if (pingMs > 0L) "$pingMs ms" else "Timeout", color = tone, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(tone.copy(alpha = 0.17f))
                         .padding(horizontal = 10.dp, vertical = 5.dp))
             }
             Spacer(Modifier.width(8.dp))
