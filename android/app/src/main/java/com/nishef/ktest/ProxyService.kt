@@ -112,8 +112,9 @@ class ProxyService : Service() {
                 android.provider.Settings.Global.getInt(context.contentResolver,
                     android.provider.Settings.Global.BOOT_COUNT, -1)
             }.getOrDefault(-1)
-            Mobilebridge.setRouteNetworkToken("$kind:$boot:${network.networkHandle}")
             val links = cm.getLinkProperties(network)
+            Mobilebridge.setRouteNetworkToken(
+                networkIdentity(context, kind, links, "$boot:${network.networkHandle}"))
             val hasV6Route = links?.routes?.any {
                 it.destination.address is java.net.Inet6Address && it.destination.prefixLength == 0
             } == true

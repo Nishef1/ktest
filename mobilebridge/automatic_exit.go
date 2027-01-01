@@ -103,7 +103,10 @@ func newAutomaticExit(mode, libraryDir, stateDir, key string) *automaticExit {
 	return a
 }
 
-const foreignExitGrace = 30 * time.Second
+const (
+	foreignExitGrace = 30 * time.Second
+	exitHintLife     = 7 * 24 * time.Hour
+)
 
 const (
 	hedgeWorkers   = 2
@@ -245,7 +248,7 @@ func (a *automaticExit) profiles() []aether.Profile {
 	}
 	var hint nativeHint
 	var lastVerified time.Time
-	if raw, err := os.ReadFile(a.hintFile()); err == nil && len(raw) < 4096 && json.Unmarshal(raw, &hint) == nil && hint.Key == a.historyKey && hint.Key != "" && time.Since(hint.Checked) < 24*time.Hour && time.Until(hint.Checked) < time.Minute {
+	if raw, err := os.ReadFile(a.hintFile()); err == nil && len(raw) < 4096 && json.Unmarshal(raw, &hint) == nil && hint.Key == a.historyKey && hint.Key != "" && time.Since(hint.Checked) < exitHintLife && time.Until(hint.Checked) < time.Minute {
 		for _, p := range profiles {
 			if tlsshape.HistoryKey(p) == hint.ID {
 				lastVerified = hint.Checked

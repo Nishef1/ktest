@@ -33,35 +33,33 @@ function New-IconBitmap([int]$size) {
             try { $graphics.FillPath($background, $tilePath) } finally { $background.Dispose() }
         } finally { $tilePath.Dispose() }
 
-        $center = $size / 2.0
-        $small = $size -le 48
-        $glowPath = [Drawing.Drawing2D.GraphicsPath]::new()
-        try {
-            $glowPath.AddEllipse($size * 0.18, $size * 0.18, $size * 0.64, $size * 0.64)
-            $glow = [Drawing.Drawing2D.PathGradientBrush]::new($glowPath)
-            try {
-                $glow.CenterColor = [Drawing.Color]::FromArgb(64, 94, 242, 196)
-                $glow.SurroundColors = @([Drawing.Color]::FromArgb(0, 94, 242, 196))
-                if (-not $small) { $graphics.FillPath($glow, $glowPath) }
-            } finally { $glow.Dispose() }
-        } finally { $glowPath.Dispose() }
-
-        $u = if ($small) { $size * 0.036 } else { $size * 0.026 }
-        $weight = if ($small) { [Math]::Max(2.0, 2.6 * $u) } else { [Math]::Max(2.0, 2 * $u) }
+        $unit = $size / 72.0
+        $weight = $unit * $(if ($size -le 48) { 10.0 } else { 8.5 })
+        function ConvertTo-IconPoint([double]$x, [double]$y) {
+            [Drawing.PointF]::new(($x - 18) * $unit, ($y - 18) * $unit)
+        }
+        $stem = [Drawing.Pen]::new([Drawing.Color]::FromArgb(255, 244, 250, 252), $weight)
         $accent = [Drawing.Drawing2D.LinearGradientBrush]::new(
-            [Drawing.PointF]::new($center - 9 * $u, $center - 9 * $u), [Drawing.PointF]::new($center + 9 * $u, $center + 9 * $u),
+            (ConvertTo-IconPoint 44 29), (ConvertTo-IconPoint 75 78),
             [Drawing.Color]::FromArgb(255, 94, 242, 196),
             [Drawing.Color]::FromArgb(255, 63, 194, 245))
+        $arm = [Drawing.Pen]::new($accent, $weight)
         try {
-            $stroke = [Drawing.Pen]::new($accent, $weight)
-            try {
-                $stroke.StartCap = [Drawing.Drawing2D.LineCap]::Round
-                $stroke.EndCap = [Drawing.Drawing2D.LineCap]::Round
-                $ringCenterY = $center + 1 * $u
-                $graphics.DrawArc($stroke, $center - 8 * $u, $ringCenterY - 8 * $u, 16 * $u, 16 * $u, 310, 280)
-                $graphics.DrawLine($stroke, $center, $ringCenterY - 9 * $u + 1 * $u, $center, $ringCenterY + 0 * $u)
-            } finally { $stroke.Dispose() }
-        } finally { $accent.Dispose() }
+            foreach ($pen in @($stem, $arm)) {
+                $pen.StartCap = [Drawing.Drawing2D.LineCap]::Round
+                $pen.EndCap = [Drawing.Drawing2D.LineCap]::Round
+                $pen.LineJoin = [Drawing.Drawing2D.LineJoin]::Round
+            }
+            $graphics.DrawLine($stem, (ConvertTo-IconPoint 39 35), (ConvertTo-IconPoint 39 73))
+            $graphics.DrawLine($arm, (ConvertTo-IconPoint 49 54.5), (ConvertTo-IconPoint 69 34.5))
+            $graphics.DrawLines($arm, [Drawing.PointF[]]@(
+                (ConvertTo-IconPoint 56 34.5), (ConvertTo-IconPoint 69 34.5), (ConvertTo-IconPoint 69 47.5)))
+            $graphics.DrawLine($arm, (ConvertTo-IconPoint 55.5 48.5), (ConvertTo-IconPoint 70 73))
+        } finally {
+            $arm.Dispose()
+            $accent.Dispose()
+            $stem.Dispose()
+        }
     } finally { $graphics.Dispose() }
     return $bitmap
 }
