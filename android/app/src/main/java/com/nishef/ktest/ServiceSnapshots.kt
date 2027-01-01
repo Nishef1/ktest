@@ -13,7 +13,8 @@ internal data class ProxyServiceSnapshot(
     val exitCheckError: String = "",
     val exitCheckInProgress: Boolean = false,
     val activeSettings: ActiveConnectionSettings? = null,
-    val cleanupPending: Boolean = false
+    val cleanupPending: Boolean = false,
+    val tunnelSilent: Boolean = false
 )
 
 internal data class ActiveConnectionSettings(
@@ -40,6 +41,7 @@ internal data class VpnServiceSnapshot(
 /** Display only verified facts; a local listener alone is not Internet proof. */
 internal fun activeConnectionLabel(proxy: ProxyServiceSnapshot, vpn: VpnServiceSnapshot): String = when {
     proxy.activeSettings?.vpn == true && vpn.state != "tun_running_unverified" -> "VPN inactive"
+    proxy.tunnelSilent -> "Not responding"
     proxy.verifiedExitIP.isBlank() && proxy.exitCheckInProgress -> "Verifying"
     proxy.verifiedExitIP.isBlank() && proxy.exitCheckError.isNotBlank() -> "Exit check failed"
     proxy.connectionState != "connected" || proxy.verifiedExitIP.isBlank() -> "Unverified"

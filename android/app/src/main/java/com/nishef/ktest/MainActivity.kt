@@ -503,7 +503,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     val connectLook = if (systemOn) connectLook(linkState, "vpn", true, systemVpn.phase == SystemVpnPhase.On, false, "", false, "connecting")
     else connectLook(linkState, effectiveCoverage, vpnState == "tun_running_unverified",
         linkState == LinkState.Active && runCatching { JSONObject(exitReport).optString("ip") }.getOrDefault("").isNotBlank(),
-        exitBusy, exitError, error != null, serviceConnectionState)
+        exitBusy, exitError, error != null, serviceConnectionState, proxySnapshot.tunnelSilent)
     val onPower: () -> Unit = {
         error = null
         when (linkState) {

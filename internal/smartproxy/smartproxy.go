@@ -1512,7 +1512,12 @@ func (p *Proxy) Add(u Upstream) error {
 	return nil
 }
 
-func (p *Proxy) dial(ctx context.Context, u *upstreamState, host, port string) (net.Conn, error) {
+func (p *Proxy) dial(ctx context.Context, u *upstreamState, host, port string) (conn net.Conn, err error) {
+	defer func() {
+		if err != nil && ctx.Err() == nil && u.Exit && u.Addr != "" {
+			noteCoreFailure(u.Addr)
+		}
+	}()
 	if p.exitOnly(host) {
 		if !u.Exit || !u.AIEligible {
 			return nil, errors.New("protected destination requires a verified foreign exit")
@@ -1632,7 +1637,7 @@ func (p *Proxy) dial(ctx context.Context, u *upstreamState, host, port string) (
 		}
 		return d.DialContext(dctx, network, net.JoinHostPort(host, port))
 	}
-	conn, err := d.DialContext(dctx, "tcp", u.Addr)
+	conn, err = d.DialContext(dctx, "tcp", u.Addr)
 	if err != nil {
 		return nil, withKind(KindOther, err)
 	}

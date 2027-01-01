@@ -43,6 +43,7 @@ class ProxyService : Service() {
         private const val EXTRA_AUTOMATIC_RECOVERY = "automatic_recovery"
         private const val EXTRA_RECOVERY_EPOCH = "recovery_epoch"
         private const val MAX_AUTOMATIC_RECOVERIES = 2
+        private const val STABLE_SESSION_MS = 600_000L
         const val EXTRA_MODE = "mode"
         const val EXTRA_UPSTREAM = "upstream"
         const val EXTRA_METHOD = "method"
@@ -72,7 +73,8 @@ class ProxyService : Service() {
             get() = mutableSnapshot.value.connectionState
             private set(value) { mutableSnapshot.update {
                 it.copy(connectionState = value,
-                    activeSettings = if (value in setOf("connected", "limited")) it.activeSettings else null)
+                    activeSettings = if (value in setOf("connected", "limited")) it.activeSettings else null,
+                    tunnelSilent = value in setOf("connected", "limited") && it.tunnelSilent)
             } }
         var connectedAt: Long
             get() = mutableSnapshot.value.connectedAt
@@ -288,6 +290,9 @@ class ProxyService : Service() {
             (connectivity.isActiveNetworkMetered &&
                 connectivity.restrictBackgroundStatus != ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED)
         val recoveryLimit = if (conserve) 1 else MAX_AUTOMATIC_RECOVERIES
+        if (connectedAt > 0 && SystemClock.elapsedRealtime() - connectedAt >= STABLE_SESSION_MS) {
+            automaticRecoveryAttempts = 0
+        }
         if (automaticRecoveryAttempts >= recoveryLimit) return false
         val request = activeRequest?.let {
             Intent(it).apply {
@@ -841,6 +846,7 @@ class ProxyService : Service() {
         var sampledAt = 0L
         while (true) {
             val connected = connectionState in setOf("connected", "limited")
+            if (connected) Mobilebridge.setScreenInteractive(power.isInteractive)
             if (!connected || !power.isInteractive) {
                 before = null
                 if (!connected) mutableTraffic.value = TrafficSample()
@@ -850,7 +856,10 @@ class ProxyService : Service() {
                     Mobilebridge.proxyUploadedBytes(), now - sampledAt)
                 before = sample
                 sampledAt = now
-                if (mutableTraffic.value != sample) {
+                val silent = !Mobilebridge.tunnelAnswering()
+                val silenceChanged = mutableSnapshot.value.tunnelSilent != silent
+                if (silenceChanged) mutableSnapshot.update { it.copy(tunnelSilent = silent) }
+                if (mutableTraffic.value != sample || silenceChanged) {
                     mutableTraffic.value = sample
                     withContext(Dispatchers.Main) {
                         if (wanted && !stopping && connectionState in setOf("connected", "limited")) {

@@ -45,6 +45,7 @@ internal fun connectionNotification(service: Service): Notification {
     val problem = when (label) {
         "Unverified" -> "Internet through it is not confirmed"
         "VPN inactive" -> "The Android VPN is not on"
+        "Not responding" -> "The tunnel stopped answering; checking again"
         else -> ""
     }
     val text = when {

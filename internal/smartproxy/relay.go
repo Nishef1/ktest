@@ -59,8 +59,8 @@ func (c countedReader) Read(b []byte) (int, error) {
 const maxCoreActivityEntries = 512
 
 type coreTraffic struct {
-	up, down atomic.Int64
-	created  int64
+	up, down, failed atomic.Int64
+	created          int64
 }
 
 var coreTrafficMu sync.Mutex
@@ -71,7 +71,10 @@ func trafficFor(c net.Conn) *coreTraffic {
 	if !ok || addr == nil || !addr.IP.IsLoopback() {
 		return nil
 	}
-	key := addr.AddrPort().String()
+	return trafficAt(addr.AddrPort().String())
+}
+
+func trafficAt(key string) *coreTraffic {
 	coreTrafficMu.Lock()
 	defer coreTrafficMu.Unlock()
 	if v := coreTrafficByAddr[key]; v != nil {
@@ -81,7 +84,7 @@ func trafficFor(c net.Conn) *coreTraffic {
 		var oldestKey string
 		var oldest int64
 		for k, v := range coreTrafficByAddr {
-			last := max(v.created, v.up.Load(), v.down.Load())
+			last := max(v.created, v.up.Load(), v.down.Load(), v.failed.Load())
 			if oldestKey == "" || last < oldest {
 				oldestKey, oldest = k, last
 			}
@@ -107,7 +110,13 @@ func coreSentFor(c net.Conn) *atomic.Int64 {
 	return nil
 }
 
-func lastActivity(addr string, upstream bool) time.Time {
+func noteCoreFailure(addr string) {
+	if ap, err := netip.ParseAddrPort(addr); err == nil && ap.Addr().IsLoopback() {
+		trafficAt(ap.String()).failed.Store(time.Now().UnixNano())
+	}
+}
+
+func lastActivity(addr string, pick func(*coreTraffic) *atomic.Int64) time.Time {
 	if ap, err := netip.ParseAddrPort(addr); err == nil {
 		addr = ap.String()
 	}
@@ -115,20 +124,24 @@ func lastActivity(addr string, upstream bool) time.Time {
 	v := coreTrafficByAddr[addr]
 	coreTrafficMu.Unlock()
 	if v != nil {
-		ns := v.down.Load()
-		if upstream {
-			ns = v.up.Load()
-		}
-		if ns != 0 {
+		if ns := pick(v).Load(); ns != 0 {
 			return time.Unix(0, ns)
 		}
 	}
 	return time.Time{}
 }
 
-func LastCoreDownstream(addr string) time.Time { return lastActivity(addr, false) }
+func LastCoreDownstream(addr string) time.Time {
+	return lastActivity(addr, func(v *coreTraffic) *atomic.Int64 { return &v.down })
+}
 
-func LastCoreUpstream(addr string) time.Time { return lastActivity(addr, true) }
+func LastCoreUpstream(addr string) time.Time {
+	return lastActivity(addr, func(v *coreTraffic) *atomic.Int64 { return &v.up })
+}
+
+func LastCoreFailure(addr string) time.Time {
+	return lastActivity(addr, func(v *coreTraffic) *atomic.Int64 { return &v.failed })
+}
 
 func pipe(a, b net.Conn) relayResult { return pipeWatch(a, b, nil) }
 

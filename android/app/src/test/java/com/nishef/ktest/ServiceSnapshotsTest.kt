@@ -9,6 +9,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ServiceSnapshotsTest {
+    @Test
+    fun aSilentTunnelIsNotCalledConnected() {
+        assertEquals("Not responding", activeConnectionLabel(
+            ProxyServiceSnapshot(connectionState = "connected", verifiedExitIP = "192.0.2.1", tunnelSilent = true),
+            VpnServiceSnapshot()))
+    }
+
     @Test fun proxyErrorIsObservableAndLateCollectorsReadLatest() = runBlocking {
         val previous = ProxyService.lastError
         try {

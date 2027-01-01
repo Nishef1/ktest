@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Nishef1/ktest/internal/aether"
@@ -83,6 +84,7 @@ type nativeCore struct {
 	gatewayMemory        *nativeGatewayMemory
 	diagnostic           bool
 	cdnCandidates        int
+	silent               atomic.Bool
 }
 
 func StartNativeProxy(mode, method, libraryDir, stateDir string) (string, error) {

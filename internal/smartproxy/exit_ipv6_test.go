@@ -131,3 +131,21 @@ func TestARefusedIPv6AddressFallsBackAndIsLeftAlone(t *testing.T) {
 		}
 	}
 }
+
+func TestAConnectTheExitRefusesIsRemembered(t *testing.T) {
+	address, _ := recordingSocks(t, "closed.example.com")
+	p := exitIPv6Proxy(t, address, false)
+	p.ups[0].verifiedUntil.Store(1<<63 - 1)
+	dialThroughExit(t, p, "open.example.com")
+	if at := LastCoreFailure(address); !at.IsZero() {
+		t.Fatalf("a working connect was recorded as a failure at %v", at)
+	}
+	before := time.Now()
+	if conn, err := p.dial(context.Background(), p.ups[0], "closed.example.com", "443"); err == nil {
+		conn.Close()
+		t.Fatal("the refused connect succeeded")
+	}
+	if at := LastCoreFailure(address); at.Before(before) {
+		t.Fatalf("failure time %v", at)
+	}
+}

@@ -80,7 +80,7 @@ internal data class ConnectLook(
 
 internal fun connectLook(
     state: LinkState, coverage: String, vpnActive: Boolean, exitConfirmed: Boolean, exitBusy: Boolean,
-    exitError: String, failed: Boolean, servicePhase: String
+    exitError: String, failed: Boolean, servicePhase: String, silent: Boolean = false
 ): ConnectLook {
     val usesVpn = coverage != "proxy"
     val coverageHealthy = !usesVpn || vpnActive
@@ -88,11 +88,12 @@ internal fun connectLook(
     val verifying = active && !exitConfirmed && exitBusy
     val verificationFailed = active && !exitConfirmed && !exitBusy && exitError.isNotBlank()
     val broken = verificationFailed || (failed && state in setOf(LinkState.Idle, LinkState.Unavailable)) ||
-        (active && !coverageHealthy)
-    val connected = active && exitConfirmed && coverageHealthy
+        (active && (!coverageHealthy || silent))
+    val connected = active && exitConfirmed && coverageHealthy && !silent
     val title = when {
         connected -> if (usesVpn) "VPN active" else "Connected"
         state == LinkState.Disconnecting -> "Stopping…"
+        active && silent -> "Not responding"
         verifying -> "Checking…"
         state == LinkState.Connecting -> when (servicePhase) {
             "recovering" -> "Recovering…"
