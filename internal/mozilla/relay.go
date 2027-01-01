@@ -46,6 +46,12 @@ type Relay struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 	refresh sync.Mutex
+
+	warmMu  sync.Mutex
+	warm    []warmEdge
+	lastUse time.Time
+	filling bool
+	closed  bool
 }
 
 // StartRelay launches the local loopback SOCKS5 relay.
@@ -100,6 +106,7 @@ func (r *Relay) CurrentJWT() string {
 func (r *Relay) Cancel() {
 	r.cancel()
 	_ = r.ln.Close()
+	r.closeWarm()
 }
 
 // Done is closed when the relay listener has exited.
@@ -224,6 +231,23 @@ func (r *Relay) refreshJWT(ctx context.Context, rejected string) (string, error)
 }
 
 func (r *Relay) openConnect(ctx context.Context, target, jwt string) (net.Conn, *bufio.Reader, int, error) {
+	if conn := r.takeWarm(); conn != nil {
+		r.refill(ctx)
+		tunnel, br, code, err := r.requestConnect(conn, target, jwt)
+		if err == nil || code != 0 {
+			return tunnel, br, code, err
+		}
+	} else {
+		r.refill(ctx)
+	}
+	conn, err := r.dialEdge(ctx)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	return r.requestConnect(conn, target, jwt)
+}
+
+func (r *Relay) dialEdge(ctx context.Context) (net.Conn, error) {
 	edgeAddr := net.JoinHostPort(r.candidate.Host, strconv.Itoa(r.candidate.Port))
 	var raw net.Conn
 	var err error
@@ -234,12 +258,16 @@ func (r *Relay) openConnect(ctx context.Context, target, jwt string) (net.Conn, 
 		raw, err = d.DialContext(ctx, "tcp", edgeAddr)
 	}
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, err
 	}
-	_ = raw.SetDeadline(time.Now().Add(12 * time.Second))
+	_ = raw.SetDeadline(time.Now().Add(edgeDeadline))
 
-	var tconn net.Conn
-	if r.tlsCfg != nil {
+	var tconn interface {
+		net.Conn
+		HandshakeContext(context.Context) error
+	}
+	switch {
+	case r.tlsCfg != nil:
 		cfg := r.tlsCfg.Clone()
 		if cfg.ServerName == "" {
 			cfg.ServerName = r.candidate.Hostname
@@ -247,35 +275,29 @@ func (r *Relay) openConnect(ctx context.Context, target, jwt string) (net.Conn, 
 		if len(cfg.NextProtos) == 0 {
 			cfg.NextProtos = []string{"http/1.1"}
 		}
-		tc := tls.Client(raw, cfg)
-		if err := tc.HandshakeContext(ctx); err != nil {
-			_ = raw.Close()
-			return nil, nil, 0, err
-		}
-		tconn = tc
-	} else if r.useUTLS {
+		tconn = tls.Client(raw, cfg)
+	case r.useUTLS:
 		uc, err := firefoxClient(raw, r.candidate.Hostname)
 		if err != nil {
 			_ = raw.Close()
-			return nil, nil, 0, err
-		}
-		if err := uc.HandshakeContext(ctx); err != nil {
-			_ = raw.Close()
-			return nil, nil, 0, err
+			return nil, err
 		}
 		tconn = uc
-	} else {
-		tc := tls.Client(raw, &tls.Config{
+	default:
+		tconn = tls.Client(raw, &tls.Config{
 			ServerName: r.candidate.Hostname,
 			NextProtos: []string{"http/1.1"},
 		})
-		if err := tc.HandshakeContext(ctx); err != nil {
-			_ = raw.Close()
-			return nil, nil, 0, err
-		}
-		tconn = tc
 	}
+	if err := tconn.HandshakeContext(ctx); err != nil {
+		_ = raw.Close()
+		return nil, err
+	}
+	return tconn, nil
+}
 
+func (r *Relay) requestConnect(tconn net.Conn, target, jwt string) (net.Conn, *bufio.Reader, int, error) {
+	_ = tconn.SetDeadline(time.Now().Add(edgeDeadline))
 	req := fmt.Sprintf("CONNECT %s HTTP/1.1\r\nHost: %s\r\nProxy-Authorization: Bearer %s\r\nUser-Agent: %s\r\nProxy-Connection: keep-alive\r\n\r\n",
 		target, target, jwt, DefaultUserAgent)
 	if _, err := io.WriteString(tconn, req); err != nil {

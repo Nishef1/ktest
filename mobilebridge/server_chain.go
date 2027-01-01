@@ -458,7 +458,7 @@ func measureMozillaLocation(ctx context.Context, countries []mozilla.Country, co
 	}
 	bounded, cancel := context.WithTimeout(ctx, 2*serverTimeout)
 	defer cancel()
-	candidate, _, err := mozilla.PickBestCandidate(bounded, countries, country)
+	candidate, _, err := mozilla.PickBestCandidate(bounded, countries, country, nil)
 	if err != nil {
 		return -1
 	}

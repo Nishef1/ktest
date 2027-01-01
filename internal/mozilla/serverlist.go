@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -293,7 +292,8 @@ func LoadCachedServerList(cachePath string) []Country {
 
 // PickBestCandidate concurrently TLS-probes candidates from every country (filtered by
 // countryCode if non-empty/non-auto) and returns the fastest reachable edge.
-func PickBestCandidate(ctx context.Context, countries []Country, countryCode string) (Candidate, time.Duration, error) {
+func PickBestCandidate(ctx context.Context, countries []Country, countryCode string,
+	dial func(context.Context, string, string) (net.Conn, error)) (Candidate, time.Duration, error) {
 	want := strings.ToLower(strings.TrimSpace(countryCode))
 	if want == "auto" || want == "any" {
 		want = ""
@@ -311,21 +311,22 @@ func PickBestCandidate(ctx context.Context, countries []Country, countryCode str
 		rtt  time.Duration
 		ok   bool
 	}
+	if dial == nil {
+		dial = (&net.Dialer{Timeout: 3 * time.Second}).DialContext
+	}
+	probes, stop := context.WithCancel(ctx)
+	defer stop()
 	resCh := make(chan result, len(pool))
 	slots := make(chan struct{}, maxParallelProbes)
-	var wg sync.WaitGroup
 	for _, cand := range pool {
-		wg.Add(1)
 		go func(c Candidate) {
-			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			pctx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
+			pctx, cancel := context.WithTimeout(probes, 3500*time.Millisecond)
 			defer cancel()
 			start := time.Now()
 			addr := net.JoinHostPort(c.Host, fmt.Sprintf("%d", c.Port))
-			d := net.Dialer{Timeout: 3 * time.Second}
-			raw, err := d.DialContext(pctx, "tcp", addr)
+			raw, err := dial(pctx, "tcp", addr)
 			if err != nil {
 				resCh <- result{cand: c}
 				return
@@ -340,13 +341,22 @@ func PickBestCandidate(ctx context.Context, countries []Country, countryCode str
 			resCh <- result{cand: c, rtt: time.Since(start), ok: true}
 		}(cand)
 	}
-	wg.Wait()
-	close(resCh)
-
 	var best result
-	for r := range resCh {
-		if r.ok && (!best.ok || r.rtt < best.rtt) {
-			best = r
+	var settled <-chan time.Time
+	for waiting := len(pool); waiting > 0; {
+		select {
+		case r := <-resCh:
+			waiting--
+			if r.ok && (!best.ok || r.rtt < best.rtt) {
+				best = r
+			}
+			if best.ok && settled == nil {
+				timer := time.NewTimer(candidateGrace)
+				defer timer.Stop()
+				settled = timer.C
+			}
+		case <-settled:
+			waiting = 0
 		}
 	}
 	if !best.ok {
@@ -358,6 +368,7 @@ func PickBestCandidate(ctx context.Context, countries []Country, countryCode str
 const (
 	maxProbedServers  = 48
 	maxParallelProbes = 16
+	candidateGrace    = 400 * time.Millisecond
 )
 
 func candidatePool(countries []Country, want string) []Candidate {

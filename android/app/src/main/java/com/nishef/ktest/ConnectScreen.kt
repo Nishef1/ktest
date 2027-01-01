@@ -107,7 +107,7 @@ internal fun ConnectScreen(
         ServerCard(serverTitle, serverSubtitle, serverPing, locked, onServers)
         if (systemVpn) Note("Android carries this IKEv2 connection itself, so its traffic is not counted here and sharing is off.")
         else TrafficCards(if (active) traffic else TrafficSample(traffic.down, traffic.up))
-        if (shared.lan && !systemVpn) SharedCard(shared, active, onShare)
+        if (!systemVpn) SharedCard(shared, active, onShare)
         status.optString("lan_error").takeIf { active && it.isNotBlank() }?.let { Note(it, Tone.Danger) }
         if (activeMode.id == "sni-spoof") {
             Note("SNI Spoof keeps your ISP address. Only TCP is supported.", Tone.Warn)
@@ -133,7 +133,7 @@ internal fun ConnectScreen(
 @Composable
 private fun SharedCard(shared: CoreOptions, active: Boolean, onOpen: () -> Unit) {
     var address by remember { mutableStateOf("") }
-    WhileVisible {
+    if (shared.lan) WhileVisible {
         while (true) {
             address = withContext(Dispatchers.IO) { sharedAddresses().firstOrNull().orEmpty() }
             delay(5_000L)
@@ -144,9 +144,17 @@ private fun SharedCard(shared: CoreOptions, active: Boolean, onOpen: () -> Unit)
             ColorTile(KIcons.Share, androidx.compose.ui.graphics.Color(0xFF28B34B))
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
-                Text(if (active) "Sharing with this network" else "Sharing starts when you connect", color = K.text, fontSize = 16.sp,
+                Text(when {
+                    !shared.lan -> "Share this connection"
+                    active -> "Sharing with this network"
+                    else -> "Sharing starts when you connect"
+                }, color = K.text, fontSize = 16.sp,
                     fontWeight = FontWeight.Medium)
-                Text(if (address.isBlank()) "No Wi-Fi or hotspot" else "$address:${shared.lanPort}", color = K.muted, fontSize = 14.sp)
+                Text(when {
+                    !shared.lan -> "Off. Other devices can use it over Wi-Fi or hotspot"
+                    address.isBlank() -> "No Wi-Fi or hotspot"
+                    else -> "$address:${shared.lanPort}"
+                }, color = K.muted, fontSize = 14.sp)
             }
             Icon(KIcons.ChevronRight, null, tint = K.muted, modifier = Modifier.size(20.dp))
         }

@@ -233,12 +233,6 @@ func launchMozillaManaged(ctx context.Context, opts nativeOptions) (*nativeCore,
 	if wantCountry == "AUTO" {
 		wantCountry = ""
 	}
-	cand, rtt, err := mozilla.PickBestCandidate(ctx, countries, wantCountry)
-	if err != nil {
-		return nil, err
-	}
-	logBuf.add("mozilla: selected " + cand.CityName + " (" + strings.ToUpper(cand.CountryCode) + ") " + rtt.String())
-
 	var dialCtx func(context.Context, string, string) (net.Conn, error)
 	usesCarrier := false
 	if opts.carrier != "" {
@@ -253,6 +247,12 @@ func launchMozillaManaged(ctx context.Context, opts nativeOptions) (*nativeCore,
 		usesCarrier = true
 		logBuf.add("mozilla: dialing edge through local Fast anti-DPI carrier")
 	}
+	cand, rtt, err := mozilla.PickBestCandidate(ctx, countries, wantCountry, dialCtx)
+	if err != nil {
+		return nil, err
+	}
+	logBuf.add("mozilla: selected " + cand.CityName + " (" + strings.ToUpper(cand.CountryCode) + ") " + rtt.String())
+
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
