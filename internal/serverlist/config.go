@@ -344,6 +344,9 @@ func ChainConfig(entries []Entry, ports []int, o Options) ([]byte, error) {
 func hopTag(out string, hop int) string { return out + "-hop-" + strconv.Itoa(hop) }
 
 func (s Server) wireGuard(tag, next string, o Options) (outbound, error) {
+	if s.Amnezia != nil && !s.Relayed {
+		return outbound{}, errors.New("an AmneziaWG server works only as a direct connection")
+	}
 	address := s.Address
 	if net.ParseIP(address) == nil {
 		found := o.Addresses[s.Address]
@@ -358,6 +361,9 @@ func (s Server) wireGuard(tag, next string, o Options) (outbound, error) {
 		locals, strategy = four, "ForceIPv4"
 	}
 	mtu := s.MTU
+	if s.Relayed && (mtu == 0 || mtu > defaultWireGuardMTU) {
+		mtu = defaultWireGuardMTU
+	}
 	if next != "" && (mtu == 0 || mtu > chainedWireGuardMTU) {
 		mtu = chainedWireGuardMTU
 	}

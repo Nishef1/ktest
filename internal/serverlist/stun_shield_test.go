@@ -24,3 +24,27 @@ func TestUDPServersOpenWithASTUNRequest(t *testing.T) {
 		t.Fatalf("not a STUN binding request: %x %v", packet, err)
 	}
 }
+
+func TestAnAmneziaWireGuardFileKeepsItsSettings(t *testing.T) {
+	secret, public := base64.StdEncoding.EncodeToString(make([]byte, 32)), base64.StdEncoding.EncodeToString(append(make([]byte, 31), 1))
+	file := "[Interface]\nPrivateKey = " + secret + "\nAddress = 10.0.0.2/32\nMTU = 1420\nJc = 4\nJmin = 40\nJmax = 70\nS1 = 0\nS2 = 0\nH1 = 1\nH2 = 2\nH3 = 3\nH4 = 4\nI1 = <b 0xc700000001><r 16>\n\n[Peer]\nPublicKey = " + public + "\nEndpoint = 203.0.113.5:443\n"
+	link, err := wireGuardFileLink(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := ParseLink(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Amnezia == nil || s.Amnezia.Junk != 4 || s.Amnezia.JunkMax != 70 || len(s.Amnezia.Signature) != 1 {
+		t.Fatalf("%+v", s.Amnezia)
+	}
+	if _, err := s.wireGuard("proxy", "", Options{}); err == nil {
+		t.Fatal("AmneziaWG without the relay was accepted")
+	}
+	s.Address, s.Relayed = "127.0.0.1", true
+	out, err := s.wireGuard("proxy", "", Options{})
+	if err != nil || out.Settings.MTU != defaultWireGuardMTU {
+		t.Fatalf("MTU %d: %v", out.Settings.MTU, err)
+	}
+}

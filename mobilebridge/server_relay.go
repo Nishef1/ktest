@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"slices"
 
+	"github.com/Nishef1/ktest/internal/awg"
 	"github.com/Nishef1/ktest/internal/serverlist"
 	"github.com/Nishef1/ktest/internal/wgrelay"
 )
@@ -18,7 +19,7 @@ func (relays wireGuardRelays) close() {
 	}
 }
 
-func relayWireGuard(entries []serverlist.Entry, addresses map[string][]netip.Addr, techniques map[string]serverlist.Technique) ([]serverlist.Entry, wireGuardRelays, error) {
+func relayWireGuard(entries []serverlist.Entry, addresses map[string][]netip.Addr, techniques map[string]serverlist.Technique, cut func(serverID string)) ([]serverlist.Entry, wireGuardRelays, error) {
 	out, relays := slices.Clone(entries), wireGuardRelays{}
 	for i, entry := range out {
 		if entry.Upstream != "" || len(entry.Servers) == 0 {
@@ -41,8 +42,18 @@ func relayWireGuard(entries []serverlist.Entry, addresses map[string][]netip.Add
 			continue
 		}
 		technique := techniques[server.ID]
-		rotate := technique == serverlist.TechniqueRotate && server.PublicKey != warpPublicKey
-		relay, err := wgrelay.Start(netip.AddrPortFrom(address, uint16(server.Port)), technique != serverlist.TechniquePlain, rotate)
+		movable := server.PublicKey != warpPublicKey && technique != serverlist.TechniquePlain
+		options := wgrelay.Options{STUN: technique != serverlist.TechniquePlain, Rotate: movable && technique == serverlist.TechniqueRotate}
+		if movable {
+			options.Cut = func() { cut(server.ID) }
+		}
+		if server.Amnezia != nil {
+			if options.Shape, err = awg.NewCodec(*server.Amnezia, server.PublicKey, server.Secret); err != nil {
+				relays.close()
+				return nil, nil, err
+			}
+		}
+		relay, err := wgrelay.Start(netip.AddrPortFrom(address, uint16(server.Port)), options)
 		if err != nil {
 			relays.close()
 			return nil, nil, err

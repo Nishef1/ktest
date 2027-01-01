@@ -9,16 +9,14 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/Nishef1/ktest/internal/wgrelay"
 )
 
 const (
-	flowBudget   = 16
-	silentLimit  = 3
-	silentAfter  = 900 * time.Millisecond
-	silentWindow = 8 * time.Second
-	keptPorts    = 64
-	firstPort    = 20000
-	portCount    = 40000
+	keptPorts = 64
+	firstPort = 20000
+	portCount = 40000
 )
 
 var warpRanges = []netip.Prefix{
@@ -29,7 +27,7 @@ var warpRanges = []netip.Prefix{
 type session struct {
 	local, mapped  uint16
 	sent, received int
-	total          int
+	bytes, total   int
 	silent         int
 	since          time.Time
 }
@@ -41,6 +39,7 @@ type Engine struct {
 	mapped   map[netip.AddrPort]map[uint16]uint16
 	order    map[netip.AddrPort][]uint16
 	note     func(string)
+	persist  func([]netip.AddrPort)
 	now      func() time.Time
 }
 
@@ -55,7 +54,7 @@ func NewEngine(rotating []netip.AddrPort, note func(string)) *Engine {
 	return &Engine{
 		rotating: known, sessions: map[netip.AddrPort]map[uint16]*session{},
 		mapped: map[netip.AddrPort]map[uint16]uint16{}, order: map[netip.AddrPort][]uint16{},
-		note: note, now: time.Now,
+		note: note, persist: func([]netip.AddrPort) {}, now: time.Now,
 	}
 }
 
@@ -87,10 +86,10 @@ func Initiation(payload []byte) bool {
 	return len(payload) == 148 && payload[0] == 1 && payload[1] == 0 && payload[2] == 0 && payload[3] == 0
 }
 
-func (e *Engine) Outbound(packet []byte) [][]byte {
+func (e *Engine) Outbound(packet []byte) ([][]byte, time.Duration) {
 	d, ok := parse(packet)
 	if !ok {
-		return [][]byte{packet}
+		return [][]byte{packet}, 0
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -98,13 +97,13 @@ func (e *Engine) Outbound(packet []byte) [][]byte {
 	sessions := e.sessions[peer]
 	if sessions == nil {
 		if !Initiation(d.payload) {
-			return [][]byte{packet}
+			return [][]byte{packet}, 0
 		}
 		sessions = map[uint16]*session{}
 		e.sessions[peer], e.mapped[peer] = sessions, map[uint16]uint16{}
 		e.note("WireGuard to " + peer.String())
 	}
-	now := e.now()
+	now, hold := e.now(), time.Duration(0)
 	s, opening := sessions[d.src.Port()], false
 	if s == nil {
 		s = &session{local: d.src.Port(), mapped: d.src.Port()}
@@ -112,37 +111,41 @@ func (e *Engine) Outbound(packet []byte) [][]byte {
 		e.remember(peer, s.mapped, s.local)
 	}
 	warp := slices.ContainsFunc(warpRanges, func(p netip.Prefix) bool { return p.Contains(peer.Addr()) })
-	if !warp {
-		e.watch(peer, s, now)
-	}
-	if e.rotating[peer] && s.sent+s.received >= flowBudget {
-		s.mapped, s.sent, s.received, opening = e.freePort(peer), 0, 0, true
+	found := !warp && e.watch(peer, s, now)
+	if e.rotating[peer] && (found || s.sent+s.received >= wgrelay.FlowBudget) {
+		if s.sent > 0 && s.bytes/s.sent > wgrelay.LargePacket {
+			hold = wgrelay.SwitchPause
+		}
+		s.mapped, s.sent, s.received, s.bytes, opening = e.freePort(peer), 0, 0, 0, true
 		e.remember(peer, s.mapped, s.local)
 	}
 	if s.total == 0 && Initiation(d.payload) {
 		opening = true
 	}
 	s.sent++
+	s.bytes += len(d.payload)
 	out := [][]byte{}
 	if opening {
 		out = append(out, stunPacket(packet[:d.header], s.mapped, peer.Port()))
 	}
-	return append(out, rewrite(packet, d.header, s.mapped, peer.Port()))
+	return append(out, rewrite(packet, d.header, s.mapped, peer.Port())), hold
 }
 
-func (e *Engine) watch(peer netip.AddrPort, s *session, now time.Time) {
-	if e.rotating[peer] {
-		return
+func (e *Engine) watch(peer netip.AddrPort, s *session, now time.Time) bool {
+	if e.rotating[peer] || s.total == 0 || s.sent+s.received < wgrelay.CutFloor {
+		return false
 	}
-	if s.silent == 0 || now.Sub(s.since) >= silentWindow {
-		s.silent, s.since = 1, now
-		return
+	if s.silent == 0 || now.Sub(s.since) >= wgrelay.SilentWindow {
+		s.silent, s.since = 0, now
 	}
 	s.silent++
-	if s.total > 0 && s.silent >= silentLimit && now.Sub(s.since) >= silentAfter {
-		e.rotating[peer] = true
-		e.note(peer.String() + " went silent after it answered; moving the source port from now on")
+	if s.silent <= wgrelay.SilentSends || now.Sub(s.since) < wgrelay.SilentAfter {
+		return false
 	}
+	e.rotating[peer] = true
+	e.note(peer.String() + " went silent after it answered; moving the source port from now on")
+	e.persist(slices.SortedFunc(maps.Keys(e.rotating), netip.AddrPort.Compare))
+	return true
 }
 
 func (e *Engine) Rotating() []netip.AddrPort {

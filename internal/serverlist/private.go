@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/Nishef1/ktest/internal/awg"
 )
 
 const (
@@ -73,6 +75,9 @@ func parseWireGuard(raw string) (Server, error) {
 		if s.Reserved, err = reservedBytes(text); err != nil {
 			return Server{}, err
 		}
+	}
+	if s.Amnezia, err = awg.Parse(q.Get); err != nil {
+		return Server{}, err
 	}
 	s.MTU = defaultWireGuardMTU
 	if text := q.Get("mtu"); text != "" {
@@ -157,9 +162,9 @@ func wireGuardFileLink(body string) (string, error) {
 	if peers != 1 {
 		return "", errors.New("a WireGuard file with one peer is supported")
 	}
-	for _, key := range []string{"jc", "jmin", "jmax", "s1", "s2", "h1", "h2", "h3", "h4", "i1"} {
-		if value := values["interface."+key]; value != "" && value != "0" {
-			return "", fmt.Errorf("AmneziaWG: %w", errUnsupported)
+	for _, key := range []string{"headerprotectionkey", "header_protection_key", "randomtrailers", "random_trailers"} {
+		if value := strings.ToLower(values["interface."+key]); value != "" && value != "0" && value != "off" && value != "false" {
+			return "", fmt.Errorf("this AmneziaWG option: %w", errUnsupported)
 		}
 	}
 	host, port, err := net.SplitHostPort(values["peer.endpoint"])
@@ -173,6 +178,11 @@ func wireGuardFileLink(body string) (string, error) {
 	} {
 		if value := first(values[source], values[strings.Replace(source, "peer.", "interface.", 1)]); value != "" {
 			q.Set(key, strings.ReplaceAll(value, " ", ""))
+		}
+	}
+	for _, key := range awg.Keys {
+		if value := values["interface."+key]; value != "" {
+			q.Set(key, value)
 		}
 	}
 	if strings.EqualFold(q.Get("keepalive"), "off") {

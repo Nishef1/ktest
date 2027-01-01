@@ -497,7 +497,7 @@ func localPorts(count int) ([]int, error) {
 }
 
 func startServerCore(ctx context.Context, nativeDir, privateDir string, entries []serverlist.Entry, shield bool) (*serverCore, error) {
-	return runServerCore(ctx, nativeDir, privateDir, entries, shield, knownTechniques(privateDir, entries))
+	return runServerCore(ctx, nativeDir, privateDir, entries, shield, loadTechniques(privateDir))
 }
 
 func runServerCore(ctx context.Context, nativeDir, privateDir string, entries []serverlist.Entry, shield bool, techniques map[string]serverlist.Technique) (*serverCore, error) {
@@ -514,7 +514,9 @@ func runServerCore(ctx context.Context, nativeDir, privateDir string, entries []
 	}
 	options, reasons := serverOptions(ctx, privateDir, entries, shield)
 	options.Techniques = techniques
-	relayed, relays, err := relayWireGuard(entries, options.Addresses, techniques)
+	relayed, relays, err := relayWireGuard(entries, options.Addresses, techniques, func(serverID string) {
+		_ = saveTechnique(privateDir, serverID, serverlist.TechniqueRotate)
+	})
 	if err != nil {
 		return nil, err
 	}

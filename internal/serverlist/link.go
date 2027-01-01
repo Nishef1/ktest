@@ -13,6 +13,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/Nishef1/ktest/internal/awg"
 )
 
 type Server struct {
@@ -22,6 +24,7 @@ type Server struct {
 	Protocol      string
 	Address       string
 	Relayed       bool
+	Amnezia       *awg.Params
 	Port          int
 	User          string
 	Secret        string

@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	techniqueProbeTime  = 5 * time.Second
+	techniqueProbeTime  = 6 * time.Second
 	techniqueProbeBytes = 50000
 	techniqueMemory     = 500
 )
@@ -65,18 +65,6 @@ func saveTechnique(privateDir, serverID string, technique serverlist.Technique) 
 	return os.WriteFile(techniquesPath(privateDir), raw, 0600)
 }
 
-func knownTechniques(privateDir string, entries []serverlist.Entry) map[string]serverlist.Technique {
-	saved := loadTechniques(privateDir)
-	for _, entry := range entries {
-		for _, server := range entry.Servers {
-			if _, known := saved[server.ID]; !known && server.Protocol == "wireguard" {
-				saved[server.ID] = serverlist.TechniqueRotate
-			}
-		}
-	}
-	return saved
-}
-
 func techniqueLadder(server serverlist.Server, shield bool, last serverlist.Technique) []serverlist.Technique {
 	ladder := server.Techniques(shield)
 	if server.PublicKey == warpPublicKey {
@@ -107,7 +95,9 @@ func startAdaptiveCore(ctx context.Context, nativeDir, privateDir string, entry 
 			return core, nil
 		}
 		if downloadProbe(ctx, core.address(0), techniqueProbes) {
-			_ = saveTechnique(privateDir, server.ID, technique)
+			if technique != serverlist.TechniqueSTUN || loadTechniques(privateDir)[server.ID] != serverlist.TechniqueRotate {
+				_ = saveTechnique(privateDir, server.ID, technique)
+			}
 			return core, nil
 		}
 		core.close()

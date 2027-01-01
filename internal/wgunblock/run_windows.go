@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"path/filepath"
 	"sync"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -58,7 +59,7 @@ func (d driver) handle(filter string, priority int) (uintptr, error) {
 	return handle, nil
 }
 
-func (d driver) pump(handle uintptr, process func(packet []byte, outbound bool) [][]byte) {
+func (d driver) pump(handle uintptr, process func(packet []byte, outbound bool) ([][]byte, time.Duration)) {
 	packet := make([]byte, bufferSize)
 	for {
 		var from address
@@ -67,7 +68,11 @@ func (d driver) pump(handle uintptr, process func(packet []byte, outbound bool) 
 		if ok == 0 {
 			return
 		}
-		for _, out := range process(packet[:length], from.flags&outboundBit != 0) {
+		outs, hold := process(packet[:length], from.flags&outboundBit != 0)
+		if hold > 0 {
+			time.Sleep(hold)
+		}
+		for _, out := range outs {
 			to := from
 			var written uint32
 			_, _, _ = d.send.Call(handle, uintptr(unsafe.Pointer(&out[0])), uintptr(len(out)), uintptr(unsafe.Pointer(&written)), uintptr(unsafe.Pointer(&to)))
@@ -85,6 +90,11 @@ func Run(ctx context.Context, driverDir, statePath string, note func(string)) er
 		return err
 	}
 	engine := NewEngine(loadRotating(statePath), note)
+	engine.persist = func(peers []netip.AddrPort) {
+		if err := saveRotating(statePath, peers); err != nil {
+			note(err.Error())
+		}
+	}
 	var mu sync.Mutex
 	var pumps sync.WaitGroup
 	flows := map[netip.AddrPort]uintptr{}
@@ -104,21 +114,21 @@ func Run(ctx context.Context, driverDir, statePath string, note func(string)) er
 		}
 		flows[peer] = handle
 		pumps.Go(func() {
-			d.pump(handle, func(packet []byte, outbound bool) [][]byte {
+			d.pump(handle, func(packet []byte, outbound bool) ([][]byte, time.Duration) {
 				if outbound {
 					return engine.Outbound(packet)
 				}
-				return [][]byte{engine.Inbound(packet)}
+				return [][]byte{engine.Inbound(packet)}, 0
 			})
 		})
 		return true
 	}
 	pumps.Go(func() {
-		d.pump(watcher, func(packet []byte, outbound bool) [][]byte {
+		d.pump(watcher, func(packet []byte, outbound bool) ([][]byte, time.Duration) {
 			if found, ok := parse(packet); ok && attach(found.dst) {
 				return engine.Outbound(packet)
 			}
-			return [][]byte{packet}
+			return [][]byte{packet}, 0
 		})
 	})
 	<-ctx.Done()

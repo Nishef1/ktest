@@ -39,7 +39,7 @@ func TestWireGuardFileAndLinkMeanTheSame(t *testing.T) {
 		t.Fatal(string(raw), err)
 	}
 	for _, bad := range []string{
-		strings.Replace(file, "MTU = 1380", "Jc = 4", 1),
+		strings.Replace(file, "MTU = 1380", "HeaderProtectionKey = "+secret, 1),
 		strings.Replace(file, "Address = 10.7.0.2/24, fd00::2/64", "", 1),
 		strings.Replace(file, secret, "short", 1),
 		file + "[Peer]\nPublicKey = " + public + "\n",
