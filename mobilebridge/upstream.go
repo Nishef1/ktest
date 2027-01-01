@@ -29,6 +29,51 @@ func verifyLocalCarrier(parent context.Context, address string) (observedExit, e
 	return checkLocalUpstream(parent, address, egresscheck.ProbeExitLocation)
 }
 
+const regionWait = 2500 * time.Millisecond
+
+func verifyOwnServer(parent context.Context, address string) (observedExit, error) {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	type located struct {
+		exit observedExit
+		err  error
+	}
+	region, opened := make(chan located, 1), make(chan error, 1)
+	go func() {
+		exit, err := verifyLocalCarrier(ctx, address)
+		region <- located{exit, err}
+	}()
+	go func() {
+		_, _, err := probeHTTPSThroughSOCKS(ctx, address, realVerifyURL, nil)
+		opened <- err
+	}()
+	var patience <-chan time.Time
+	works := false
+	var last error
+	for waiting := 2; waiting > 0; {
+		select {
+		case found := <-region:
+			if found.err == nil {
+				return found.exit, nil
+			}
+			last, waiting = found.err, waiting-1
+		case err := <-opened:
+			waiting--
+			if err != nil {
+				last = err
+				continue
+			}
+			works, patience = true, time.After(regionWait)
+		case <-patience:
+			waiting = 0
+		}
+	}
+	if works {
+		return observedExit{Address: address}, nil
+	}
+	return observedExit{}, last
+}
+
 func foreignRegion(checked observedExit) bool {
 	_, _, err := egresscheck.ParseForeignTrace("ip=" + checked.IP + "\nloc=" + checked.Region)
 	return err == nil

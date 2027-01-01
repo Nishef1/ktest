@@ -111,6 +111,11 @@ internal fun SettingsScreen(
                         ChoiceRow("Theme", theme.name, listOf(AppTheme.Dark, AppTheme.Light, AppTheme.System).map {
                             it.name to if (it == AppTheme.System) "Same as phone" else it.name
                         }) { onThemeChange(AppTheme.valueOf(it)) }
+                        GroupDivider()
+                        ChoiceRow("Home screen", HomeLook.of(savedValues[HomeLook.PREFERENCE] as? String).id,
+                            HomeLook.entries.map { it.id to it.title }) {
+                            preferences.edit().putString(HomeLook.PREFERENCE, it).apply()
+                        }
                     }
                     SettingsPage.Tunnel -> RowGroup {
                         ChoiceRow("IP version for websites", destinationFamily,

@@ -288,7 +288,7 @@ internal fun TestingPage(preferences: SharedPreferences) {
             GroupDivider()
             PreferenceRow(preferences, "servers_test_after_update", false, "Test after an update", "Checks the new servers straight away")
             GroupDivider()
-            PreferenceRow(preferences, "servers_sort", false, "Best ping first", "Sorts your servers by the last test")
+            PreferenceRow(preferences, "servers_sort", true, "Best ping first", "Sorts your servers by the last test")
             GroupDivider()
             PreferenceRow(preferences, "servers_delete_failed", false, "Delete servers that time out", "After a test. Nothing is deleted when none of them answers")
         }

@@ -25,13 +25,16 @@ import (
 	"github.com/Nishef1/ktest/internal/coreprocess"
 	"github.com/Nishef1/ktest/internal/coresettings"
 	"github.com/Nishef1/ktest/internal/serverlist"
+	"github.com/Nishef1/ktest/internal/smartproxy"
 	"github.com/Nishef1/ktest/internal/sockswire"
 	"github.com/Nishef1/ktest/internal/xraycfg"
 )
 
 const (
-	serverBatch   = 16
-	serverTimeout = 8 * time.Second
+	serverBatch     = 16
+	serverTimeout   = 8 * time.Second
+	otherFamilyWait = 300 * time.Millisecond
+	pingHedgeDelay  = 2500 * time.Millisecond
 )
 
 var (
@@ -328,7 +331,12 @@ func serverAddresses(ctx context.Context, host string) []netip.Addr {
 	defer cancel()
 	found := make([][]string, 2)
 	var wg sync.WaitGroup
-	wg.Go(func() { found[0], _ = four(ctx, host) })
+	wg.Go(func() {
+		found[0], _ = four(ctx, host)
+		if len(found[0]) > 0 {
+			time.AfterFunc(otherFamilyWait, cancel)
+		}
+	})
 	wg.Go(func() {
 		short, stop := context.WithTimeout(ctx, 2*time.Second)
 		defer stop()
@@ -352,32 +360,28 @@ func dialResolved(ctx context.Context, network, address string) (net.Conn, error
 	if err != nil {
 		return nil, err
 	}
-	var last error
-	for _, found := range serverAddresses(ctx, host) {
-		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(found.String(), port))
-		if err == nil {
-			return conn, nil
-		}
-		last = err
-	}
-	if last != nil {
-		return nil, last
+	if found := serverAddresses(ctx, host); len(found) > 0 {
+		return raceDial(ctx, dialer.DialContext, network, found, port)
 	}
 	return dialer.DialContext(ctx, network, address)
 }
 
-func serverOptions(ctx context.Context, servers []serverlist.Server, shield bool) serverlist.Options {
+func serverOptions(ctx context.Context, privateDir string, entries []serverlist.Entry, shield bool) (serverlist.Options, map[string]error) {
 	settings := currentCoreSettings()
 	o := serverlist.Options{
 		LogLevel: settings.LogLevel, Sniffing: settings.Sniffing, RouteOnly: settings.RouteOnly,
 		DNS: serverDNS(settings.DirectServer()), ReplaceAddress: settings.DomainResolution == coresettings.ResolveReplace,
 		Mux: settings.Mux, MuxConcurrency: settings.MuxConcurrency, Fragment: settings.Fragment,
 		FragmentPackets: settings.FragmentPackets, FragmentLength: settings.FragmentLength, FragmentInterval: settings.FragmentInterval,
-		Addresses: map[string][]netip.Addr{}, AntiDPI: shield, SystemCA: currentDeviceCAs() != "",
+		Addresses: map[string][]netip.Addr{}, Reached: map[string]netip.AddrPort{}, AntiDPI: shield, SystemCA: currentDeviceCAs() != "",
 	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	seen := map[string]bool{}
+	var servers []serverlist.Server
+	for _, entry := range entries {
+		servers = append(servers, entry.Servers...)
+	}
 	for _, server := range servers {
 		if settings.DomainResolution == coresettings.ResolveNone && server.Protocol != "wireguard" || seen[server.Address] {
 			continue
@@ -392,7 +396,51 @@ func serverOptions(ctx context.Context, servers []serverlist.Server, shield bool
 		})
 	}
 	wg.Wait()
-	return o
+	if settings.DomainResolution == coresettings.ResolveNone {
+		return o, nil
+	}
+	saved := loadSavedAddresses(privateDir)
+	reasons := map[string]error{}
+	for _, entry := range entries {
+		server := entry.Servers[len(entry.Servers)-1]
+		if entry.Upstream != "" && !entry.Carrier || server.Shield() == serverlist.ShieldNoise || server.Protocol == "ssh" || server.Protocol == "ikev2" {
+			continue
+		}
+		wg.Go(func() {
+			mu.Lock()
+			own := slices.Clone(o.Addresses[server.Address])
+			mu.Unlock()
+			if literal, err := netip.ParseAddr(server.Address); err == nil {
+				own = []netip.Addr{literal}
+			}
+			var behind []netip.Addr
+			if name := server.ServerName(); server.CDNTransport() && name != server.Address && !slices.ContainsFunc(own, smartproxy.CloudflareAddress) {
+				behind = serverAddresses(ctx, name)
+			}
+			plan := planAddresses(server, own, behind)
+			dial := (&net.Dialer{}).DialContext
+			if entry.Carrier {
+				if !plan.cdn {
+					return
+				}
+				dial = throughSOCKS(entry.Upstream)
+			}
+			if last, ok := saved[server.ID]; ok && plan.cdn {
+				plan.own = append([]netip.AddrPort{last}, plan.own...)
+			}
+			address, err := findAddress(ctx, dial, server, plan)
+			mu.Lock()
+			defer mu.Unlock()
+			if address.IsValid() {
+				o.Reached[server.ID] = address
+			} else if err != nil {
+				reasons[server.ID] = err
+			}
+		})
+	}
+	wg.Wait()
+	_ = saveAddresses(privateDir, o.Reached)
+	return o, reasons
 }
 
 func serverDNS(direct string) []string {
@@ -408,10 +456,11 @@ func serverDNS(direct string) []string {
 }
 
 type serverCore struct {
-	ports []int
-	done  chan struct{}
-	stop  context.CancelFunc
-	err   error
+	ports   []int
+	reasons map[string]error
+	done    chan struct{}
+	stop    context.CancelFunc
+	err     error
 }
 
 func localPorts(count int) ([]int, error) {
@@ -439,11 +488,8 @@ func startServerCore(ctx context.Context, nativeDir, privateDir string, entries 
 	if err != nil {
 		return nil, err
 	}
-	var servers []serverlist.Server
-	for _, entry := range entries {
-		servers = append(servers, entry.Servers...)
-	}
-	payload, err := serverlist.ChainConfig(entries, ports, serverOptions(ctx, servers, shield))
+	options, reasons := serverOptions(ctx, privateDir, entries, shield)
+	payload, err := serverlist.ChainConfig(entries, ports, options)
 	if err != nil {
 		return nil, err
 	}
@@ -465,7 +511,7 @@ func startServerCore(ctx context.Context, nativeDir, privateDir string, entries 
 		environment = append(environment, "SSL_CERT_FILE="+certificates)
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
-	core := &serverCore{ports: ports, done: make(chan struct{}), stop: cancel}
+	core := &serverCore{ports: ports, reasons: reasons, done: make(chan struct{}), stop: cancel}
 	tail := newTailBuffer(1024)
 	command := coreprocess.Command(runCtx, binary, "run", "-c", config)
 	command.Env = environment
@@ -550,7 +596,7 @@ func measurePlain(ctx context.Context, nativeDir, privateDir string, servers []s
 	for i, server := range servers {
 		entries[i] = serverlist.Entry{Servers: []serverlist.Server{server}}
 		if server.Shield() == serverlist.ShieldHello {
-			entries[i].Upstream = carrier
+			entries[i].Upstream, entries[i].Carrier = carrier, carrier != ""
 		}
 	}
 	core, err := startServerCore(ctx, nativeDir, privateDir, entries, shield)
@@ -569,6 +615,9 @@ func measurePlain(ctx context.Context, nativeDir, privateDir string, servers []s
 	for i, server := range servers {
 		wg.Go(func() {
 			results[i] = measureThrough(ctx, server.ID, core.address(i))
+			if reason := core.reasons[server.ID]; reason != nil && results[i].MS < 0 {
+				results[i].Error = reason.Error()
+			}
 		})
 	}
 	wg.Wait()
@@ -576,16 +625,44 @@ func measurePlain(ctx context.Context, nativeDir, privateDir string, servers []s
 }
 
 func measureThrough(ctx context.Context, id, address string) serverPing {
+	ctx, cancel := context.WithTimeout(ctx, serverTimeout+pingHedgeDelay)
+	defer cancel()
+	type attempt struct {
+		took time.Duration
+		err  error
+	}
+	results := make(chan attempt, 2)
+	start := func() {
+		go func() {
+			took, _, err := probeHTTPSThroughSOCKS(ctx, address, realVerifyURL, nil)
+			results <- attempt{took, err}
+		}()
+	}
+	start()
+	started, ended := 1, 0
+	hedge := time.NewTimer(pingHedgeDelay)
+	defer hedge.Stop()
 	result := serverPing{ID: id, MS: -1, Error: "Timeout"}
-	for range 2 {
-		bounded, cancel := context.WithTimeout(ctx, serverTimeout)
-		elapsed, _, err := probeHTTPSThroughSOCKS(bounded, address, realVerifyURL, nil)
-		cancel()
-		if err == nil {
-			return serverPing{ID: id, MS: max(1, elapsed.Milliseconds())}
-		}
-		if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
-			break
+	for ended < started {
+		select {
+		case <-hedge.C:
+			if started == 1 {
+				start()
+				started++
+			}
+		case done := <-results:
+			ended++
+			if done.err == nil {
+				return serverPing{ID: id, MS: max(1, done.took.Milliseconds())}
+			}
+			var slow net.Error
+			if !errors.Is(done.err, context.DeadlineExceeded) && !(errors.As(done.err, &slow) && slow.Timeout()) {
+				result.Error = "The server closed the connection"
+			}
+			if started == 1 && ctx.Err() == nil {
+				start()
+				started++
+			}
 		}
 	}
 	return result
@@ -772,7 +849,7 @@ func launchServerManaged(ctx context.Context, opts nativeOptions) (*nativeCore, 
 		return nil, err
 	}
 	if server.Protocol == "ikev2" {
-		return nil, errors.New("Android connects IKEv2 servers itself, for the whole phone")
+		return nil, errors.New("IKEv2 servers connect through the VPN of the system itself, for the whole device")
 	}
 	setNativeStartupDetail("server", "Connecting to "+list.Title(server))
 	run, err := startChain(ctx, opts, chain)

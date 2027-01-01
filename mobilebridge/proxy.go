@@ -326,7 +326,10 @@ func launchSessionCore(ctx context.Context, mode string, native *nativeOptions) 
 	if native.viaFast && mode == "aether" && native.profile == nil {
 		var carrierErr error
 		attempted := false
+		var carrierMu sync.Mutex
 		native.ensureCarrier = func(ctx context.Context) (string, error) {
+			carrierMu.Lock()
+			defer carrierMu.Unlock()
 			if !attempted {
 				attempted = true
 				carrier, carrierErr = startFastCarrier(ctx, native.libraryDir, native.privateDir)

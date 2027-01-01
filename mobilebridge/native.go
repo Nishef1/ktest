@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -345,22 +346,12 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 		warm = true
 	}
 	recoverSNI := nativeSNIRecoveryEligible(o.method, currentAetherTLS())
-	if !warm && nativeTLSCalibrationEligible(o.method, currentAetherTLS()) && refreshMobileTLSShape(ctx, o.privateDir, false) {
-		if fresh, err := build("", ""); err == nil {
-			attempts = fresh
-		}
-	}
-	if !warm && allowECH {
-		ech, ip := discoverNativeECH(ctx)
-		if ech != "" {
-			if discovered, err := build(ech, ip); err == nil {
-				attempts = discovered
-			}
-		}
-	}
-	// A fully matched route outranks a shared outer hint from another mode.
-	if !warm && (o.method == "" || o.method == "auto") && o.profile == nil {
-		attempts = orderProfilesForFirewall(attempts, classifyForActiveNetwork(ctx))
+	var late <-chan []aether.Profile
+	var discovery *coldDiscovery
+	if !warm {
+		discovery = startColdDiscovery(ctx, o, allowECH, build)
+		defer discovery.stop()
+		attempts, late = discovery.first(attempts)
 	}
 	attempts = preferSharedOuterProfiles(attempts, o.privateDir, memoryKey)
 	attempts = preferNativeTLSHistory(attempts, o.privateDir, hintKey)
@@ -373,13 +364,22 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 	refreshedAfterFailure := false
 	o.identityChecks = make(map[string]error)
 	o.profileHelp = &nativeProfileHelp{}
-	// When no warm winner is known on Auto and the identity is already enrolled,
-	// race up to 3 distinct transports simultaneously so H3 wins in seconds
-	// instead of waiting sequentially behind failing H2/WG.
-	if !warm && canParallelRace(o, attempts) {
-		wave, rest := pickRaceWave(attempts, parallelRaceWorkers)
+	raced := map[string]bool{}
+	if canParallelRace(o, attempts) {
+		wave, rest := pickHedgeWave(attempts, parallelRaceWorkers)
+		stagger := sameMethodStagger
+		if automaticMethod(o.method) {
+			wave, rest = pickRaceWave(attempts, parallelRaceWorkers)
+			stagger = parallelRaceStagger
+		}
+		if warm {
+			stagger = rememberedHeadStart
+		}
 		if len(wave) >= 2 {
-			core, checked, winner, raceErr := raceNativeProfiles(ctx, o, wave, parallelRaceStagger, launchNative, waitNative)
+			for _, p := range wave {
+				raced[tlsshape.HistoryKey(p)] = true
+			}
+			core, checked, winner, raceErr := raceNativeProfiles(ctx, o, wave, stagger, warm, late, launchNative, waitNative)
 			if raceErr == nil {
 				if hintKey == nativeTLSHistoryKey(o) {
 					_ = saveNativeTLSHistory(o.privateDir, hintKey, winner)
@@ -393,6 +393,9 @@ func launchVerifiedNativeProfiles(ctx context.Context, o nativeOptions) (*native
 			lastErr = raceErr
 			attempts = rest
 		}
+	}
+	if discovery != nil && late != nil {
+		attempts = slices.DeleteFunc(discovery.all(attempts), func(p aether.Profile) bool { return raced[tlsshape.HistoryKey(p)] })
 	}
 	for i := 0; i < len(attempts) || (i == 1 && warm && allowECH); i++ {
 		if i == 1 && warm && allowECH {
@@ -697,8 +700,11 @@ func (n *nativeCore) stop() {
 
 func verifyModeUpstream(ctx context.Context, mode, address string) (observedExit, error) {
 	verify := verifyLocalUpstream
-	if mode == "aether" || mode == "server" {
+	if mode == "aether" {
 		verify = verifyLocalCarrier
+	}
+	if mode == "server" {
+		verify = verifyOwnServer
 	}
 	checked, err := verify(ctx, address)
 	if err == nil && mode == "tor" {

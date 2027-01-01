@@ -51,6 +51,9 @@ func (s *connectionStatus) view(now time.Time) statusView {
 	var v statusView
 	var status, exitLine string
 	switch {
+	case s.mode == ModeServer && total > 0:
+		v.key, v.tone, v.title = "connected", toneOK, "CONNECTED"
+		status = t.Green("Connected through your server") + " · " + plainDuration(now.Sub(s.since))
 	case s.mode.exitOnly() && verified > 0:
 		v.key, v.tone, v.title = "connected", toneOK, "CONNECTED"
 		status = t.Green("Connected through a verified foreign exit") + " · " + plainDuration(now.Sub(s.since))
@@ -65,6 +68,9 @@ func (s *connectionStatus) view(now time.Time) statusView {
 		step := "searching for a foreign exit"
 		if s.mode == ModeAether {
 			step = "searching for a working WARP exit"
+		}
+		if s.mode == ModeServer {
+			step = "connecting to your server"
 		}
 		if total > 0 {
 			step = "verifying an exit that came up"

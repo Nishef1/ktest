@@ -50,6 +50,10 @@ type edgePool struct {
 	scanning bool
 }
 
+func CloudflareAddress(ip netip.Addr) bool { return isCloudflare(ip.Unmap()) }
+
+func CloudflareEdges() []string { return slices.Clone(cloudflareEdges) }
+
 func isCloudflare(ip netip.Addr) bool {
 	return slices.ContainsFunc(cloudflareRanges, func(p netip.Prefix) bool { return p.Contains(ip) })
 }

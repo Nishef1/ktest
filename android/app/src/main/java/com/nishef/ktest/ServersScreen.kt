@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nishef.ktest.ui.theme.LocalNoirColors
+import com.nishef.ktest.ui.theme.NoirColors
 import com.nishef.ktest.ui.theme.glassSurface
 import com.nishef.ktest.ui.theme.groupedRow
 import kotlinx.coroutines.CoroutineScope
@@ -102,18 +104,20 @@ internal fun serverRows(
     }
     val seen = mutableSetOf<String>()
     val all = groups.flatMap { it.servers }
+    val owned = mutableListOf<Pair<ServerGroup, CustomServer>>()
     for (group in groups) {
         if (!everything && filter != group.id) continue
         if (!everything && group.servers.any { it.protocol != IKEV2 }) {
             add(ServerRow("auto:${group.id}", "✨", "Automatic", "Best ping · picked when you connect", SERVER_MODE,
                 "$AUTOMATIC_SERVER:${group.id}"))
         }
-        for (server in if (sorted) sortedByPing(group.servers, pings) else group.servers) {
-            if (!seen.add(server.id)) continue
-            add(ServerRow(server.id, flagOf(server.country.uppercase()), server.name.ifBlank { server.address },
-                serverDetail(server, all),
-                SERVER_MODE, server.id, group = group.id, server = server))
-        }
+        group.servers.filter { seen.add(it.id) }.forEach { owned += group to it }
+    }
+    val home = owned.associate { (group, server) -> server.id to group.id }
+    val servers = owned.map { it.second }
+    for (server in if (sorted) sortedByPing(servers, pings) else servers) {
+        add(ServerRow(server.id, flagOf(server.country.uppercase()), server.name.ifBlank { server.address },
+            serverDetail(server, all), SERVER_MODE, server.id, group = home.getValue(server.id), server = server))
     }
 }
 
@@ -143,7 +147,7 @@ internal fun ServersScreen(
         chosen.isEmpty() || chosen == FILTER_KTEST || (chosen == FILTER_MOZILLA && servers.mozillaCountries.isNotEmpty()) ||
             groups.any { it.id == chosen }
     }.orEmpty()
-    var sorted by remember { mutableStateOf(preferences.getBoolean("servers_sort", false)) }
+    var sorted by remember { mutableStateOf(preferences.getBoolean("servers_sort", true)) }
     val rows = remember(filter, items, servers.mozillaCountries, servers.groups, servers.pings, sorted) {
         serverRows(filter, items, servers.mozillaCountries, servers.groups, servers.pings, sorted)
     }
@@ -219,11 +223,12 @@ internal fun ServersScreen(
             Panel { Text("This group has no servers yet. Add one with +.", color = colors.textSecondary, fontSize = 15.sp) }
         }
         itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
-            Box(Modifier.groupedRow(index == 0, index == rows.lastIndex)) {
+            Box(Modifier.animateItem().groupedRow(index == 0, index == rows.lastIndex)) {
                 ServerListRow(
                     row, rowSelected(row, mode, method, servers.mozillaCountries), connected,
                     result = row.item?.takeIf { row.key == it.id }?.let { protocols.results[it.id] },
                     ping = row.server?.let { servers.pings[it.id] } ?: servers.pings[MOZILLA_PING + row.method].takeIf { row.mode == "mozilla" },
+                    failure = row.server?.let { servers.failures[it.id] } ?: servers.failures[MOZILLA_PING + row.method].takeIf { row.mode == "mozilla" },
                     testing = (row.server != null && row.server.id in servers.testing) ||
                         (row.mode == "mozilla" && MOZILLA_PING + row.method in servers.testing) ||
                         (row.item != null && row.key == row.item.id && protocols.testingId == row.item.id),
@@ -262,6 +267,13 @@ internal fun ServersScreen(
         { deletingFailed = false }) { servers.deleteFailed(shownServers.map { it.id }) }
 }
 
+internal fun pingTone(ms: Long, colors: NoirColors): Color = when (pingRange(ms)) {
+    PingRange.Fast -> colors.connected
+    PingRange.Medium -> colors.pingMedium
+    PingRange.Slow -> colors.pingSlow
+    PingRange.Failed -> colors.error
+}
+
 @Composable
 private fun PillAction(icon: ImageVector, label: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
@@ -291,7 +303,7 @@ private fun FilterChip(label: String, count: Int, selected: Boolean, onClick: ()
 
 @Composable
 private fun ServerListRow(
-    row: ServerRow, selected: Boolean, connected: Boolean, result: TestResult?, ping: Long?, testing: Boolean,
+    row: ServerRow, selected: Boolean, connected: Boolean, result: TestResult?, ping: Long?, failure: String?, testing: Boolean,
     onSelect: () -> Unit, onOpen: (ProtocolItem) -> Unit, onTest: (String) -> Unit, canTest: Boolean,
     onCopy: (String) -> Unit, onDelete: (String) -> Unit, servers: ServersState
 ) {
@@ -312,14 +324,15 @@ private fun ServerListRow(
         Column(Modifier.weight(1f)) {
             Text(row.title, color = colors.textPrimary, fontSize = 17.sp, lineHeight = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val closed = result?.takeIf { it.ok }?.closed.orEmpty()
-            Text(if (closed.isEmpty()) row.subtitle else "Not fully open: ${closed.joinToString(", ")}",
+            val reason = failure.takeIf { ping != null && ping < 0L }
+            Text(reason ?: if (closed.isEmpty()) row.subtitle else "Not fully open: ${closed.joinToString(", ")}",
                 color = if (closed.isEmpty()) colors.textSecondary else colors.probing, fontSize = 13.sp, lineHeight = 18.sp,
-                maxLines = if (closed.isEmpty()) 1 else 2, overflow = TextOverflow.Ellipsis)
+                maxLines = if (reason != null) 3 else if (closed.isEmpty()) 1 else 2, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         when {
             testing -> CircularProgressIndicator(Modifier.size(16.dp), color = colors.accent, strokeWidth = 2.dp)
-            ping != null -> Text(if (ping > 0L) "$ping ms" else "Timeout", color = if (ping > 0L) colors.connected else colors.error,
+            ping != null -> Text(if (ping > 0L) "$ping ms" else if (failure != null) "Failed" else "Timeout", color = pingTone(ping, colors),
                 fontSize = 15.sp, maxLines = 1)
             result != null -> Text(result.badge, color = when {
                 result.skipped -> colors.textSecondary

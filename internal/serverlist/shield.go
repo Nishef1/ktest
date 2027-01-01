@@ -15,6 +15,13 @@ type noise struct {
 	Delay  string `json:"delay"`
 }
 
+func (s Server) CDNTransport() bool {
+	if s.Security != "tls" && s.Security != "none" {
+		return false
+	}
+	return s.Network == "ws" || s.Network == "httpupgrade" || s.Network == "grpc" || s.Network == "xhttp"
+}
+
 func (s Server) Shield() string {
 	switch {
 	case s.Protocol == "ikev2":

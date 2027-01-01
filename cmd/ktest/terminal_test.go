@@ -231,7 +231,7 @@ func TestCtrlCDuringAJobQuitsAfterItsCleanup(t *testing.T) {
 }
 
 func TestMenuKeysStayStableAfterRetiringMode(t *testing.T) {
-	expected := []string{"1", "2", "3", "4", "5", "6", "8", "9", "10", "11", "12"}
+	expected := []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"}
 	var keys []string
 	for _, section := range menuSections {
 		for _, item := range section.items {

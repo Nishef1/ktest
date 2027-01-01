@@ -31,6 +31,7 @@ import (
 	"github.com/Nishef1/ktest/internal/splitpreset"
 	"github.com/Nishef1/ktest/internal/systemtun"
 	"github.com/Nishef1/ktest/internal/wstunnel"
+	"github.com/Nishef1/ktest/mobilebridge"
 )
 
 const (
@@ -111,6 +112,10 @@ type connectOptions struct {
 	aetherGoolExitLoc   string
 	aetherRouteOptions  string
 	carrierSource       *smartproxy.Proxy
+	server              string
+	serverStore         string
+	serverAntiDPI       bool
+	hop                 bool
 }
 
 // A local MITM CA powers optional website fronting, not WARP/Aether tunnels.
@@ -121,6 +126,7 @@ func frontingAllowed(mode ConnectionMode) bool {
 
 func defaultConnectOptions(base string) connectOptions {
 	return connectOptions{
+		server: "auto", serverStore: defaultServerStore(),
 		base: base, mode: ModeBalanced, destinationFamily: "both", listen: connectListenDefault, httpListen: connectHTTPDefault, strategies: 12, windscribeReconnect: false,
 		tun:        runtime.GOOS == "windows",
 		iranDirect: runtime.GOOS == "windows",
@@ -135,7 +141,10 @@ func connectFlagSet(o *connectOptions) *flag.FlagSet {
 	fs := flag.NewFlagSet("connect", flag.ContinueOnError)
 	fs.StringVar(&o.base, "base", o.base, "portable folder holding cores/ and profiles/")
 	fs.StringVar(&o.destinationFamily, "ip-family", o.destinationFamily, "managed destination IP family: both, ipv4, ipv6 (no silent fallback)")
-	fs.StringVar((*string)(&o.mode), "mode", string(o.mode), "balanced, fast, windscribe, windscribe-aether, aether, psiphon, tor")
+	fs.StringVar((*string)(&o.mode), "mode", string(o.mode), "balanced, fast, windscribe, windscribe-aether, aether, psiphon, tor, server")
+	fs.StringVar(&o.server, "server", o.server, "server mode: a server id from `ktest servers`, or auto for the fastest one")
+	fs.BoolVar(&o.serverAntiDPI, "server-anti-dpi", o.serverAntiDPI, "server mode: hide the first packets to your server (every type except IKEv2)")
+	fs.StringVar(&o.serverStore, "server-store", o.serverStore, "folder that holds your saved servers")
 	fs.StringVar(&o.windscribeCLI, "windscribe-cli", o.windscribeCLI, "absolute path to Windscribe desktop CLI (auto-detected on Windows)")
 	fs.BoolVar(&o.windscribeReconnect, "windscribe-auto-reconnect", o.windscribeReconnect, "opt in to reconnecting Windscribe after confirmed disconnect (off by default; Windscribe normally manages its own retries)")
 	fs.BoolVar(&o.ws.direct, "windscribe-wstunnel", o.ws.direct, "Windscribe mode: race WStunnel and Stealth straight to the Windscribe node with chosen SNIs")
@@ -197,6 +206,9 @@ func validateConnectOptions(o connectOptions) error {
 	}
 	if o.strictDNS && o.noDoH {
 		return errors.New("strict DNS requires encrypted packet DNS; remove -no-doh")
+	}
+	if o.mode == ModeServer && (o.server == "" || o.exitSocks != "") {
+		return errors.New("server mode needs -server and cannot be combined with -exit-socks")
 	}
 	if !smartproxy.ValidDestinationFamily(o.destinationFamily) {
 		return errors.New("-ip-family must be both, ipv4 or ipv6")
@@ -617,12 +629,24 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 			t.Line(toneOK, "Aether %s installed; missing identities will register via the available anti-DPI/Psiphon bootstrap routes.", aetherVersion)
 		}
 	}
-	release, err := claimSession()
-	if err != nil {
-		t.Line(toneFail, "%v", err)
-		return 1
+	if !o.hop {
+		release, err := claimSession()
+		if err != nil {
+			t.Line(toneFail, "%v", err)
+			return 1
+		}
+		defer release()
 	}
-	defer release()
+	if o.mode == ModeServer {
+		profile, ok, err := mobilebridge.DesktopIKEv2Server(o.serverStore, o.server)
+		if err != nil {
+			t.Line(toneFail, "%v", err)
+			return 1
+		}
+		if ok {
+			return ikev2Session(ctx, profile, o, t)
+		}
+	}
 	monitor := startWindscribeMonitor(ctx, o, t)
 	if o.ws.packetEnabled() {
 		if err := checkWindscribeZapret(o.base); err != nil {
@@ -952,6 +976,12 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		}
 	}
 	o.mode.configure(&cfg)
+	if o.mode == ModeServer {
+		cfg.VerifyCarrier = func(ctx context.Context, u smartproxy.Upstream) error {
+			_, _, err := mobilebridge.VerifyDesktopServer(ctx, u.Addr)
+			return err
+		}
+	}
 	if o.mode == ModeWindscribe {
 		cfg.RejectExits = true // guard both initial and dynamically added routes
 		cfg.LocalOnly = true   // also reject plain/unknown relays and takeovers
@@ -997,7 +1027,7 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 				if err != nil {
 					return nil, err
 				}
-				if o.mode == ModeAether {
+				if o.mode.anyExit() {
 					return p.DialExitCarrierDNS(ctx, host, port)
 				}
 				return p.DialVerifiedExitDNS(ctx, host, port)
@@ -1081,6 +1111,12 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 	var windscribeBridge *wsBridge
 	if !o.noHTTP {
 		var httpDial func(context.Context, string, string) (net.Conn, error)
+		if (o.mode == ModeBalanced || o.mode == ModeFast) && !singleFamily {
+			site := func(ctx context.Context, host, port string) (net.Conn, error) {
+				return smartproxy.DialVia(ctx, l.Addr().String(), host, port, 8*time.Second)
+			}
+			httpDial = newWindscribeAuto(ctx, o, proxy, site, cfg).Dial
+		}
 		if o.mode.isWindscribe() {
 			dial := proxy.DialWindscribeLocal
 			if o.mode == ModeWindscribeAether {
@@ -1165,6 +1201,8 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 	var stopWarp func()
 	if o.mode == ModeTor {
 		warpNote, stopWarp = startTor(ctx, o, proxy, t)
+	} else if o.mode == ModeServer {
+		currentExitStatus, stopWarp = startServer(ctx, o, proxy, t)
 	} else if o.mode == ModeWindscribe {
 		warpNote = "disabled: local anti-DPI only; Psiphon/Aether/WARP/Tor and foreign exits prohibited"
 		stopWarp = func() {}
@@ -1267,6 +1305,9 @@ func connectSession(ctx context.Context, o connectOptions, preflight *dnscheck.R
 		pathsDesc = "Verified foreign exits only; direct fallback blocked"
 		if o.mode == ModeAether {
 			pathsDesc = "WARP exit only; direct fallback blocked"
+		}
+		if o.mode == ModeServer {
+			pathsDesc = "Your server only; direct fallback blocked"
 		}
 	}
 	if o.mode.isWindscribe() {
@@ -1635,13 +1676,16 @@ func tunRetryDelay(attempt int) time.Duration {
 }
 
 func exitReady(mode ConnectionMode, p *smartproxy.Proxy) bool {
-	if mode == ModeAether || mode == ModeWindscribeAether {
+	if mode.anyExit() || mode == ModeWindscribeAether {
 		return p.HasWorkingExit()
 	}
 	return p.HasVerifiedExit()
 }
 
 func exitReadyNote(mode ConnectionMode, p *smartproxy.Proxy) string {
+	if mode == ModeServer {
+		return "your server works"
+	}
 	if p.HasVerifiedExit() {
 		return "exit outside Iran available"
 	}

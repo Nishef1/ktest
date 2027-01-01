@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -47,11 +48,13 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -105,6 +108,24 @@ internal fun connectLook(
     return ConnectLook(title, broken, verificationFailed, verifying, connected)
 }
 
+internal data class ConnectSteps(val names: List<String>, val current: Int)
+
+private const val PREPARING = "Preparing connection"
+
+internal fun startupText(detail: String): String = detail.trim().takeIf { it.isNotEmpty() && it != PREPARING && it != "Stopped" }.orEmpty()
+
+internal fun connectSteps(state: LinkState, look: ConnectLook, usesVpn: Boolean, servicePhase: String, detail: String): ConnectSteps? {
+    if (state != LinkState.Connecting && !look.verifying) return null
+    val names = if (usesVpn) listOf("Prepare", "Connect", "VPN", "Check") else listOf("Prepare", "Connect", "Check")
+    val current = when {
+        look.verifying || servicePhase == "verifying" -> names.lastIndex
+        servicePhase == "activating_vpn" && usesVpn -> 2
+        startupText(detail).isNotEmpty() || servicePhase == "recovering" -> 1
+        else -> 0
+    }
+    return ConnectSteps(names, current)
+}
+
 private const val MARK_WIDTH = 100f
 private const val MARK_HEIGHT = 118f
 
@@ -136,11 +157,14 @@ internal fun AppMark(size: Dp = 38.dp) {
 
 @Composable
 internal fun ConnectHero(
+    style: HomeLook,
+    country: String,
     mode: String,
     state: LinkState,
     look: ConnectLook,
     usesVpn: Boolean,
     servicePhase: String,
+    startupDetail: String,
     connectedAt: Long,
     connectBlocked: Boolean,
     markHeight: Dp,
@@ -151,6 +175,7 @@ internal fun ConnectHero(
     val action = when {
         cancels -> "Cancel"
         state == LinkState.Active -> "Disconnect"
+        look.failed && style == HomeLook.Flag -> "Try again"
         else -> "Connect"
     }
     val note = when {
@@ -162,9 +187,10 @@ internal fun ConnectHero(
             "activating_vpn" -> "Turning on the Android VPN"
             "verifying" -> "Loading a test page through it"
             "recovering" -> "The connection dropped. Starting $mode again"
-            else -> "Starting $mode"
+            else -> startupText(startupDetail).ifEmpty { "Starting $mode" }
         }
         state == LinkState.Disconnecting -> "Closing the connection"
+        style == HomeLook.Flag -> ""
         look.failed -> "Tap to try again"
         state == LinkState.Idle -> if (usesVpn) "Tap to connect" else "Tap to start the local proxy"
         else -> ""
@@ -182,16 +208,25 @@ internal fun ConnectHero(
         (!connectBlocked || state == LinkState.Active || cancels)
     val interaction = remember { MutableInteractionSource() }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.height(markHeight).aspectRatio(MARK_WIDTH / MARK_HEIGHT).pressSpring(interaction, 0.94f)
-                .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button,
-                    onClickLabel = action, onClick = onPower)
-                .semantics {
-                    contentDescription = action
-                    stateDescription = look.title
-                }
-        ) { GlassMark(look, state, Modifier.fillMaxSize()) }
-        Spacer(Modifier.height(24.dp))
+        val busy = state == LinkState.Connecting || state == LinkState.Disconnecting || look.verifying
+        val flag: @Composable (Modifier) -> Unit = { modifier ->
+            DotFlag(country, look.connected, busy, look.failed, colors.accent, colors.connected, colors.error,
+                colors.canvas != Color.Black, modifier)
+        }
+        if (style == HomeLook.Flag) flag(Modifier.fillMaxWidth().height(markHeight))
+        else Box(contentAlignment = Alignment.Center) {
+            if (style == HomeLook.MarkOverFlag) flag(Modifier.fillMaxWidth().height(markHeight).graphicsLayer { alpha = 0.6f })
+            Box(
+                Modifier.height(if (style == HomeLook.MarkOverFlag) markHeight * 0.72f else markHeight).aspectRatio(MARK_WIDTH / MARK_HEIGHT).pressSpring(interaction, 0.94f)
+                    .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button,
+                        onClickLabel = action, onClick = onPower)
+                    .semantics {
+                        contentDescription = action
+                        stateDescription = look.title
+                    }
+            ) { GlassMark(look, state, Modifier.fillMaxSize()) }
+        }
+        Spacer(Modifier.height(if (style == HomeLook.Flag) 14.dp else 24.dp))
         if (look.connected) {
             Text(formatDuration(seconds), color = colors.textPrimary, fontSize = 18.sp, lineHeight = 24.sp,
                 fontWeight = FontWeight.Medium, letterSpacing = 2.sp)
@@ -200,7 +235,41 @@ internal fun ConnectHero(
                 lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             if (note.isNotBlank()) Text(note, color = colors.textSecondary, fontSize = 14.sp, lineHeight = 19.sp,
-                textAlign = TextAlign.Center)
+                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp))
+            connectSteps(state, look, usesVpn, servicePhase, startupDetail)?.let { StepTrack(it) }
+        }
+        if (style == HomeLook.Flag) {
+            Spacer(Modifier.height(16.dp))
+            val wide = Modifier.widthIn(max = 420.dp)
+            if (state == LinkState.Active || cancels) SecondaryButton(action, onPower, wide, enabled = enabled)
+            else PrimaryButton(action, onPower, wide, enabled = enabled)
+        }
+    }
+}
+
+@Composable
+private fun StepTrack(steps: ConnectSteps) {
+    val colors = LocalNoirColors.current
+    val beat by rememberInfiniteTransition(label = "steps").animateFloat(0.35f, 1f,
+        infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse), label = "step-beat")
+    Row(
+        Modifier.fillMaxWidth().padding(top = 14.dp, start = 28.dp, end = 28.dp)
+            .clearAndSetSemantics { contentDescription = "Step ${steps.current + 1} of ${steps.names.size}: ${steps.names[steps.current]}" },
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        steps.names.forEachIndexed { index, name ->
+            val tone by animateColorAsState(when {
+                index < steps.current -> colors.connected
+                index == steps.current -> colors.accent
+                else -> colors.textSecondary.copy(alpha = 0.3f)
+            }, Motion.smooth(0.4f), label = "step-tone")
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().height(4.dp).graphicsLayer { alpha = if (index == steps.current) beat else 1f }
+                    .background(tone, CircleShape))
+                Spacer(Modifier.height(6.dp))
+                Text(name, color = if (index == steps.current) colors.textPrimary else colors.textSecondary, fontSize = 12.sp, lineHeight = 16.sp,
+                    fontWeight = if (index == steps.current) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+            }
         }
     }
 }
@@ -283,7 +352,7 @@ internal fun ServerCard(title: String, subtitle: String, pingMs: Long, locked: B
                 Text(subtitle, color = colors.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (pingMs != 0L) {
-                val tone = if (pingMs > 0L) colors.connected else colors.error
+                val tone = pingTone(pingMs, colors)
                 Spacer(Modifier.width(8.dp))
                 Text(if (pingMs > 0L) "$pingMs ms" else "Timeout", color = tone, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                     modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(tone.copy(alpha = 0.17f))

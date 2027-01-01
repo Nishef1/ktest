@@ -99,7 +99,9 @@ internal fun ConnectScreen(
         val markHeight = (firstScreen - 430.dp).coerceIn(130.dp, 250.dp)
         val slack = (firstScreen - markHeight - 400.dp).coerceIn(12.dp, 70.dp)
         Column(Modifier.padding(top = slack * 0.55f, bottom = slack * 0.3f)) {
-            ConnectHero(serverTitle, state, look, coverage != "proxy", servicePhase, connectedAt, connectBlocked, markHeight, onPower)
+            val style = HomeLook.of(preferences.getString(HomeLook.PREFERENCE, null))
+            ConnectHero(style, verifiedExit?.optString("country").orEmpty(), serverTitle, state, look, coverage != "proxy", servicePhase, status.optString("detail"), connectedAt, connectBlocked,
+                if (style == HomeLook.Flag) (markHeight - 64.dp).coerceAtLeast(120.dp) else markHeight, onPower)
         }
         if (blockedReason.isNotBlank() && !active) Note(blockedReason, Tone.Warn)
         ServerCard(serverTitle, serverSubtitle, serverPing, locked, onServers)

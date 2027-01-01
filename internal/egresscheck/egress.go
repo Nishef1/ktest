@@ -88,6 +88,7 @@ func ProbeExitLocationFamily(parent context.Context, socks, family string) (ip, 
 	}
 	targets := []target{
 		{host, "/v1/ip/country.json", "geojs"},
+		{"ipinfo.io", "/json", "ipinfo"},
 		{"ipapi.co", "/json/", "ipapi"},
 		{"www.cloudflare.com", "/cdn-cgi/trace", "trace"},
 	}

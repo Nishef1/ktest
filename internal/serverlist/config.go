@@ -23,6 +23,7 @@ type Options struct {
 	FragmentLength   string
 	FragmentInterval string
 	AntiDPI          bool
+	Reached          map[string]netip.AddrPort
 	SystemCA         bool
 }
 
@@ -231,6 +232,7 @@ const (
 type Entry struct {
 	Servers  []Server
 	Upstream string
+	Carrier  bool
 }
 
 func Config(servers []Server, ports []int, o Options) ([]byte, error) {
@@ -369,7 +371,7 @@ func (s Server) wireGuard(tag, next string, o Options) (outbound, error) {
 	return out, nil
 }
 
-func (s Server) serverName() string {
+func (s Server) ServerName() string {
 	if name := first(s.SNI, s.Host); name != "" {
 		name, _, _ = strings.Cut(name, ",")
 		return name
@@ -384,12 +386,14 @@ func (s Server) outbound(tag, next string, o Options) (outbound, error) {
 	if s.Protocol == "wireguard" {
 		return s.wireGuard(tag, next, o)
 	}
-	address := s.Address
-	if found := o.Addresses[s.Address]; o.ReplaceAddress && next == "" && len(found) > 0 {
+	address, port := s.Address, s.Port
+	if reached, ok := o.Reached[s.ID]; ok {
+		address, port = reached.Addr().String(), int(reached.Port())
+	} else if found := o.Addresses[s.Address]; o.ReplaceAddress && next == "" && len(found) > 0 {
 		address = found[0].String()
 	}
 	out := outbound{Tag: tag, Protocol: s.Protocol}
-	out.Settings.Address, out.Settings.Port = &addresses{server: address}, s.Port
+	out.Settings.Address, out.Settings.Port = &addresses{server: address}, port
 	switch s.Protocol {
 	case "vless":
 		out.Settings.ID, out.Settings.Encryption, out.Settings.Flow = s.Secret, first(s.Encryption, "none"), s.Flow
@@ -408,9 +412,9 @@ func (s Server) outbound(tag, next string, o Options) (outbound, error) {
 	}
 	switch s.Security {
 	case "tls":
-		st.TLS = &tlsSection{ServerName: s.serverName(), Fingerprint: first(s.Fingerprint, "chrome"), ALPN: s.ALPN, SystemCA: o.SystemCA}
+		st.TLS = &tlsSection{ServerName: s.ServerName(), Fingerprint: first(s.Fingerprint, "chrome"), ALPN: s.ALPN, SystemCA: o.SystemCA}
 	case "reality":
-		st.Reality = &reality{ServerName: s.serverName(), Fingerprint: first(s.Fingerprint, "chrome"), PublicKey: s.PublicKey,
+		st.Reality = &reality{ServerName: s.ServerName(), Fingerprint: first(s.Fingerprint, "chrome"), PublicKey: s.PublicKey,
 			ShortID: s.ShortID, SpiderX: s.SpiderX, MLDSA: s.MLDSA}
 	}
 	switch s.Network {

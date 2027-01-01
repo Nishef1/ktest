@@ -13,6 +13,9 @@ import (
 
 const parallelRaceWorkers = 3
 const parallelRaceStagger = 150 * time.Millisecond
+const sameMethodStagger = 2 * time.Second
+const lateRaceWorkers = 2
+const rememberedHeadStart = 5 * time.Second
 
 func raceKey(p aether.Profile) string {
 	key := p.Method()
@@ -47,11 +50,36 @@ func pickRaceWave(attempts []aether.Profile, max int) (wave, rest []aether.Profi
 	return wave, rest
 }
 
-// canParallelRace allows parallel racing only in Auto mode when the first
-// candidate's identity is already enrolled on disk (cold enrollment stays
-// strictly sequential to avoid duplicate registrations).
+func hedgeKey(p aether.Profile) string {
+	var kept []string
+	for i := 0; i < len(p.Args); i++ {
+		if p.Args[i] == "--scan" {
+			i++
+			continue
+		}
+		kept = append(kept, p.Args[i])
+	}
+	return strings.Join(kept, "\x00")
+}
+
+func pickHedgeWave(attempts []aether.Profile, max int) (wave, rest []aether.Profile) {
+	seen := make(map[string]bool, max)
+	for i, p := range attempts {
+		if key := hedgeKey(p); len(wave) < max && !seen[key] {
+			seen[key] = true
+			if i > 0 {
+				p = aether.QuickScanProfile(p)
+			}
+			wave = append(wave, p)
+			continue
+		}
+		rest = append(rest, p)
+	}
+	return wave, rest
+}
+
 func canParallelRace(o nativeOptions, attempts []aether.Profile) bool {
-	if (o.method != "" && o.method != "auto") || o.profile != nil || len(attempts) < 2 {
+	if o.profile != nil || len(attempts) < 2 {
 		return false
 	}
 	for _, p := range attempts[:min(parallelRaceWorkers, len(attempts))] {
@@ -61,6 +89,8 @@ func canParallelRace(o nativeOptions, attempts []aether.Profile) bool {
 	}
 	return true
 }
+
+func automaticMethod(method string) bool { return method == "" || method == "auto" }
 
 type raceOutcome struct {
 	core    *nativeCore
@@ -77,6 +107,8 @@ func raceNativeProfiles(
 	o nativeOptions,
 	wave []aether.Profile,
 	stagger time.Duration,
+	remembered bool,
+	late <-chan []aether.Profile,
 	launchFn func(context.Context, string, nativeOptions) (*nativeCore, error),
 	waitFn func(context.Context, string, *nativeCore) (observedExit, error),
 ) (*nativeCore, observedExit, aether.Profile, error) {
@@ -98,10 +130,15 @@ func raceNativeProfiles(
 	raceCtx, cancelRace := context.WithCancel(ctx)
 	defer cancelRace()
 
-	outcomes := make(chan raceOutcome, len(wave))
+	outcomes := make(chan raceOutcome, len(wave)+lateRaceWorkers)
+	advance := make(chan struct{}, len(wave)+lateRaceWorkers)
 	var wg sync.WaitGroup
-	for idx, orig := range wave {
-		p := aether.WithoutQuickReconnect(orig)
+	start := func(idx int, orig aether.Profile, stagger time.Duration) {
+		warm := remembered && idx == 0
+		p := orig
+		if !warm {
+			p = aether.WithoutQuickReconnect(orig)
+		}
 		origProfile := orig
 		wg.Add(1)
 		go func(i int, profile, original aether.Profile) {
@@ -114,6 +151,8 @@ func raceNativeProfiles(
 					outcomes <- raceOutcome{profile: original, err: raceCtx.Err()}
 					return
 				case <-t.C:
+				case <-advance:
+					t.Stop()
 				}
 			}
 			if err := raceCtx.Err(); err != nil {
@@ -123,13 +162,26 @@ func raceNativeProfiles(
 			candidate := o
 			candidate.profile = &profile
 			candidate.identityChecks = nil
-			candidate.skipGatewayMemory = true
+			candidate.skipGatewayMemory = !warm
+			candidate.preferCachedIdentity = warm
+			fail := func(err error) {
+				outcomes <- raceOutcome{profile: original, err: err}
+				advance <- struct{}{}
+			}
+			if profile.LocalCarrier() && candidate.carrier == "" && o.ensureCarrier != nil {
+				address, err := o.ensureCarrier(ctx)
+				if err != nil {
+					fail(fmt.Errorf("optional Fast carrier: %w", err))
+					return
+				}
+				candidate.carrier = address
+			}
 			if profile.ExitNode() != "" {
 				candidate.carrier = ""
 			}
 			core, err := launchFn(raceCtx, "aether", candidate)
 			if err != nil {
-				outcomes <- raceOutcome{profile: original, err: fmt.Errorf("%s: %w", original.Label, err)}
+				fail(fmt.Errorf("%s: %w", original.Label, err))
 				return
 			}
 			attempt, cancelAttempt := context.WithTimeout(raceCtx, aether.AttemptTimeout(profile)+15*time.Second)
@@ -137,22 +189,49 @@ func raceNativeProfiles(
 			cancelAttempt()
 			if err != nil {
 				core.stop()
+				if warm && raceCtx.Err() == nil && core.gatewayMemory != nil {
+					core.gatewayMemory.invalidate()
+				}
 				if forced := original.Value("--exit-loc"); forced != "" {
 					err = fmt.Errorf("%s (forced exit country %s can reject working WARP exits): %w", original.Label, forced, err)
 				} else {
 					err = fmt.Errorf("%s: %w", original.Label, err)
 				}
-				outcomes <- raceOutcome{profile: original, err: err}
+				fail(err)
 				return
 			}
 			outcomes <- raceOutcome{core: core, checked: checked, profile: original}
 		}(idx, p, origProfile)
 	}
+	running := map[string]bool{}
+	for idx, profile := range wave {
+		running[hedgeKey(profile)] = true
+		start(idx, profile, stagger)
+	}
 
 	var winner *raceOutcome
 	var lastErr error
-	for range wave {
-		res := <-outcomes
+	for pending := len(wave); pending > 0; {
+		var res raceOutcome
+		select {
+		case found := <-late:
+			late = nil
+			if winner != nil || ctx.Err() != nil {
+				continue
+			}
+			joined := 0
+			for _, p := range found {
+				if joined < lateRaceWorkers && !running[hedgeKey(p)] {
+					running[hedgeKey(p)] = true
+					joined++
+					pending++
+					start(len(wave)+joined, aether.QuickScanProfile(p), 0)
+				}
+			}
+			continue
+		case res = <-outcomes:
+			pending--
+		}
 		if res.err == nil && winner == nil && ctx.Err() == nil {
 			w := res
 			winner = &w

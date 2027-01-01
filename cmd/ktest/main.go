@@ -46,12 +46,14 @@ const usageText = `ktest: free access toolkit
     -mode aether           Aether WARP/Psiphon search; verified foreign exit
     -mode psiphon          Aether to Psiphon; Psiphon profiles only
     -mode tor              Aether to Tor; Tor circuit only
+    -mode server           your own server (-server ID or auto; -server-anti-dpi)
     -mode windscribe       carry the Windscribe app (OpenVPN TCP over WStunnel)
     -mode windscribe-aether carry Windscribe OpenVPN TCP through Aether WARP
     -aether-method auto    choose by saved network measurements; see connect -h
     -tun                   Whole PC TCP (initial Windows default; Administrator)
     -tun=false             Proxy coverage; remember it for the next launch
     -v                     log every decision (ktest connect -h lists every flag)
+  ktest servers            add, list, test and chain your own servers (ktest servers help)
   ktest doctor             diagnose this network and the package; changes nothing
     -mode windscribe       Windscribe-specific prerequisites/status; no reconnects
   ktest windscribe-test    fixed-entry SNI comparison (-target location-or-TCP-IP)
@@ -97,6 +99,8 @@ func run(args []string) int {
 		return runRanges(args[1:])
 	case "menu":
 		return interactiveMenu()
+	case "servers":
+		return runServers(args[1:])
 	case "connect", "smart":
 		return runConnect(args[1:])
 	case "doctor":

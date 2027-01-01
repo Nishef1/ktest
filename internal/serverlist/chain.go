@@ -57,7 +57,7 @@ func (c Chain) check() error {
 	}
 	for i, server := range c.Servers {
 		if server.Protocol == "ikev2" && (len(c.Servers) > 1 || c.Mode != "") {
-			return errors.New("IKEv2 runs in Android itself, so it cannot be part of a chain")
+			return errors.New("IKEv2 runs in the system itself, so it cannot be part of a chain")
 		}
 		if !server.needsUDP() {
 			continue

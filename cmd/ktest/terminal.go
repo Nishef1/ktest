@@ -65,6 +65,7 @@ var menuSections = []struct {
 		connectItem("4", connectionpolicy.Title(string(ModeTor)), "Tor", ModeTor),
 		{key: "5", name: connectionpolicy.Title(string(ModeWindscribe)), desc: "Local bridge / through Aether", mode: ModeWindscribe, action: func(t *terminal, base string, in *input) bool { return t.windscribeMenu(base, in) }},
 		connectItem("6", connectionpolicy.Title(string(ModePsiphon)), "Psiphon", ModePsiphon),
+		{key: "7", name: "My servers", desc: "VLESS, WireGuard, SSH, IKEv2 ...", mode: ModeServer, action: func(t *terminal, base string, in *input) bool { return t.serversMenu(base, in) }},
 	}},
 	{"Coverage", []menuItem{
 		{key: "8", name: "Coverage", action: func(t *terminal, _ string, in *input) bool { return t.chooseCoverage(in) }},

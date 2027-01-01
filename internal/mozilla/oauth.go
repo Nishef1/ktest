@@ -105,7 +105,6 @@ func ExchangeCode(ctx context.Context, client *http.Client, ep Endpoints, code, 
 		"code":          strings.TrimSpace(code),
 		"code_verifier": strings.TrimSpace(verifier),
 		"redirect_uri":  BrowserRedirect,
-		"scope":         OAuthScope,
 	}
 	return postToken(ctx, client, ep, body)
 }
@@ -160,7 +159,7 @@ func postToken(ctx context.Context, client *http.Client, ep Endpoints, payload m
 		_ = resp.Body.Close()
 
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			lastErr = fmt.Errorf("Firefox OAuth HTTP %d", resp.StatusCode)
+			lastErr = fmt.Errorf("Firefox OAuth HTTP %d%s", resp.StatusCode, oauthReason(data))
 			if resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnauthorized {
 				break
 			}
@@ -195,4 +194,18 @@ func postToken(ctx context.Context, client *http.Client, ep Endpoints, payload m
 		lastErr = errors.New("no Firefox OAuth endpoint configured")
 	}
 	return TokenState{}, lastErr
+}
+
+func oauthReason(body []byte) string {
+	var reply struct {
+		Errno   int    `json:"errno"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(body, &reply) != nil || reply.Message == "" {
+		return ""
+	}
+	if reply.Errno == 105 || reply.Errno == 172 {
+		return ": this sign-in code was already used or has expired. Start the sign-in again"
+	}
+	return fmt.Sprintf(": %.120s (%d)", reply.Message, reply.Errno)
 }

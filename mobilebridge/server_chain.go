@@ -16,13 +16,14 @@ import (
 
 	"github.com/Nishef1/ktest/internal/mozilla"
 	"github.com/Nishef1/ktest/internal/serverlist"
-	"github.com/Nishef1/ktest/internal/sockswire"
 	"github.com/Nishef1/ktest/internal/sshtunnel"
 )
 
-const chainModeBudget = 100 * time.Second
-
-var hostKeysMu sync.Mutex
+var (
+	hostKeysMu     sync.Mutex
+	chainHop       func(ctx context.Context, mode, method string) (chainPart, string, error)
+	chainHopBudget = 100 * time.Second
+)
 
 type chainRun struct {
 	address string
@@ -49,11 +50,11 @@ func startChain(ctx context.Context, opts nativeOptions, chain serverlist.Chain)
 			stopParts(parts)
 		}
 	}()
-	upstream := ""
+	upstream, carried := "", false
 	shield := shieldedEntry(&chain)
 	if shield && chain.Servers[len(chain.Servers)-1].Shield() == serverlist.ShieldHello {
 		if carrier, err := startServerCarrier(ctx, opts.libraryDir, opts.privateDir); err == nil {
-			parts, upstream = append(parts, carrier.part()), carrier.address
+			parts, upstream, carried = append(parts, carrier.part()), carrier.address, true
 		}
 	}
 	if chain.Mode != "" {
@@ -79,12 +80,16 @@ func startChain(ctx context.Context, opts nativeOptions, chain serverlist.Chain)
 		for from > 0 && chain.Servers[from-1].Protocol != "ssh" {
 			from--
 		}
-		core, err := startServerCore(ctx, opts.libraryDir, opts.privateDir, []serverlist.Entry{{Servers: chain.Servers[from : last+1], Upstream: upstream}}, shield)
+		core, err := startServerCore(ctx, opts.libraryDir, opts.privateDir, []serverlist.Entry{{Servers: chain.Servers[from : last+1], Upstream: upstream, Carrier: carried}}, shield)
 		if err != nil {
 			return nil, err
 		}
+		if reason := core.reasons[chain.Servers[last].ID]; reason != nil {
+			core.close()
+			return nil, chainError(chain, chain.Servers[last], reason)
+		}
 		parts = append(parts, chainPart{stop: core.close, done: core.done, err: func() error { return core.err }})
-		upstream = core.address(0)
+		upstream, carried = core.address(0), false
 		last = from - 1
 	}
 	if upstream == "" {
@@ -153,8 +158,15 @@ func startChainMode(ctx context.Context, opts nativeOptions, mode, method string
 		}
 		return carrier.part(), carrier.address, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, chainModeBudget)
+	ctx, cancel := context.WithTimeout(ctx, chainHopBudget)
 	defer cancel()
+	if chainHop != nil {
+		part, address, err := chainHop(ctx, mode, method)
+		if err != nil {
+			return chainPart{}, "", fmt.Errorf("the first connection of the chain failed: %w", err)
+		}
+		return waitChainMode(ctx, part, address)
+	}
 	managed, _, carrier, err := launchSessionCore(ctx, mode, &nativeOptions{
 		method: method, libraryDir: opts.libraryDir, stateDir: opts.stateDir, privateDir: opts.privateDir, direct: true,
 	})
@@ -168,15 +180,19 @@ func startChainMode(ctx context.Context, opts nativeOptions, mode, method string
 			carrier.stop()
 		}
 	}}
+	return waitChainMode(ctx, part, managed.address)
+}
+
+func waitChainMode(ctx context.Context, part chainPart, address string) (chainPart, string, error) {
 	for {
 		attempt, stop := context.WithTimeout(ctx, serverTimeout)
-		_, _, err := probeHTTPSThroughSOCKS(attempt, managed.address, realVerifyURL, nil)
+		_, _, err := probeHTTPSThroughSOCKS(attempt, address, realVerifyURL, nil)
 		stop()
 		if err == nil {
-			return part, managed.address, nil
+			return part, address, nil
 		}
 		select {
-		case <-managed.done:
+		case <-part.done:
 			part.stop()
 			return chainPart{}, "", errors.New("the first connection of the chain stopped")
 		case <-ctx.Done():
@@ -191,13 +207,7 @@ func startSSH(ctx context.Context, privateDir string, server serverlist.Server, 
 	address := net.JoinHostPort(server.Address, strconv.Itoa(server.Port))
 	dial := dialResolved
 	if upstream != "" {
-		dial = func(ctx context.Context, _, address string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(address)
-			if err != nil {
-				return nil, err
-			}
-			return sockswire.Dial(ctx, upstream, host, port, 12*time.Second)
-		}
+		dial = throughSOCKS(upstream)
 	}
 	if shield {
 		plain := dial

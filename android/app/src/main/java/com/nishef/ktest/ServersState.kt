@@ -59,6 +59,15 @@ internal fun groupSummary(group: ServerGroup, nowSeconds: Long): String = listOf
 internal fun sortedByPing(servers: List<CustomServer>, pings: Map<String, Long>): List<CustomServer> =
     servers.sortedBy { server -> pings[server.id]?.let { if (it > 0L) it else Long.MAX_VALUE } ?: (Long.MAX_VALUE - 1L) }
 
+internal enum class PingRange { Fast, Medium, Slow, Failed }
+
+internal fun pingRange(ms: Long): PingRange = when {
+    ms <= 0L -> PingRange.Failed
+    ms <= 800L -> PingRange.Fast
+    ms <= 2000L -> PingRange.Medium
+    else -> PingRange.Slow
+}
+
 internal fun serversToDelete(tested: List<String>, pings: Map<String, Long>): List<String> {
     val failed = tested.filter { (pings[it] ?: 0L) < 0L }
     return if (failed.size < tested.size) failed else emptyList()
@@ -85,6 +94,7 @@ internal class ServersState(private val context: Context) {
     var mozillaCountries by mutableStateOf<List<String>>(emptyList())
     var mozillaVia by mutableStateOf("")
     var pings by mutableStateOf(parsePings(preferences.getString("server_pings", "").orEmpty()))
+    var failures by mutableStateOf<Map<String, String>>(emptyMap())
     var testing by mutableStateOf<Set<String>>(emptySet())
     var testDone by mutableIntStateOf(0)
     var testTotal by mutableIntStateOf(0)
@@ -279,6 +289,7 @@ internal class ServersState(private val context: Context) {
         testTotal = ids.size
         testing = ids.take(16).toSet()
         pings = pings - ids.toSet()
+        failures = failures - ids.toSet()
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -297,6 +308,12 @@ internal class ServersState(private val context: Context) {
                     pings = pings + (0 until results.length()).associate { i ->
                         results.getJSONObject(i).let { prefix + it.getString("id") to it.getLong("ms") }
                     }.filterValues { it != 0L }
+                    failures = failures + (0 until results.length()).mapNotNull { i ->
+                        results.getJSONObject(i).let { result ->
+                            result.optString("error").takeIf { result.getLong("ms") < 0L && it.isNotBlank() && it != "Timeout" }
+                                ?.let { prefix + result.getString("id") to it }
+                        }
+                    }
                     testDone += batch.size
                 }
                 if (!stopped && preferences.getBoolean("servers_delete_failed", false)) deleteFailed(ids)

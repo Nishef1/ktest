@@ -427,7 +427,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                     null
                 }
                 if (fresh != null && fresh.toString() != status.toString()) status = fresh
-                delay(if (serviceTransitioning) 2_000L else 10_000L)
+                delay(if (serviceTransitioning) 500L else 10_000L)
             }
         }
     }

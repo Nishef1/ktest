@@ -51,6 +51,18 @@ class ServersTest {
         assertEquals(listOf("y", "z", "x"), sortedByPing(servers, mapOf("x" to -1L, "y" to 40L)).map { it.id })
     }
 
+    @Test fun theBestPingOfEveryGroupComesFirst() {
+        val own = listOf(ServerGroup("g1", "A", "", 0L, 0, listOf(CustomServer("x", "x", "", "", ""), CustomServer("y", "y", "", "", ""))),
+            ServerGroup("g2", "B", "", 0L, 0, listOf(CustomServer("z", "z", "", "", ""))))
+        val rows = serverRows("", emptyList(), emptyList(), own, mapOf("x" to 900L, "y" to -1L, "z" to 40L), true).filter { it.server != null }
+        assertEquals(listOf("z", "x", "y"), rows.map { it.method })
+        assertEquals(listOf("g2", "g1", "g1"), rows.map { it.group })
+    }
+
+    @Test fun pingColorsFollowTheRange() {
+        assertEquals(listOf(PingRange.Failed, PingRange.Fast, PingRange.Medium, PingRange.Slow), listOf(-1L, 800L, 2000L, 2001L).map(::pingRange))
+    }
+
     @Test fun nothingIsDeletedWhenTheWholeTestFailed() {
         assertEquals(listOf("x"), serversToDelete(listOf("x", "y"), mapOf("x" to -1L, "y" to 5L)))
         assertEquals(emptyList<String>(), serversToDelete(listOf("x", "y"), mapOf("x" to -1L, "y" to -1L)))

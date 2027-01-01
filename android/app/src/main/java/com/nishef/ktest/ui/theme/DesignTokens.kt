@@ -54,6 +54,8 @@ data class NoirColors(
     val toggle: Color,
     val connected: Color,
     val probing: Color,
+    val pingMedium: Color,
+    val pingSlow: Color,
     val error: Color
 )
 
@@ -81,6 +83,8 @@ object DesignTokens {
         toggle = Color(0xFF30D158),
         connected = Color(0xFF30D158),
         probing = Color(0xFFFF9F0A),
+        pingMedium = Color(0xFFFFD60A),
+        pingSlow = Color(0xFFFF9F0A),
         error = Color(0xFFFF453A)
     )
 
@@ -106,6 +110,8 @@ object DesignTokens {
         toggle = Color(0xFF34C759),
         connected = Color(0xFF1C7A37),
         probing = Color(0xFFA04800),
+        pingMedium = Color(0xFF7A5C00),
+        pingSlow = Color(0xFFB04A00),
         error = Color(0xFFC9001A)
     )
 
