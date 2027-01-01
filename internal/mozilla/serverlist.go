@@ -326,15 +326,25 @@ func PickBestCandidate(ctx context.Context, countries []Country, countryCode str
 			defer cancel()
 			start := time.Now()
 			addr := net.JoinHostPort(c.Host, fmt.Sprintf("%d", c.Port))
-			raw, err := dial(pctx, "tcp", addr)
-			if err != nil {
-				resCh <- result{cand: c}
-				return
+			ok := false
+			for _, split := range []bool{false, true} {
+				raw, err := dial(pctx, "tcp", addr)
+				if err != nil {
+					break
+				}
+				defer raw.Close()
+				_ = raw.SetDeadline(time.Now().Add(3 * time.Second))
+				var wire net.Conn = raw
+				if split {
+					wire = &splitHello{Conn: raw, name: []byte(c.Hostname)}
+				}
+				tconn := tls.Client(wire, &tls.Config{ServerName: c.Hostname, NextProtos: []string{"http/1.1"}})
+				if tconn.HandshakeContext(pctx) == nil {
+					ok = true
+					break
+				}
 			}
-			defer raw.Close()
-			_ = raw.SetDeadline(time.Now().Add(3 * time.Second))
-			tconn := tls.Client(raw, &tls.Config{ServerName: c.Hostname, NextProtos: []string{"http/1.1"}})
-			if err := tconn.HandshakeContext(pctx); err != nil {
+			if !ok {
 				resCh <- result{cand: c}
 				return
 			}

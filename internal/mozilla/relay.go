@@ -52,6 +52,8 @@ type Relay struct {
 	lastUse time.Time
 	filling bool
 	closed  bool
+
+	splitting atomic.Bool
 }
 
 // StartRelay launches the local loopback SOCKS5 relay.
@@ -248,6 +250,19 @@ func (r *Relay) openConnect(ctx context.Context, target, jwt string) (net.Conn, 
 }
 
 func (r *Relay) dialEdge(ctx context.Context) (net.Conn, error) {
+	split := r.splitting.Load()
+	conn, reached, err := r.handshakeEdge(ctx, split)
+	if err == nil || split || !reached || ctx.Err() != nil {
+		return conn, err
+	}
+	if conn, _, again := r.handshakeEdge(ctx, true); again == nil {
+		r.splitting.Store(true)
+		return conn, nil
+	}
+	return nil, err
+}
+
+func (r *Relay) handshakeEdge(ctx context.Context, split bool) (net.Conn, bool, error) {
 	edgeAddr := net.JoinHostPort(r.candidate.Host, strconv.Itoa(r.candidate.Port))
 	var raw net.Conn
 	var err error
@@ -258,9 +273,13 @@ func (r *Relay) dialEdge(ctx context.Context) (net.Conn, error) {
 		raw, err = d.DialContext(ctx, "tcp", edgeAddr)
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	_ = raw.SetDeadline(time.Now().Add(edgeDeadline))
+	plain := raw
+	if split {
+		raw = &splitHello{Conn: raw, name: []byte(r.candidate.Hostname)}
+	}
 
 	var tconn interface {
 		net.Conn
@@ -279,8 +298,8 @@ func (r *Relay) dialEdge(ctx context.Context) (net.Conn, error) {
 	case r.useUTLS:
 		uc, err := firefoxClient(raw, r.candidate.Hostname)
 		if err != nil {
-			_ = raw.Close()
-			return nil, err
+			_ = plain.Close()
+			return nil, false, err
 		}
 		tconn = uc
 	default:
@@ -290,10 +309,10 @@ func (r *Relay) dialEdge(ctx context.Context) (net.Conn, error) {
 		})
 	}
 	if err := tconn.HandshakeContext(ctx); err != nil {
-		_ = raw.Close()
-		return nil, err
+		_ = plain.Close()
+		return nil, true, err
 	}
-	return tconn, nil
+	return tconn, true, nil
 }
 
 func (r *Relay) requestConnect(tconn net.Conn, target, jwt string) (net.Conn, *bufio.Reader, int, error) {
