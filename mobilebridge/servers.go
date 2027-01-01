@@ -456,7 +456,26 @@ func serverDNS(direct string) []string {
 	return append([]string{"tcp+local://" + direct}, fallback...)
 }
 
+func dialedAddresses(entries []serverlist.Entry, options serverlist.Options) []netip.Addr {
+	var out []netip.Addr
+	for _, entry := range entries {
+		if entry.Upstream != "" || len(entry.Servers) == 0 {
+			continue
+		}
+		server := entry.Servers[len(entry.Servers)-1]
+		out = append(out, options.Addresses[server.Address]...)
+		if reached, ok := options.Reached[server.ID]; ok {
+			out = append(out, reached.Addr())
+		}
+		if literal, err := netip.ParseAddr(server.Address); err == nil {
+			out = append(out, literal)
+		}
+	}
+	return out
+}
+
 type serverCore struct {
+	remote  []netip.Addr
 	ports   []int
 	reasons map[string]error
 	done    chan struct{}
@@ -512,7 +531,7 @@ func startServerCore(ctx context.Context, nativeDir, privateDir string, entries 
 		environment = append(environment, "SSL_CERT_FILE="+certificates)
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
-	core := &serverCore{ports: ports, reasons: reasons, done: make(chan struct{}), stop: cancel}
+	core := &serverCore{remote: dialedAddresses(entries, options), ports: ports, reasons: reasons, done: make(chan struct{}), stop: cancel}
 	tail := newTailBuffer(1024)
 	command := coreprocess.Command(runCtx, binary, "run", "-c", config)
 	command.Env = environment
@@ -857,7 +876,7 @@ func launchServerManaged(ctx context.Context, opts nativeOptions) (*nativeCore, 
 	if err != nil {
 		return nil, err
 	}
-	managed := &nativeCore{address: run.address, method: server.ID, tlsSummary: server.Detail(), cancel: run.stop, done: make(chan struct{})}
+	managed := &nativeCore{remote: run.remote, address: run.address, method: server.ID, tlsSummary: server.Detail(), cancel: run.stop, done: make(chan struct{})}
 	go func() {
 		<-run.done
 		managed.err = run.err

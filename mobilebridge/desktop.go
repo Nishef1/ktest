@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"time"
 
 	"github.com/Nishef1/ktest/internal/coresettings"
@@ -40,6 +41,7 @@ type DesktopGroup struct {
 type DesktopConnection struct {
 	Address, Name, Detail string
 	TCPOnly               bool
+	Remote                []netip.Addr
 	core                  *nativeCore
 }
 
@@ -147,7 +149,7 @@ func StartDesktopServer(ctx context.Context, dir, id string) (*DesktopConnection
 			tcpOnly = tcpOnly || chain.Mode == "tor" || chain.Mode == "psiphon"
 		}
 	}
-	return &DesktopConnection{Address: core.address, Name: name, Detail: core.tlsSummary, TCPOnly: tcpOnly, core: core}, nil
+	return &DesktopConnection{Address: core.address, Name: name, Detail: core.tlsSummary, TCPOnly: tcpOnly, Remote: core.remote, core: core}, nil
 }
 
 func (c *DesktopConnection) Stop()                 { c.core.stop() }

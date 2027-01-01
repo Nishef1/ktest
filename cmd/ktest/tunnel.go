@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,6 +24,16 @@ type tunnel struct {
 	restoreOnce sync.Once
 	logs        *tailBuffer
 	summary     string
+}
+
+func withRealPaths(paths []string) []string {
+	out := slices.Clone(paths)
+	for _, path := range paths {
+		if resolved, err := filepath.EvalSymlinks(path); err == nil && !slices.Contains(out, resolved) {
+			out = append(out, resolved)
+		}
+	}
+	return out
 }
 
 func splitBypass(value string) []string {
@@ -82,6 +93,7 @@ func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verb
 			filepath.Join(dir, "pt", "psiphon-tunnel-core.exe"),
 			filepath.Join(dir, "pt", "lyrebird.exe"))
 	}
+	direct = withRealPaths(direct)
 	logs := &tailBuffer{max: 4096}
 	if verbose {
 		logs.tee = os.Stderr
@@ -92,6 +104,7 @@ func startTunnelWithBypass(ctx context.Context, base string, socksPort int, verb
 		SocksPort: socksPort, PhysicalNIC: nic, DirectProcessPaths: direct, UDP: udp, DestinationFamily: destinationFamily,
 		BypassProcessPaths: splitBypass(apps), BypassDomains: splitBypass(domains), BypassCIDRs: splitBypass(cidrs),
 		DisableLANBypass: disableLAN, StrictDNS: strictDNS, PlainDNS: plainDNS, Routing: routing,
+		CarrierAddresses: liveCarriers.list(),
 	}
 	tn := &tunnel{cancel: cancel, done: make(chan struct{}), restore: restore, logs: logs, summary: tunnelSummary(opts)}
 	go func() {

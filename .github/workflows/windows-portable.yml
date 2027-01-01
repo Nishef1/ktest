@@ -206,6 +206,15 @@ jobs:
           $env:KTEST_SINGBOX_BIN = (Resolve-Path portable/ktest/cores/sing-box.exe).Path
           go test -count=1 -timeout 1m -run '^TestOfficialSingBoxAcceptsThreeWayRouting$' ./internal/systemtun
           if ($LASTEXITCODE -ne 0) { throw "Pinned sing-box rejected an explicit split routing profile" }
+      - name: Keep a live carrier outside the running system tunnel
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:KTEST_TUN_CORES = (Resolve-Path portable/ktest/cores).Path
+          go test -c -o build/systemtun.test.exe ./internal/systemtun
+          if ($LASTEXITCODE -ne 0) { throw "System tunnel test did not build" }
+          & (Resolve-Path build/systemtun.test.exe).Path "-test.run=^TestLiveCarrierSurvivesTheTunnel$" "-test.v" "-test.timeout=2m"
+          if ($LASTEXITCODE -ne 0) { throw "A live carrier lost its path when the system tunnel started" }
       - name: Windows smoke tests and portable ZIP
         shell: pwsh
         env:

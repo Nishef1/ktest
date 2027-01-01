@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -26,6 +27,7 @@ var (
 )
 
 type chainRun struct {
+	remote  []netip.Addr
 	address string
 	stop    context.CancelFunc
 	done    chan struct{}
@@ -51,6 +53,7 @@ func startChain(ctx context.Context, opts nativeOptions, chain serverlist.Chain)
 		}
 	}()
 	upstream, carried := "", false
+	var remote []netip.Addr
 	shield := shieldedEntry(&chain)
 	if shield && chain.Servers[len(chain.Servers)-1].Shield() == serverlist.ShieldHello {
 		if carrier, err := startServerCarrier(ctx, opts.libraryDir, opts.privateDir); err == nil {
@@ -88,6 +91,7 @@ func startChain(ctx context.Context, opts nativeOptions, chain serverlist.Chain)
 			core.close()
 			return nil, chainError(chain, chain.Servers[last], reason)
 		}
+		remote = append(remote, core.remote...)
 		parts = append(parts, chainPart{stop: core.close, done: core.done, err: func() error { return core.err }})
 		upstream, carried = core.address(0), false
 		last = from - 1
@@ -96,7 +100,7 @@ func startChain(ctx context.Context, opts nativeOptions, chain serverlist.Chain)
 		return nil, errors.New("an empty chain has no server")
 	}
 	running, cancel := context.WithCancel(context.Background())
-	run := &chainRun{address: upstream, stop: cancel, done: make(chan struct{})}
+	run := &chainRun{remote: remote, address: upstream, stop: cancel, done: make(chan struct{})}
 	ended := make(chan error, len(parts))
 	for _, part := range parts {
 		go func() {

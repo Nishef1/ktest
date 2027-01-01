@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -67,6 +68,7 @@ func nativeSelectionUsesECH(method string) bool {
 }
 
 type nativeCore struct {
+	remote               []netip.Addr
 	address              string
 	method               string
 	requestedCountry     string

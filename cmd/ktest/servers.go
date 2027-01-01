@@ -150,6 +150,7 @@ func carryServer(ctx context.Context, o connectOptions, proxy *smartproxy.Proxy,
 		return err
 	}
 	defer server.Stop()
+	liveCarriers.add(server.Remote...)
 	ip, region, err := mobilebridge.VerifyDesktopServer(ctx, server.Address)
 	if err != nil {
 		return fmt.Errorf("%s started but opens no website: %w", server.Name, err)

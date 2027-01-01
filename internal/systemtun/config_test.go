@@ -2,9 +2,11 @@ package systemtun
 
 import (
 	"encoding/json"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/Nishef1/ktest/internal/splitpreset"
@@ -438,5 +440,16 @@ func TestOfficialSingBoxAcceptsThreeWayRouting(t *testing.T) {
 				t.Fatalf("sing-box rejected %s: %v\n%s", mode, err, out)
 			}
 		})
+	}
+}
+
+func TestCarrierAddressesStayOutsideTheTunnel(t *testing.T) {
+	got := carrierRoutes([]netip.Addr{
+		netip.MustParseAddr("162.159.198.2"), netip.MustParseAddr("188.114.97.9"), netip.MustParseAddr("::ffff:188.114.97.9"),
+		netip.MustParseAddr("2606:4700:103::1"), netip.MustParseAddr("127.0.0.1"), {},
+	})
+	want := []string{"162.159.192.0/21", "188.114.97.9/32", "2606:4700:103::1/128"}
+	if !slices.Equal(got, want) {
+		t.Fatal(got)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/Nishef1/ktest/internal/splitpreset"
@@ -25,9 +26,27 @@ type Options struct {
 	PlainDNS           bool // explicit -no-doh compatibility; never used by strict DNS
 	UDP                bool
 	BlockPageCIDRs     []string
+	CarrierAddresses   []netip.Addr
 }
 
 const SystemStack = "gvisor"
+
+const warpGateways = "162.159.192.0/21"
+
+func carrierRoutes(addresses []netip.Addr) []string {
+	routes := []string{warpGateways}
+	known := netip.MustParsePrefix(warpGateways)
+	for _, address := range addresses {
+		address = address.Unmap().WithZone("")
+		if !address.IsValid() || address.IsLoopback() || address.IsUnspecified() || known.Contains(address) {
+			continue
+		}
+		if route := netip.PrefixFrom(address, address.BitLen()).String(); !slices.Contains(routes, route) {
+			routes = append(routes, route)
+		}
+	}
+	return routes
+}
 
 var DefaultBlockPage = []string{"10.10.34.0/24"}
 
@@ -164,6 +183,7 @@ func BuildSystemConfig(o Options) ([]byte, error) {
 			"type": "tun", "tag": "ktest-tun", "interface_name": "ktest-tun",
 			"address":    []string{"172.19.0.1/30", "fdfe:dcba:9876::1/126"},
 			"auto_route": true, "strict_route": singleFamily || o.StrictDNS, "dns_mode": "hijack", "stack": SystemStack,
+			"route_exclude_address": carrierRoutes(o.CarrierAddresses),
 		}},
 		"outbounds": []any{
 			ktest,
