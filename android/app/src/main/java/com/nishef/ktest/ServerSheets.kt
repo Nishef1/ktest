@@ -56,7 +56,7 @@ internal const val MOZILLA_CHAIN = "mozilla"
 internal data class ChainChoice(val via: String, val title: String, val detail: String, val emoji: String)
 
 internal val builtInChains = listOf(
-    ChainChoice("mode:fast", "Fast", "Hides the first connection from filtering", "⚡"),
+    ChainChoice("mode:fast", "Fast", "Anti-DPI for this server only", "⚡"),
     ChainChoice("mode:aether/auto", "WARP", "Cloudflare first, then this server", "☁️"),
     ChainChoice("mode:psiphon/auto", "Psiphon", "Slower, hard to block", "🌀"),
     ChainChoice("mode:tor/auto", "Tor", "Slowest, hard to block", "🧅"),
@@ -197,6 +197,9 @@ internal fun ServerListSheet(
     servers: ServersState, scope: CoroutineScope, sorted: Boolean, onSort: () -> Unit, failed: Int, shown: List<String>,
     onCopy: (String) -> Unit, onDeleteFailed: () -> Unit, onMozillaChain: () -> Unit, onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current.applicationContext
+    val preferences = remember(context) { context.getSharedPreferences("ktest_android", android.content.Context.MODE_PRIVATE) }
+    var core by remember { mutableStateOf(CoreOptions.parse(preferences.getString(CoreOptions.PREFERENCE, null))) }
     GlassSheet("Server list", onDismiss) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SheetTile("Update", KIcons.Refresh, Modifier.weight(1f), servers.groups.any { it.url.isNotBlank() }) { servers.updateAll(scope); onDismiss() }
@@ -206,6 +209,13 @@ internal fun ServerListSheet(
                 onCopy(links.joinToString("\n"))
                 servers.notice = if (links.size == 1) "1 server link copied" else "${links.size} server links copied"
                 onDismiss()
+            }
+        }
+        RowGroup {
+            SwitchRow("Anti-DPI", "For all your own servers, from the next connection or test", core.antiDpi) {
+                val next = core.copy(antiDpi = it)
+                val problem = saveCoreOptions(context, core, next)
+                if (problem == null) core = next else servers.error = problem
             }
         }
         if (servers.mozillaCountries.isNotEmpty()) {

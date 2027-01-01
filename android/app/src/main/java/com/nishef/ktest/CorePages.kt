@@ -244,16 +244,23 @@ internal fun FragmentPage(core: CoreOptions) {
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         error?.let { Banner(it, Tone.Danger) { error = null } }
         RowGroup {
-            SwitchRow("Enable fragmenting", "Splits the first packet so the filter cannot read the site's name in one piece", core.fragment) {
+            SwitchRow("Anti-DPI", "Hides how each of your servers starts its connection", core.antiDpi) { error = save(core.copy(antiDpi = it)) }
+        }
+        Note("TLS and REALITY servers use the same methods as Fast. SSH, Shadowsocks and other servers send their first packets in small pieces. " +
+            "WireGuard and mKCP send random packets first. In a chain it covers the first server. IKEv2 runs in Android and is not covered.")
+        SectionLabel("Manual fragmenting")
+        RowGroup {
+            SwitchRow("Enable fragmenting", if (core.antiDpi) "Anti-DPI chooses this itself" else "Splits the first packet so the filter cannot read the site's name in one piece",
+                core.fragment, enabled = !core.antiDpi) {
                 error = save(core.copy(fragment = it))
             }
             GroupDivider()
             EditRow("Packets", core.fragmentPackets, "tlshello splits only the TLS greeting. A range such as 1-3 splits the first packets.",
-                enabled = core.fragment) { save(core.copy(fragmentPackets = it)) }
+                enabled = core.fragment && !core.antiDpi) { save(core.copy(fragmentPackets = it)) }
             GroupDivider()
-            EditRow("Length", core.fragmentLength, "Bytes in each piece, such as 50-100.", enabled = core.fragment) { save(core.copy(fragmentLength = it)) }
+            EditRow("Length", core.fragmentLength, "Bytes in each piece, such as 50-100.", enabled = core.fragment && !core.antiDpi) { save(core.copy(fragmentLength = it)) }
             GroupDivider()
-            EditRow("Interval", core.fragmentInterval, "Milliseconds between pieces, such as 10-20.", enabled = core.fragment) {
+            EditRow("Interval", core.fragmentInterval, "Milliseconds between pieces, such as 10-20.", enabled = core.fragment && !core.antiDpi) {
                 save(core.copy(fragmentInterval = it))
             }
         }

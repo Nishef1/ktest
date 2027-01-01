@@ -50,6 +50,12 @@ func startChain(ctx context.Context, opts nativeOptions, chain serverlist.Chain)
 		}
 	}()
 	upstream := ""
+	shield := shieldedEntry(&chain)
+	if shield && chain.Servers[len(chain.Servers)-1].Shield() == serverlist.ShieldHello {
+		if carrier, err := startServerCarrier(ctx, opts.libraryDir, opts.privateDir); err == nil {
+			parts, upstream = append(parts, carrier.part()), carrier.address
+		}
+	}
 	if chain.Mode != "" {
 		part, address, err := startChainMode(ctx, opts, chain.Mode, chain.Method)
 		if err != nil {
@@ -60,7 +66,7 @@ func startChain(ctx context.Context, opts nativeOptions, chain serverlist.Chain)
 	for last := len(chain.Servers) - 1; last >= 0; {
 		server := chain.Servers[last]
 		if server.Protocol == "ssh" {
-			tunnel, err := startSSH(ctx, opts.privateDir, server, upstream)
+			tunnel, err := startSSH(ctx, opts.privateDir, server, upstream, shield && upstream == "")
 			if err != nil {
 				return nil, chainError(chain, server, err)
 			}
@@ -73,7 +79,7 @@ func startChain(ctx context.Context, opts nativeOptions, chain serverlist.Chain)
 		for from > 0 && chain.Servers[from-1].Protocol != "ssh" {
 			from--
 		}
-		core, err := startServerCore(ctx, opts.libraryDir, opts.privateDir, []serverlist.Entry{{Servers: chain.Servers[from : last+1], Upstream: upstream}})
+		core, err := startServerCore(ctx, opts.libraryDir, opts.privateDir, []serverlist.Entry{{Servers: chain.Servers[from : last+1], Upstream: upstream}}, shield)
 		if err != nil {
 			return nil, err
 		}
@@ -121,6 +127,23 @@ func chainError(chain serverlist.Chain, server serverlist.Server, err error) err
 	return err
 }
 
+func shieldedEntry(chain *serverlist.Chain) bool {
+	if len(chain.Servers) == 0 || chain.Mode != "" && chain.Mode != "fast" {
+		return false
+	}
+	if chain.Mode == "fast" {
+		chain.Mode = ""
+		return true
+	}
+	return currentCoreSettings().AntiDPI
+}
+
+func (c *fastCarrier) part() chainPart {
+	done := make(chan struct{})
+	var once sync.Once
+	return chainPart{stop: func() { once.Do(func() { c.stop(); close(done) }) }, done: done, err: func() error { return nil }}
+}
+
 func startChainMode(ctx context.Context, opts nativeOptions, mode, method string) (chainPart, string, error) {
 	setNativeStartupDetail("server", "Starting the first connection of the chain")
 	if mode == "fast" {
@@ -128,9 +151,7 @@ func startChainMode(ctx context.Context, opts nativeOptions, mode, method string
 		if err != nil {
 			return chainPart{}, "", err
 		}
-		done := make(chan struct{})
-		var once sync.Once
-		return chainPart{stop: func() { once.Do(func() { carrier.stop(); close(done) }) }, done: done, err: func() error { return nil }}, carrier.address, nil
+		return carrier.part(), carrier.address, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, chainModeBudget)
 	defer cancel()
@@ -166,7 +187,7 @@ func startChainMode(ctx context.Context, opts nativeOptions, mode, method string
 	}
 }
 
-func startSSH(ctx context.Context, privateDir string, server serverlist.Server, upstream string) (*sshtunnel.Tunnel, error) {
+func startSSH(ctx context.Context, privateDir string, server serverlist.Server, upstream string, shield bool) (*sshtunnel.Tunnel, error) {
 	address := net.JoinHostPort(server.Address, strconv.Itoa(server.Port))
 	dial := dialResolved
 	if upstream != "" {
@@ -176,6 +197,16 @@ func startSSH(ctx context.Context, privateDir string, server serverlist.Server, 
 				return nil, err
 			}
 			return sockswire.Dial(ctx, upstream, host, port, 12*time.Second)
+		}
+	}
+	if shield {
+		plain := dial
+		dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+			conn, err := plain(ctx, network, address)
+			if err != nil {
+				return nil, err
+			}
+			return &splitConn{Conn: conn, left: splitWrites}, nil
 		}
 	}
 	return sshtunnel.Start(ctx, sshtunnel.Options{

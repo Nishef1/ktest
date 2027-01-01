@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -365,14 +366,14 @@ func dialResolved(ctx context.Context, network, address string) (net.Conn, error
 	return dialer.DialContext(ctx, network, address)
 }
 
-func serverOptions(ctx context.Context, servers []serverlist.Server) serverlist.Options {
+func serverOptions(ctx context.Context, servers []serverlist.Server, shield bool) serverlist.Options {
 	settings := currentCoreSettings()
 	o := serverlist.Options{
 		LogLevel: settings.LogLevel, Sniffing: settings.Sniffing, RouteOnly: settings.RouteOnly,
 		DNS: serverDNS(settings.DirectServer()), ReplaceAddress: settings.DomainResolution == coresettings.ResolveReplace,
 		Mux: settings.Mux, MuxConcurrency: settings.MuxConcurrency, Fragment: settings.Fragment,
 		FragmentPackets: settings.FragmentPackets, FragmentLength: settings.FragmentLength, FragmentInterval: settings.FragmentInterval,
-		Addresses: map[string][]netip.Addr{},
+		Addresses: map[string][]netip.Addr{}, AntiDPI: shield,
 	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -426,7 +427,7 @@ func localPorts(count int) ([]int, error) {
 	return ports, nil
 }
 
-func startServerCore(ctx context.Context, nativeDir, privateDir string, entries []serverlist.Entry) (*serverCore, error) {
+func startServerCore(ctx context.Context, nativeDir, privateDir string, entries []serverlist.Entry, shield bool) (*serverCore, error) {
 	if !realPrivateDirectory(privateDir) {
 		return nil, errors.New("custom servers need an app-private directory")
 	}
@@ -442,7 +443,7 @@ func startServerCore(ctx context.Context, nativeDir, privateDir string, entries 
 	for _, entry := range entries {
 		servers = append(servers, entry.Servers...)
 	}
-	payload, err := serverlist.ChainConfig(entries, ports, serverOptions(ctx, servers))
+	payload, err := serverlist.ChainConfig(entries, ports, serverOptions(ctx, servers, shield))
 	if err != nil {
 		return nil, err
 	}
@@ -543,17 +544,20 @@ func (c *serverCore) close() {
 	<-c.done
 }
 
-func measurePlain(ctx context.Context, nativeDir, privateDir string, servers []serverlist.Server) []serverPing {
+func measurePlain(ctx context.Context, nativeDir, privateDir string, servers []serverlist.Server, shield bool, carrier string) []serverPing {
 	results := make([]serverPing, len(servers))
 	entries := make([]serverlist.Entry, len(servers))
 	for i, server := range servers {
 		entries[i] = serverlist.Entry{Servers: []serverlist.Server{server}}
+		if server.Shield() == serverlist.ShieldHello {
+			entries[i].Upstream = carrier
+		}
 	}
-	core, err := startServerCore(ctx, nativeDir, privateDir, entries)
+	core, err := startServerCore(ctx, nativeDir, privateDir, entries, shield)
 	if err != nil {
 		if len(servers) > 1 && ctx.Err() == nil {
 			middle := len(servers) / 2
-			return append(measurePlain(ctx, nativeDir, privateDir, servers[:middle]), measurePlain(ctx, nativeDir, privateDir, servers[middle:])...)
+			return append(measurePlain(ctx, nativeDir, privateDir, servers[:middle], shield, carrier), measurePlain(ctx, nativeDir, privateDir, servers[middle:], shield, carrier)...)
 		}
 		for i, server := range servers {
 			results[i] = serverPing{ID: server.ID, MS: -1, Error: err.Error()}
@@ -617,7 +621,14 @@ func measureServers(ctx context.Context, nativeDir, privateDir string, list serv
 		}
 	}
 	if len(plain) > 0 {
-		for k, result := range measurePlain(ctx, nativeDir, privateDir, plain) {
+		shield, carrier := currentCoreSettings().AntiDPI, ""
+		if shield && slices.ContainsFunc(plain, func(s serverlist.Server) bool { return s.Shield() == serverlist.ShieldHello }) {
+			if run, err := startServerCarrier(ctx, nativeDir, privateDir); err == nil {
+				defer run.stop()
+				carrier = run.address
+			}
+		}
+		for k, result := range measurePlain(ctx, nativeDir, privateDir, plain, shield, carrier) {
 			results[places[k]] = result
 		}
 	}

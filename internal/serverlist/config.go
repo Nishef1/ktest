@@ -22,6 +22,7 @@ type Options struct {
 	FragmentPackets  string
 	FragmentLength   string
 	FragmentInterval string
+	AntiDPI          bool
 }
 
 type document struct {
@@ -82,6 +83,7 @@ type outboundSettings struct {
 	VNext    []vnext   `json:"vnext,omitempty"`
 	Servers  []account `json:"servers,omitempty"`
 	Fragment *fragment `json:"fragment,omitempty"`
+	Noises   []noise   `json:"noises,omitempty"`
 
 	SecretKey      string          `json:"secretKey,omitempty"`
 	Address        []string        `json:"address,omitempty"`
@@ -238,6 +240,7 @@ func ChainConfig(entries []Entry, ports []int, o Options) ([]byte, error) {
 		DNS:     &dnsSection{Hosts: map[string][]string{}, Servers: o.DNS},
 		Routing: routing{DomainStrategy: "AsIs"},
 	}
+	shields := map[string]bool{}
 	for i, entry := range entries {
 		if ports[i] < 1 || ports[i] > 65535 {
 			return nil, errors.New("invalid local port")
@@ -269,6 +272,14 @@ func ChainConfig(entries []Entry, ports []int, o Options) ([]byte, error) {
 			built, err := server.outbound(tag, next, o)
 			if err != nil {
 				return nil, err
+			}
+			if kind := server.Shield(); o.AntiDPI && next == "" && kind != "" {
+				shield := shieldOutbound(kind)
+				if built.Stream == nil {
+					built.Stream = &stream{Network: "tcp", Security: "none"}
+				}
+				built.Stream.Sockopt = &sockopt{DialerProxy: shield.Tag}
+				shields[shield.Tag] = true
 			}
 			root.Outbounds = append(root.Outbounds, built)
 			if server.Protocol == "wireguard" && hop == 0 {
@@ -303,6 +314,11 @@ func ChainConfig(entries []Entry, ports []int, o Options) ([]byte, error) {
 	}
 	if len(root.DNS.Hosts) == 0 && len(root.DNS.Servers) == 0 {
 		root.DNS = nil
+	}
+	for _, kind := range []string{ShieldHello, ShieldSplit, ShieldNoise} {
+		if shields[kind] {
+			root.Outbounds = append(root.Outbounds, shieldOutbound(kind))
+		}
 	}
 	if o.Fragment {
 		root.Outbounds = append(root.Outbounds, outbound{Tag: fragmentTag, Protocol: "freedom", Settings: outboundSettings{

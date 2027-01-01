@@ -62,7 +62,7 @@ class ServersTest {
     }
 
     @Test fun coreOptionsSurviveSaving() {
-        val changed = CoreOptions(sniffing = false, lan = true, lanPort = 12345, lanUser = "u", hosts = "a.com:1.1.1.1", mux = true)
+        val changed = CoreOptions(sniffing = false, lan = true, lanPort = 12345, lanUser = "u", hosts = "a.com:1.1.1.1", mux = true, antiDpi = true)
         assertEquals(changed, CoreOptions.parse(changed.json()))
         assertEquals(CoreOptions(), CoreOptions.parse(null))
         assertEquals(CoreOptions(), CoreOptions.parse("broken"))

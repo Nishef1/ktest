@@ -133,6 +133,7 @@ type Config struct {
 	// unlike Windows sing-box fake-IP DNS. Only when explicitly enabled can a
 	// valid ClientHello SNI recover the target name for routing and fronting.
 	RecoverIPHostSNI bool
+	KeepHost         bool
 	LogLine          func(string)
 	Logf             func(format string, args ...any)
 	// OnEvent reports raced outcomes and unverified local TCP establishment;
@@ -895,6 +896,9 @@ func (p *Proxy) serveNativeLocal(ctx context.Context, client net.Conn, host, por
 }
 
 func (p *Proxy) nameFor(host string, flight []byte) string {
+	if p.cfg.KeepHost {
+		return host
+	}
 	if sni, _, ok := ParseClientHello(flight); ok && sni != "" && p.cfg.ExitOnly != nil && p.cfg.ExitOnly(sni) {
 		return sni
 	}

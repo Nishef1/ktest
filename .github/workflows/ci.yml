@@ -41,6 +41,7 @@ jobs:
             }
           }
           "KTEST_XRAY_BIN=$($xray.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "KTEST_XRAY_TEST_BINARY=$($xray.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - run: go test ./...
       - run: go vet ./...
       - run: go build ./cmd/ktest

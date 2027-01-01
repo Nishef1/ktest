@@ -22,7 +22,7 @@ internal enum class SettingsPage(
     RouteTargets("Route targets", KIcons.Target, Color(0xFFD6336C), 0, lockedWhileConnected = true),
     Fronting("Domain fronting", KIcons.Key, Color(0xFFAF52DE), 0, lockedWhileConnected = true),
     Mux("Multiplexing", KIcons.Layers, Color(0xFF12A594), 1),
-    Fragment("TLS fragmenting", KIcons.Cut, Color(0xFFD9A400), 1),
+    Fragment("Anti-DPI for your servers", KIcons.Cut, Color(0xFFD9A400), 1),
     Testing("Testing and updates", KIcons.Bolt, Color(0xFF0A7BFF), 1),
     Identities("WARP identities", KIcons.Person, Color(0xFF12879E), 1, lockedWhileConnected = true),
     Speed("Speed test", KIcons.Gauge, Color(0xFFE5484D), 2),

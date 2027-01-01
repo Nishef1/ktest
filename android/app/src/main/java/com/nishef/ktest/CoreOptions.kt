@@ -31,7 +31,8 @@ internal data class CoreOptions(
     val fragment: Boolean = false,
     val fragmentPackets: String = "tlshello",
     val fragmentLength: String = "50-100",
-    val fragmentInterval: String = "10-20"
+    val fragmentInterval: String = "10-20",
+    val antiDpi: Boolean = false
 ) {
     fun json(): String = JSONObject()
         .put("sniffing", sniffing).put("route_only", routeOnly).put("log_level", logLevel)
@@ -42,7 +43,7 @@ internal data class CoreOptions(
         .put("local_dns_server", localDnsServer).put("hosts", hosts)
         .put("mux", mux).put("mux_concurrency", muxConcurrency).put("fragment", fragment)
         .put("fragment_packets", fragmentPackets).put("fragment_length", fragmentLength)
-        .put("fragment_interval", fragmentInterval).toString()
+        .put("fragment_interval", fragmentInterval).put("anti_dpi", antiDpi).toString()
 
     fun sharesLike(other: CoreOptions): Boolean = lan == other.lan && lanPort == other.lanPort &&
         lanAuth == other.lanAuth && lanUser == other.lanUser && lanPassword == other.lanPassword
@@ -76,7 +77,8 @@ internal data class CoreOptions(
                 fragment = saved.optBoolean("fragment", base.fragment),
                 fragmentPackets = saved.optString("fragment_packets", base.fragmentPackets),
                 fragmentLength = saved.optString("fragment_length", base.fragmentLength),
-                fragmentInterval = saved.optString("fragment_interval", base.fragmentInterval)
+                fragmentInterval = saved.optString("fragment_interval", base.fragmentInterval),
+                antiDpi = saved.optBoolean("anti_dpi", base.antiDpi)
             )
         }
 

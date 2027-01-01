@@ -47,6 +47,7 @@ type Settings struct {
 	FragmentPackets  string `json:"fragment_packets"`
 	FragmentLength   string `json:"fragment_length"`
 	FragmentInterval string `json:"fragment_interval"`
+	AntiDPI          bool   `json:"anti_dpi"`
 }
 
 func Default() Settings {
