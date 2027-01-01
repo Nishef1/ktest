@@ -4,6 +4,29 @@ Dated measurements. The filter changes often, so read each entry as true for
 its date and line, not as a property of the network. Add new entries at the top;
 do not edit old ones.
 
+## 2027-01-01 00:30, MCI LTE: IPv4 cut on every address, IPv6 whole
+
+No tunnel, a 512 KB range over HTTP/2, TLS record version 0x0304. Three hours
+after the measurements below, `199.232.192.158` and `162.159.140.229` no longer
+carried a download.
+
+| | Result |
+| --- | --- |
+| IPv4, ten known addresses of Cloudflare and Fastly | all stopped at 15-71 KB, `speed.cloudflare.com` too |
+| IPv4, 48 random Cloudflare samples | 0 whole, 18 cut, 29 did not answer |
+| IPv6 `2a04:4e42::158`, `2a04:4e42:200::159` | `video.twimg.com` and `pbs.twimg.com` whole |
+| IPv6 `2606:4700::6812:2030`, `2606:4700:10::ac42:e3`, `2606:4700:7::a29f:8ce5`, `2a06:98c1:3120::2` | whole, also three at once |
+| `api.x.com` and `x.com` over Cloudflare IPv6 (three addresses) | `403`, although the same addresses serve `twimg` |
+| `api.x.com` and `x.com` over IPv4 | answered; both replies are under 40 KB |
+
+The app (662b11a, Fast, whole device, IPv4 + IPv6) had the banner and avatar of
+an unvisited profile within 5 s and large photos loaded, but the posts took
+about 40 s. Media has IPv6 to go to; the timeline does not.
+
+Found from this: on a network that cuts everything, each connection started
+another hunt over fresh random samples. Fixed in a50696f, not yet measured on
+the phone.
+
 ## 2026-12-31 night, a fixed line in Iran: the cut depends on the name, too
 
 Windows, no tunnel, TLS record version 0x0304 so the handshake gets through.
