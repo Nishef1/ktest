@@ -81,7 +81,7 @@ internal fun serverRows(
     pings: Map<String, Long>, sorted: Boolean
 ): List<ServerRow> = buildList {
     val everything = filter.isEmpty()
-    if (everything && groups.any { it.servers.isNotEmpty() }) {
+    if (everything && groups.any { group -> group.servers.any { it.protocol != IKEV2 } }) {
         add(ServerRow("auto", "✨", "Automatic", "Best ping · picked when you connect", SERVER_MODE, AUTOMATIC_SERVER))
     }
     if (everything || filter == FILTER_KTEST) items.forEach { item ->
@@ -92,21 +92,26 @@ internal fun serverRows(
         val mozilla = items.firstOrNull { it.mode == "mozilla" }
         if (mozilla != null) {
             if (filter == FILTER_MOZILLA) add(ServerRow(mozilla.id, "🦊", "Nearest", "Mozilla · auto pick", "mozilla", "auto", mozilla))
-            mozillaCountries.forEach { code ->
+            val order = if (sorted) mozillaCountries.sortedBy { code ->
+                pings[MOZILLA_PING + code]?.let { if (it > 0L) it else Long.MAX_VALUE } ?: (Long.MAX_VALUE - 1L)
+            } else mozillaCountries
+            order.forEach { code ->
                 add(ServerRow("mozilla/$code", flagOf(code), countryName(code), "Mozilla", "mozilla", code, mozilla))
             }
         }
     }
     val seen = mutableSetOf<String>()
+    val all = groups.flatMap { it.servers }
     for (group in groups) {
         if (!everything && filter != group.id) continue
-        if (!everything && group.servers.isNotEmpty()) {
+        if (!everything && group.servers.any { it.protocol != IKEV2 }) {
             add(ServerRow("auto:${group.id}", "✨", "Automatic", "Best ping · picked when you connect", SERVER_MODE,
                 "$AUTOMATIC_SERVER:${group.id}"))
         }
         for (server in if (sorted) sortedByPing(group.servers, pings) else group.servers) {
             if (!seen.add(server.id)) continue
-            add(ServerRow(server.id, flagOf(server.country.uppercase()), server.name.ifBlank { server.address }, server.detail,
+            add(ServerRow(server.id, flagOf(server.country.uppercase()), server.name.ifBlank { server.address },
+                serverDetail(server, all),
                 SERVER_MODE, server.id, group = group.id, server = server))
         }
     }
@@ -145,12 +150,15 @@ internal fun ServersScreen(
     val shownServers = rows.mapNotNull { it.server }
     var addOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
-    var typing by remember { mutableStateOf(false) }
+    var form by remember { mutableStateOf<ServerForm?>(null) }
+    var mozillaChain by remember { mutableStateOf(false) }
     var deletingFailed by remember { mutableStateOf(false) }
     val failed = serversToDelete(shownServers.map { it.id }, servers.pings)
     val busy = servers.testing.isNotEmpty() || protocols.busy
     val targetGroup = groups.firstOrNull { it.id == filter && it.url.isBlank() }?.id.orEmpty()
     val added: (String) -> Unit = { servers.filter = it }
+    val shownTests = shownServers.filter { it.protocol != IKEV2 }.map { it.id } +
+        rows.filter { it.mode == "mozilla" && it.method != "auto" }.map { MOZILLA_PING + it.method }
 
     LazyColumn(
         Modifier.fillMaxSize(), state = rememberLazyListState(),
@@ -168,43 +176,16 @@ internal fun ServersScreen(
                             else -> {
                                 val own = filter.isEmpty() || filter == FILTER_KTEST
                                 val tested = if (own) items else if (filter == FILTER_MOZILLA) items.filter { it.mode == "mozilla" } else emptyList()
-                                if (tested.isNotEmpty() && !protocolTests && shownServers.isEmpty()) {
+                                if (tested.isNotEmpty() && !protocolTests && shownTests.isEmpty()) {
                                     servers.error = "Disconnect to test KTest's own connections."
-                                } else servers.test(scope, shownServers.map { it.id }) {
+                                } else servers.test(scope, shownTests) {
                                     if (protocolTests) protocols.test(scope, context, preferences, tested)
                                 }
                             }
                         }
                     }
-                    Box {
-                        PillAction(KIcons.Plus, "Add server") { addOpen = true }
-                        GlassMenu(addOpen, { addOpen = false }) {
-                            MenuRow("Paste from clipboard", KIcons.Copy, enabled = !servers.adding) {
-                                addOpen = false
-                                servers.add(scope, clipboardText(context), group = targetGroup, onAdded = added)
-                            }
-                            MenuRow("Type a server link", KIcons.Plus, enabled = !servers.adding) { addOpen = false; typing = true }
-                            MenuRow("Add a subscription", KIcons.Cloud) { addOpen = false; onSubscriptions() }
-                        }
-                    }
-                    Box {
-                        PillAction(KIcons.More, "More") { moreOpen = true }
-                        GlassMenu(moreOpen, { moreOpen = false }) {
-                            MenuRow("Best ping first", if (sorted) KIcons.Check else null) {
-                                sorted = !sorted
-                                preferences.edit().putBoolean("servers_sort", sorted).apply()
-                                moreOpen = false
-                            }
-                            MenuRow("Update subscriptions", KIcons.Refresh, enabled = servers.groups.any { it.url.isNotBlank() }) {
-                                moreOpen = false
-                                servers.updateAll(scope)
-                            }
-                            MenuRow("Delete servers that timed out", KIcons.Close, danger = true, enabled = failed.isNotEmpty() && !busy) {
-                                moreOpen = false
-                                deletingFailed = true
-                            }
-                        }
-                    }
+                    PillAction(KIcons.Plus, "Add server") { addOpen = true }
+                    PillAction(KIcons.More, "More") { moreOpen = true }
                 }
             }
         }
@@ -242,24 +223,39 @@ internal fun ServersScreen(
                 ServerListRow(
                     row, rowSelected(row, mode, method, servers.mozillaCountries), connected,
                     result = row.item?.takeIf { row.key == it.id }?.let { protocols.results[it.id] },
-                    ping = row.server?.let { servers.pings[it.id] },
+                    ping = row.server?.let { servers.pings[it.id] } ?: servers.pings[MOZILLA_PING + row.method].takeIf { row.mode == "mozilla" },
                     testing = (row.server != null && row.server.id in servers.testing) ||
+                        (row.mode == "mozilla" && MOZILLA_PING + row.method in servers.testing) ||
                         (row.item != null && row.key == row.item.id && protocols.testingId == row.item.id),
                     onSelect = { onSelect(row) }, onOpen = onOpen,
                     onTest = { servers.test(scope, listOf(it)) }, canTest = !busy,
                     onCopy = { id -> servers.serverLink(id)?.let { onCopy(it); servers.notice = "Server link copied" } },
-                    onDelete = { id -> servers.deleteServer(row.group, id) }
+                    onDelete = { id -> servers.deleteServer(row.group, id) }, servers = servers
                 )
                 if (index != rows.lastIndex) Box(Modifier.align(Alignment.BottomStart)) { RowSeparator(58.dp) }
             }
         }
     }
-    if (typing) TextDialog("Server link", "", "One or more links, or a subscription address. VLESS, VMess, Trojan, Shadowsocks and SOCKS work.",
-        KeyboardType.Uri, false, "Add", { typing = false }) { text ->
-        if (text.isBlank()) "Paste or type a link first" else {
-            servers.add(scope, text, group = targetGroup, onAdded = added)
-            null
+    if (addOpen) AddServerSheet(servers, scope, targetGroup, added, { addOpen = false; form = it },
+        { addOpen = false; onSubscriptions() }, { addOpen = false })
+    if (moreOpen) ServerListSheet(servers, scope, sorted, {
+        sorted = !sorted
+        preferences.edit().putBoolean("servers_sort", sorted).apply()
+    }, if (busy) 0 else failed.size, shownServers.map { it.id }, onCopy, { moreOpen = false; deletingFailed = true },
+        { moreOpen = false; mozillaChain = true }, { moreOpen = false })
+    if (mozillaChain) ChainSheet("Mozilla", MOZILLA_CHAIN, servers.mozillaVia, servers.all, { servers.setChain(MOZILLA_CHAIN, it) },
+        { mozillaChain = false })
+    when (form) {
+        ServerForm.Link -> TextDialog("Server link", "", "One or more links, a WireGuard file or a subscription address. VLESS, VMess, Trojan, Shadowsocks, SOCKS, WireGuard, SSH and IKEv2 work.",
+            KeyboardType.Uri, false, "Add", { form = null }) { text ->
+            if (text.isBlank()) "Paste or type a link first" else {
+                servers.add(scope, text, group = targetGroup, onAdded = added)
+                null
+            }
         }
+        ServerForm.Ssh -> SshDialog(servers, added) { form = null }
+        ServerForm.Ikev2 -> Ikev2Dialog(servers, added) { form = null }
+        null -> Unit
     }
     if (deletingFailed) ConfirmDialog(if (failed.size == 1) "Delete 1 server?" else "Delete ${failed.size} servers?",
         "They did not answer in the last test. A subscription brings its servers back when it updates.", "Delete",
@@ -297,11 +293,14 @@ private fun FilterChip(label: String, count: Int, selected: Boolean, onClick: ()
 private fun ServerListRow(
     row: ServerRow, selected: Boolean, connected: Boolean, result: TestResult?, ping: Long?, testing: Boolean,
     onSelect: () -> Unit, onOpen: (ProtocolItem) -> Unit, onTest: (String) -> Unit, canTest: Boolean,
-    onCopy: (String) -> Unit, onDelete: (String) -> Unit
+    onCopy: (String) -> Unit, onDelete: (String) -> Unit, servers: ServersState
 ) {
     val colors = LocalNoirColors.current
     var menu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var chaining by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf<String?>(null) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 62.dp)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
@@ -344,11 +343,25 @@ private fun ServerListRow(
                 }
             }
             if (row.server != null) GlassMenu(menu, { menu = false }) {
-                MenuRow("Test latency", KIcons.Bolt, enabled = canTest) { menu = false; onTest(row.server.id) }
+                if (row.server.protocol != IKEV2) {
+                    MenuRow("Test latency", KIcons.Bolt, enabled = canTest) { menu = false; onTest(row.server.id) }
+                    MenuRow("Chain", KIcons.Link) { menu = false; chaining = true }
+                }
                 MenuRow("Copy link", KIcons.Copy) { menu = false; onCopy(row.server.id) }
+                MenuRow("Share as QR", KIcons.Qr) { menu = false; sharing = servers.serverLink(row.server.id) }
+                MenuRow("Rename", KIcons.Pencil) { menu = false; renaming = true }
+                if (row.server.protocol == "ssh") MenuRow("Forget identity", KIcons.Key) {
+                    menu = false
+                    if (servers.forgetIdentity(row.server.id) == null) servers.notice = "The next connection accepts the server's new identity"
+                }
                 MenuRow("Delete", KIcons.Close, danger = true) { menu = false; deleting = true }
             }
         } else Spacer(Modifier.width(8.dp))
+    }
+    if (row.server != null) {
+        sharing?.let { QrSheet(row.title, it) { sharing = null } }
+        if (chaining) ChainSheet(row.title, row.server.id, row.server.via, servers.all, { servers.setChain(row.server.id, it) }, { chaining = false })
+        if (renaming) TextDialog("Name", row.title, "", KeyboardType.Text, true, "Save", { renaming = false }) { servers.renameServer(row.server.id, it) }
     }
     if (deleting && row.server != null) ConfirmDialog("Delete this server?", row.title, "Delete", { deleting = false }) { onDelete(row.server.id) }
 }

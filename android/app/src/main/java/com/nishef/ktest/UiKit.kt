@@ -321,6 +321,8 @@ internal fun KField(
         textStyle = TextStyle(fontSize = DesignTokens.textBody,
             fontFamily = if (mono) K.mono else FontFamily.Default),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, autoCorrectEnabled = false),
+        visualTransformation = if (keyboardType == KeyboardType.Password) androidx.compose.ui.text.input.PasswordVisualTransformation()
+            else androidx.compose.ui.text.input.VisualTransformation.None,
         supportingText = supporting?.let {
             { Text(it, fontSize = DesignTokens.textSmall, lineHeight = DesignTokens.lineSmall) }
         },

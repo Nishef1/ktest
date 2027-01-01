@@ -181,7 +181,8 @@ internal fun SharePage(saved: ConnectionOptions, connected: Boolean, onCopy: (St
                     if (addresses.size > 1) Note("If it does not answer, try ${addresses.drop(1).joinToString(" or ")} instead.")
                 }
                 if (!connected) Note("It starts working when KTest is connected.", Tone.Warn)
-                else if (host != null) Note("Ready. To check, open http://$host:${core.lanPort} in the other device's browser.", Tone.Good)
+                else if (host != null) QrImage("http://$host:${core.lanPort}", "QR code of the help page")
+                if (connected && host != null) Note("Ready. Scan this with the other device, or open http://$host:${core.lanPort} in its browser, to see that it is reachable and how to set it up.", Tone.Good)
             }
             Panel {
                 SectionLabel("Where to enter it")

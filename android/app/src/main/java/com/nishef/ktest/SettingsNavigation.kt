@@ -25,6 +25,7 @@ internal enum class SettingsPage(
     Fragment("TLS fragmenting", KIcons.Cut, Color(0xFFD9A400), 1),
     Testing("Testing and updates", KIcons.Bolt, Color(0xFF0A7BFF), 1),
     Identities("WARP identities", KIcons.Person, Color(0xFF12879E), 1, lockedWhileConnected = true),
+    Speed("Speed test", KIcons.Gauge, Color(0xFFE5484D), 2),
     Tools("Network tools", KIcons.Wrench, Color(0xFF6E6E78), 2),
     About("About", KIcons.Info, Color(0xFF8E8E93), 2),
     Dns("Remote DNS", KIcons.Globe, Color(0xFF5856D6), -1, Core, lockedWhileConnected = true),

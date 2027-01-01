@@ -68,6 +68,7 @@ private val notices = listOf(
         "https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/lyrebird/-/tree/fc105a03c0e0acc2479301c361c012ffed359c43"),
     Notice("hev-socks5-tunnel 2.21.0", "heiher upstream · revision used by PattNG P81", "MIT",
         "https://github.com/heiher/hev-socks5-tunnel/releases/tag/2.21.0"),
+    Notice("ZXing core 3.5.3", "QR codes", "Apache-2.0", "https://github.com/zxing/zxing"),
     Notice("KTest", "Go connection core and this app", "Source", "https://github.com/Nishef1/ktest")
 )
 
@@ -136,6 +137,7 @@ internal fun SettingsScreen(
                     SettingsPage.Identities -> AetherIdentityBackupPanel(s.identity, scope, privateDir,
                         nativeLibraryDir, targetsEditable, canStart)
                     SettingsPage.About -> AboutPanels(s, scope, nativeLibraryDir, openUrl)
+                    SettingsPage.Speed -> SpeedPage(preferences, connected)
                     SettingsPage.Tools -> Unit
                 }
             }

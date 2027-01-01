@@ -76,4 +76,43 @@ class ServersTest {
         val found = listOf("tun0" to "10.0.0.2", "rmnet_data1" to "10.9.9.9", "ap0" to "192.168.43.1", "wlan0" to "192.168.1.5")
         assertEquals(listOf("192.168.1.5", "192.168.43.1"), rankSharedAddresses(found))
     }
+
+    @Test fun chainChoicesNeverLeadBackOrBreakUdp() {
+        val servers = listOf(
+            CustomServer("a", "A", "", "VLESS", "", via = "b", protocol = "vless"), CustomServer("b", "B", "", "VLESS", "", protocol = "vless"),
+            CustomServer("w", "W", "", "WireGuard", "", protocol = "wireguard"), CustomServer("s", "S", "", "SSH", "", protocol = "ssh"),
+            CustomServer("i", "I", "", "IKEv2", "", protocol = IKEV2)
+        )
+        val forB = chainChoices("b", servers).map { it.via }
+        assertFalse("a" in forB || "b" in forB || "i" in forB)
+        assertTrue("w" in forB && "s" in forB && "mode:psiphon/auto" in forB)
+        val forW = chainChoices("w", servers).map { it.via }
+        assertFalse("s" in forW || "mode:tor/auto" in forW)
+        assertTrue(chainChoices(MOZILLA_CHAIN, servers).none { it.via.startsWith("mode:") })
+        assertEquals("VLESS · through B", serverDetail(servers[0], servers))
+        assertEquals("Psiphon", chainTitle("mode:psiphon/auto", servers))
+    }
+
+    @Test fun mozillaPingsAreTestedApartAndSorted() {
+        val batches = testBatches((1..17).map { "s$it" } + listOf("mozilla/DE", "mozilla/US"))
+        assertEquals(listOf(16, 1, 2), batches.map { it.size })
+        val rows = serverRows(FILTER_MOZILLA, items, listOf("DE", "US", "FR"), groups, mapOf("mozilla/US" to 30L, "mozilla/DE" to -1L), true)
+        assertEquals(listOf("auto", "US", "FR", "DE"), rows.map { it.method })
+    }
+
+    @Test fun qrCodesReadBack() {
+        val text = "ssh://user:pass@203.0.113.9:22#Böx"
+        val code = qrPixels(text)!!
+        val scale = 6
+        val size = code.size * scale
+        val large = IntArray(size * size) { code.pixels[(it / size / scale) * code.size + (it % size) / scale] }
+        assertEquals(text, readQr(size, size, large))
+        assertEquals(null, readQr(40, 40, IntArray(1600) { -1 }))
+    }
+
+    @Test fun speedIsReadable() {
+        assertEquals(listOf("0.00", "3.21", "45.7", "320"), listOf(0.0, 3.214, 45.67, 320.4).map(::speedText))
+        assertEquals(0f, speedShare(0.0))
+        assertEquals(1f, speedShare(5000.0))
+    }
 }

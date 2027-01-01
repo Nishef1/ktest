@@ -78,7 +78,7 @@ internal fun ConnectScreen(
     coverage: String, vpnActive: Boolean, vpnReport: JSONObject, ipv6RouteInstalled: Boolean,
     destinationFamily: String,
     onCopy: (String) -> Unit, firstScreen: Dp, onPower: () -> Unit,
-    serverTitle: String, serverSubtitle: String, serverPing: Long, blockedReason: String, shared: CoreOptions,
+    serverTitle: String, serverSubtitle: String, serverPing: Long, blockedReason: String, systemVpn: Boolean, shared: CoreOptions,
     onServers: () -> Unit, onShare: () -> Unit
 ) {
     val locked = state == LinkState.Active || state == LinkState.Connecting || state == LinkState.Disconnecting || connectBlocked
@@ -103,8 +103,9 @@ internal fun ConnectScreen(
         }
         if (blockedReason.isNotBlank() && !active) Note(blockedReason, Tone.Warn)
         ServerCard(serverTitle, serverSubtitle, serverPing, locked, onServers)
-        TrafficCards(if (active) traffic else TrafficSample(traffic.down, traffic.up))
-        if (shared.lan) SharedCard(shared, active, onShare)
+        if (systemVpn) Note("Android carries this IKEv2 connection itself, so its traffic is not counted here and sharing is off.")
+        else TrafficCards(if (active) traffic else TrafficSample(traffic.down, traffic.up))
+        if (shared.lan && !systemVpn) SharedCard(shared, active, onShare)
         status.optString("lan_error").takeIf { active && it.isNotBlank() }?.let { Note(it, Tone.Danger) }
         if (activeMode.id == "sni-spoof") {
             Note("SNI Spoof keeps your ISP address. Only TCP is supported.", Tone.Warn)
@@ -112,7 +113,7 @@ internal fun ConnectScreen(
         val trouble = error != null || (active && exitError.isNotBlank())
         if (!active || trouble) NetworkReachNotice(trouble)
         PublicIpPanel(active, destinationFamily, !locked || active, verifiedExit, exitBusy, exitError)
-        if (active) {
+        if (active && !systemVpn) {
             val exitNames = when {
                 upstream.isNotBlank() -> null
                 activeMode.id == "fast" -> fastExits

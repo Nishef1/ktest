@@ -114,6 +114,7 @@ internal class KTestActivityState(application: android.app.Application) : Androi
     val tools = ToolsState()
     val settings = SettingsState()
     val servers = ServersState(application)
+    val systemVpn = SystemVpn(application)
     val routeTargets = RouteTargetsState()
     val protocols = ProtocolsState()
     var connecting by mutableStateOf(false)
@@ -207,6 +208,9 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     val servers = appState.servers
     LaunchedEffect(tab) { if (tab == TAB_CONNECT || tab == TAB_SERVERS || !servers.loaded) servers.refresh(scope) }
     LaunchedEffect(tab) { servers.notice = null }
+    val systemVpn = appState.systemVpn
+    val systemOn = systemVpn.phase != SystemVpnPhase.Off
+    var startSystemAfterConsent by rememberSaveable { mutableStateOf(false) }
     var switching by remember { mutableStateOf(false) }
     val proxySnapshot by ProxyService.snapshot.collectAsStateWithLifecycle()
     val serviceConnectionState = proxySnapshot.connectionState
@@ -221,7 +225,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     } ?: coverage
     val scanBusy = tools.cdnMonitoring || tools.cdnStarting || tools.cdnStatus.optBoolean("running")
     val offline = !protocols.busy && !settings.connectionTaskBusy && !tools.networkTaskBusy && !scanBusy && !routeTargets.busy && !running && !connecting && !disconnecting && !connectAfterConsent &&
-        !serviceTransitioning && canStartNativeSession(proxySnapshot, vpnSnapshot)
+        !systemOn && !startSystemAfterConsent && !serviceTransitioning && canStartNativeSession(proxySnapshot, vpnSnapshot)
     val connectBlocked = protocols.busy || routeTargets.busy || scanBusy || settings.connectionTaskBusy || tools.networkTaskBusy ||
         proxySnapshot.cleanupPending || vpnSnapshot.cleanupPending
     val blockedReason = when {
@@ -236,10 +240,13 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     val canStartOffline: () -> Boolean = {
         !protocols.busy && !settings.connectionTaskBusy && !tools.networkTaskBusy && !tools.cdnStarting && !tools.cdnMonitoring &&
             !tools.cdnStatus.optBoolean("running") && !routeTargets.busy &&
-            !connecting && !disconnecting && !connectAfterConsent &&
+            !connecting && !disconnecting && !connectAfterConsent && systemVpn.phase == SystemVpnPhase.Off &&
             canStartNativeSession(ProxyService.snapshot.value, KTestVpnService.snapshot.value)
     }
+    val systemServer = if (modeId == SERVER_MODE) servers.find(nativeMethod)?.takeIf { it.protocol == IKEV2 } else null
     val linkState = when {
+        systemVpn.phase == SystemVpnPhase.On -> LinkState.Active
+        systemVpn.phase == SystemVpnPhase.Connecting || startSystemAfterConsent -> LinkState.Connecting
         (proxySnapshot.cleanupPending && serviceConnectionState == "failed") ||
             (vpnSnapshot.cleanupPending && vpnState == "failed") -> LinkState.Unavailable
         disconnecting || serviceConnectionState == "disconnecting" ||
@@ -288,6 +295,40 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
             error = e.message ?: "Unable to start the connection"
             connecting = false
             connectRequestedAt = 0L
+        }
+    }
+    val startSystem: () -> Unit = {
+        try {
+            systemVpn.start()
+        } catch (e: Exception) {
+            error = e.message ?: "Android could not start IKEv2"
+        }
+    }
+    val systemConsent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val resume = startSystemAfterConsent
+        startSystemAfterConsent = false
+        if (resume) {
+            if (result.resultCode == Activity.RESULT_OK) startSystem() else error = "Android's permission for this IKEv2 connection was not granted."
+        }
+    }
+    val connectSystem: (String) -> Unit = { id ->
+        try {
+            val consent = systemVpn.prepare(servers.ikev2Profile(id))
+            if (consent == null) startSystem() else {
+                startSystemAfterConsent = true
+                systemConsent.launch(consent)
+            }
+        } catch (e: Exception) {
+            startSystemAfterConsent = false
+            error = e.message ?: "Android could not start IKEv2"
+        }
+    }
+    key(systemVpn.phase) {
+        WhileVisible {
+            while (isActive) {
+                systemVpn.refresh()?.let { error = it }
+                delay(if (systemVpn.phase == SystemVpnPhase.Connecting) 700L else 4_000L)
+            }
         }
     }
     val vpnConsent = rememberLauncherForActivityResult(
@@ -459,7 +500,8 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
 
     val backdrop = rememberGraphicsLayer()
     val showBar = !wideNavigation && !keyboardVisible
-    val connectLook = connectLook(linkState, effectiveCoverage, vpnState == "tun_running_unverified",
+    val connectLook = if (systemOn) connectLook(linkState, "vpn", true, systemVpn.phase == SystemVpnPhase.On, false, "", false, "connecting")
+    else connectLook(linkState, effectiveCoverage, vpnState == "tun_running_unverified",
         linkState == LinkState.Active && runCatching { JSONObject(exitReport).optString("ip") }.getOrDefault("").isNotBlank(),
         exitBusy, exitError, error != null, serviceConnectionState)
     val onPower: () -> Unit = {
@@ -467,7 +509,9 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
         when (linkState) {
             LinkState.Active, LinkState.Connecting -> {
                 switching = false
-                if (connectAfterConsent) {
+                if (systemOn) systemVpn.stop()
+                else if (startSystemAfterConsent) startSystemAfterConsent = false
+                else if (connectAfterConsent) {
                     connectAfterConsent = false
                 } else {
                     disconnecting = true
@@ -490,6 +534,8 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                 if (activeMode.id == SERVER_MODE && servers.loaded && !servers.usable(nativeMethod)) {
                     error = "Choose a server first."
                     tab = TAB_SERVERS
+                } else if (systemServer != null && canStartOffline() && !connectBlocked) {
+                    connectSystem(systemServer.id)
                 } else if (activeMode.available && !connectBlocked && canStartOffline()) {
                     val consent = if (effectiveCoverage != "proxy") VpnService.prepare(context) else null
                     if (consent != null) {
@@ -511,14 +557,14 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     val chooseRow: (ServerRow) -> Unit = { row ->
         val method = if (row.item != null && row.key == row.item.id && row.mode != "mozilla") savedMethod(row.item) else row.method
         when {
-            row.mode == SERVER_MODE && !servers.supported ->
+            row.mode == SERVER_MODE && !servers.supported && needsCore(row.server) ->
                 servers.error = "Your own servers need a 64-bit ARM phone. This device cannot connect to them."
             offline -> choose(row.mode, method)
             row.mode == modeId && method == nativeMethod -> Unit
             (linkState == LinkState.Active || linkState == LinkState.Connecting) && !connectBlocked -> {
                 choose(row.mode, method)
                 onPower()
-                switching = disconnecting
+                switching = disconnecting || systemOn
             }
             else -> servers.error = "Wait for the current task to finish, then choose again."
         }
@@ -589,7 +635,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                         TAB_CONNECT -> ConnectScreen(
                             activeMode = activeMode, state = linkState, look = connectLook, status = status,
                             exitReport = exitReport, exitBusy = exitBusy, exitError = exitError,
-                            servicePhase = serviceConnectionState, connectedAt = proxySnapshot.connectedAt,
+                            servicePhase = serviceConnectionState, connectedAt = if (systemOn) systemVpn.connectedAt else proxySnapshot.connectedAt,
                             upstream = proxySnapshot.activeSettings?.requestedUpstream ?: connectionUpstream(activeMode.id, upstream),
                             error = error, onDismissError = { error = null; ProxyService.lastError = null },
                             connectBlocked = connectBlocked,
@@ -602,6 +648,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                             firstScreen = (this@BoxWithConstraints.maxHeight - bottomSpace).coerceAtLeast(0.dp),
                             onPower = onPower, serverTitle = serverTitle, serverSubtitle = serverSubtitle,
                             serverPing = serverPing, blockedReason = blockedReason,
+                            systemVpn = systemOn,
                             shared = CoreOptions.parse(prefs.getString(CoreOptions.PREFERENCE, null)),
                             onServers = { openProtocol = ""; tab = TAB_SERVERS },
                             onShare = { settingsPage = SettingsPage.Share; tab = TAB_SETTINGS }

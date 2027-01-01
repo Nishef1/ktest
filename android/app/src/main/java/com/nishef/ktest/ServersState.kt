@@ -14,7 +14,12 @@ import mobilebridge.Mobilebridge
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class CustomServer(val id: String, val name: String, val country: String, val detail: String, val address: String)
+internal data class CustomServer(val id: String, val name: String, val country: String, val detail: String, val address: String,
+    val via: String = "", val protocol: String = "")
+
+internal fun needsCore(server: CustomServer?): Boolean = server == null || (server.protocol != "ssh" && server.protocol != IKEV2)
+
+internal const val MOZILLA_PING = "mozilla/"
 
 internal data class ServerGroup(
     val id: String, val name: String, val url: String, val updated: Long, val skipped: Int, val servers: List<CustomServer>
@@ -29,7 +34,7 @@ internal fun parseServerGroups(raw: String): List<ServerGroup> {
             group.optInt("skipped"), (0 until servers.length()).map { k ->
                 val server = servers.getJSONObject(k)
                 CustomServer(server.getString("id"), server.getString("name"), server.optString("country"),
-                    server.optString("detail"), server.optString("address"))
+                    server.optString("detail"), server.optString("address"), server.optString("via"), server.optString("protocol"))
             })
     }
 }
@@ -59,6 +64,14 @@ internal fun serversToDelete(tested: List<String>, pings: Map<String, Long>): Li
     return if (failed.size < tested.size) failed else emptyList()
 }
 
+internal fun testBatches(ids: List<String>): List<List<String>> {
+    val (mozilla, own) = ids.partition { it.startsWith(MOZILLA_PING) }
+    return own.chunked(16) + mozilla.chunked(16)
+}
+
+internal fun serverDetail(server: CustomServer, all: List<CustomServer>): String =
+    if (server.via.isBlank()) server.detail else "${server.detail} · through ${chainTitle(server.via, all)}"
+
 internal const val SERVER_MODE = "server"
 internal const val AUTOMATIC_SERVER = "auto"
 
@@ -70,6 +83,7 @@ internal class ServersState(private val context: Context) {
     var loaded by mutableStateOf(false)
     var supported by mutableStateOf(true)
     var mozillaCountries by mutableStateOf<List<String>>(emptyList())
+    var mozillaVia by mutableStateOf("")
     var pings by mutableStateOf(parsePings(preferences.getString("server_pings", "").orEmpty()))
     var testing by mutableStateOf<Set<String>>(emptySet())
     var testDone by mutableIntStateOf(0)
@@ -97,12 +111,12 @@ internal class ServersState(private val context: Context) {
         method == AUTOMATIC_SERVER -> "Best ping of your servers"
         method.startsWith("$AUTOMATIC_SERVER:") ->
             "Best ping · " + (groups.firstOrNull { it.id == method.substringAfter(':') }?.name ?: "deleted group")
-        else -> find(method)?.detail ?: "The chosen server was deleted"
+        else -> find(method)?.let { serverDetail(it, all) } ?: "The chosen server was deleted"
     }
 
     fun usable(method: String): Boolean = when {
-        method == AUTOMATIC_SERVER -> all.isNotEmpty()
-        method.startsWith("$AUTOMATIC_SERVER:") -> groups.any { it.id == method.substringAfter(':') && it.servers.isNotEmpty() }
+        method == AUTOMATIC_SERVER -> all.any { it.protocol != IKEV2 }
+        method.startsWith("$AUTOMATIC_SERVER:") -> groups.any { it.id == method.substringAfter(':') && it.servers.any { server -> server.protocol != IKEV2 } }
         else -> find(method) != null
     }
 
@@ -127,6 +141,7 @@ internal class ServersState(private val context: Context) {
         reload()
         withContext(Dispatchers.IO) {
             supported = Mobilebridge.customServersSupported(libraries)
+            mozillaVia = Mobilebridge.mozillaChain(privateDir)
             mozillaCountries = runCatching {
                 if (!JSONObject(Mobilebridge.mozillaStatus(privateDir)).optBoolean("signed_in")) emptyList() else {
                     val countries = JSONObject(Mobilebridge.mozillaCountries(privateDir)).getJSONArray("countries")
@@ -159,6 +174,36 @@ internal class ServersState(private val context: Context) {
             }
         }
     }
+
+    fun addSsh(name: String, host: String, port: Long, user: String, password: String, key: String, onAdded: (String) -> Unit): String? =
+        addForm(onAdded) { Mobilebridge.addSSHServer(privateDir, name, host, port, user, password, key) }
+
+    fun addIkev2(
+        name: String, host: String, user: String, password: String, shared: String, identity: String, certificate: String, onAdded: (String) -> Unit
+    ): String? = addForm(onAdded) { Mobilebridge.addIKEv2Server(privateDir, name, host, user, password, shared, identity, certificate) }
+
+    private fun addForm(onAdded: (String) -> Unit, work: () -> String): String? = try {
+        val result = JSONObject(work())
+        groups = parseServerGroups(Mobilebridge.serverGroups(privateDir))
+        error = null
+        notice = changeText(result)
+        onAdded(result.optString("group"))
+        null
+    } catch (e: Exception) {
+        e.message ?: "The server could not be added"
+    }
+
+    fun setChain(id: String, via: String): String? = change {
+        Mobilebridge.setServerChain(privateDir, id, via)
+        mozillaVia = Mobilebridge.mozillaChain(privateDir)
+        pings = pings - id
+    }
+
+    fun renameServer(id: String, name: String): String? = change { Mobilebridge.renameServer(privateDir, id, name) }
+
+    fun forgetIdentity(id: String): String? = change { Mobilebridge.forgetServerIdentity(privateDir, id) }
+
+    fun ikev2Profile(id: String): String = Mobilebridge.ikev2Profile(privateDir, id)
 
     private fun changeText(result: JSONObject): String {
         val added = result.optInt("added")
@@ -224,7 +269,7 @@ internal class ServersState(private val context: Context) {
             onDone()
             return
         }
-        if (!supported) {
+        if (!supported && ids.any { !it.startsWith(MOZILLA_PING) && needsCore(find(it)) }) {
             error = "Your own servers need a 64-bit ARM phone. This device cannot run or test them."
             return
         }
@@ -236,15 +281,18 @@ internal class ServersState(private val context: Context) {
         pings = pings - ids.toSet()
         scope.launch {
             try {
-                for (batch in ids.chunked(16)) {
+                for (batch in testBatches(ids)) {
                     if (stopped) break
                     testing = batch.toSet()
                     val results = withContext(Dispatchers.IO) {
-                        JSONArray(Mobilebridge.testServers(libraries, privateDir, batch.joinToString(",")))
+                        if (batch.first().startsWith(MOZILLA_PING)) JSONArray(Mobilebridge.testMozillaLocations(privateDir,
+                            batch.joinToString(",") { it.removePrefix(MOZILLA_PING) }))
+                        else JSONArray(Mobilebridge.testServers(libraries, privateDir, batch.joinToString(",")))
                     }
+                    val prefix = if (batch.first().startsWith(MOZILLA_PING)) MOZILLA_PING else ""
                     pings = pings + (0 until results.length()).associate { i ->
-                        results.getJSONObject(i).let { it.getString("id") to it.getLong("ms") }
-                    }
+                        results.getJSONObject(i).let { prefix + it.getString("id") to it.getLong("ms") }
+                    }.filterValues { it != 0L }
                     testDone += batch.size
                 }
                 if (!stopped && preferences.getBoolean("servers_delete_failed", false)) deleteFailed(ids)
@@ -256,7 +304,7 @@ internal class ServersState(private val context: Context) {
                 testing = emptySet()
                 val known = all.map { it.id }.toSet()
                 preferences.edit().putString("server_pings",
-                    pings.filterKeys { it in known }.entries.joinToString(",") { "${it.key}:${it.value}" }).apply()
+                    pings.filterKeys { it in known || it.startsWith(MOZILLA_PING) }.entries.joinToString(",") { "${it.key}:${it.value}" }).apply()
             }
             if (!stopped) onDone()
         }
