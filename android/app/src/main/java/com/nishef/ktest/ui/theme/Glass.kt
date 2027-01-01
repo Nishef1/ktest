@@ -63,7 +63,7 @@ fun Modifier.groupedRow(first: Boolean, last: Boolean, radius: Dp = DesignTokens
             clipRect {
                 drawRoundRect(colors.card, Offset(0f, top), Size(size.width, bottom - top), CornerRadius(corner))
                 drawRoundRect(rim, Offset(line / 2f, top + line / 2f), Size(size.width - line, bottom - top - line),
-                    CornerRadius(corner - line / 2f), Stroke(line))
+                    CornerRadius(corner - line / 2f), style = Stroke(line))
             }
         }
     }.clip(RoundedCornerShape(
