@@ -177,7 +177,7 @@ private fun GroupCard(group: ServerGroup, servers: ServersState, scope: Coroutin
             exit = shrinkVertically(Motion.smooth()) + fadeOut(Motion.smooth(0.2f))) {
             Column {
                 if (group.skipped > 0) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Note("${group.skipped} servers of an unsupported type were left out.")
+                    Note("Left out because this type is not supported: ${group.skipped}")
                 }
                 GroupAction("Show servers", KIcons.Servers) { onShow(group.id) }
                 GroupAction("Test latency", KIcons.Bolt, enabled = servers.testing.isEmpty() && group.servers.isNotEmpty()) {
@@ -194,7 +194,7 @@ private fun GroupCard(group: ServerGroup, servers: ServersState, scope: Coroutin
         }
     }
     if (renaming) TextDialog("Rename", group.name, "", KeyboardType.Text, true, "Save", { renaming = false }) { servers.rename(group.id, it) }
-    if (deleting) ConfirmDialog("Delete ${group.name}?", "Its ${group.servers.size} servers go with it.", "Delete", { deleting = false }) {
+    if (deleting) ConfirmDialog("Delete ${group.name}?", "Servers deleted with it: ${group.servers.size}", "Delete", { deleting = false }) {
         servers.deleteGroup(group.id)
     }
 }

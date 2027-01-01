@@ -168,7 +168,7 @@ internal class ServersState(private val context: Context) {
             1 -> "${result.optString("name")}: 1 new server"
             else -> "${result.optString("name")}: $added new servers"
         }
-        return if (skipped > 0) "$base. $skipped of an unsupported type were left out." else base
+        return if (skipped > 0) "$base. Left out, type not supported: $skipped." else base
     }
 
     fun update(scope: CoroutineScope, group: String, quiet: Boolean = false) {

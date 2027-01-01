@@ -261,7 +261,7 @@ internal fun ServersScreen(
             null
         }
     }
-    if (deletingFailed) ConfirmDialog("Delete ${failed.size} servers?",
+    if (deletingFailed) ConfirmDialog(if (failed.size == 1) "Delete 1 server?" else "Delete ${failed.size} servers?",
         "They did not answer in the last test. A subscription brings its servers back when it updates.", "Delete",
         { deletingFailed = false }) { servers.deleteFailed(shownServers.map { it.id }) }
 }

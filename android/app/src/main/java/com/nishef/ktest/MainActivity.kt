@@ -206,6 +206,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     val protocols = appState.protocols
     val servers = appState.servers
     LaunchedEffect(tab) { if (tab == TAB_CONNECT || tab == TAB_SERVERS || !servers.loaded) servers.refresh(scope) }
+    LaunchedEffect(tab) { servers.notice = null }
     var switching by remember { mutableStateOf(false) }
     val proxySnapshot by ProxyService.snapshot.collectAsStateWithLifecycle()
     val serviceConnectionState = proxySnapshot.connectionState

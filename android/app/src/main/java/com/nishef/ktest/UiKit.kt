@@ -428,17 +428,17 @@ internal fun Banner(text: String, tone: Tone, onDismiss: (() -> Unit)? = null) {
     }
     val shape = RoundedCornerShape(DesignTokens.radius14)
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(color.copy(alpha = .09f))
-            .padding(start = DesignTokens.space14, top = DesignTokens.space12,
-                bottom = DesignTokens.space12, end = DesignTokens.space6),
-        verticalAlignment = Alignment.Top
+        Modifier.fillMaxWidth().clip(shape).background(color.copy(alpha = .14f))
+            .heightIn(min = DesignTokens.touchTarget)
+            .padding(start = DesignTokens.space14, end = if (onDismiss == null) DesignTokens.space14 else 0.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, null, tint = color,
-            modifier = Modifier.padding(top = DesignTokens.space2).size(DesignTokens.iconMd))
+            modifier = Modifier.size(DesignTokens.iconMd))
         Spacer(Modifier.width(DesignTokens.space10))
         Text(text, color = colors.textPrimary, fontSize = DesignTokens.textBodySmall,
             lineHeight = DesignTokens.lineMedium,
-            modifier = Modifier.weight(1f).padding(top = DesignTokens.space2)
+            modifier = Modifier.weight(1f).padding(vertical = DesignTokens.space10)
                 .semantics { liveRegion = LiveRegionMode.Polite })
         if (onDismiss != null) IconButton(onClick = onDismiss, modifier = Modifier.size(DesignTokens.touchTarget)) {
             Icon(KIcons.Close, "Dismiss", tint = colors.textSecondary,
