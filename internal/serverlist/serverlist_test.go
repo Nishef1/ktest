@@ -41,6 +41,8 @@ func goodLinks() map[string]string {
 		"ss":        "ss://" + base64.RawURLEncoding.EncodeToString([]byte("aes-256-gcm:secret")) + "@192.0.2.4:8388#SS",
 		"ss old":    "ss://" + base64.StdEncoding.EncodeToString([]byte("chacha20-ietf-poly1305:se@cret@192.0.2.5:8388")) + "#Old",
 		"socks":     "socks://" + base64.StdEncoding.EncodeToString([]byte("me:secret")) + "@192.0.2.6:1080#S5",
+		"kcp":       "vless://" + testID + "@10.0.0.7:443?type=kcp&seed=abc&headerType=wechat-video#KCP",
+		"kcp plain": "vless://" + testID + "@10.0.0.7:443?type=kcp#KCP2",
 		"ipv6":      "vless://" + testID + "@[2001:db8::1]:443?security=tls&sni=example.com#Six",
 	}
 }
@@ -79,7 +81,7 @@ func TestBadLinksAreRefused(t *testing.T) {
 	for _, link := range []string{
 		"", "hello", "vless://@example.com:443", "vless://" + testID + "@example.com", "vless://" + testID + "@example.com:99999",
 		"vless://" + testID + "@example.com:443?type=quic", "vless://" + testID + "@example.com:443?security=reality",
-		"vless://" + testID + "@example.com:443?type=xhttp&extra=%7B", "vless://" + testID + "@example.com:80?type=ws", "trojan://x@example.com:80?security=none", "hysteria2://x@example.com:443", "file:///etc/passwd",
+		"vless://" + testID + "@example.com:443?type=xhttp&extra=%7B", "hysteria2://x@example.com:443", "file:///etc/passwd",
 		"vmess://%%%", vmessLink(`{"add":"example.com","port":443,"id":"x","aid":64}`), vmessLink(`[]`),
 		"ss://" + base64.StdEncoding.EncodeToString([]byte("rc4-md5:x")) + "@192.0.2.4:1", "ss://YQ@192.0.2.4:1?plugin=obfs",
 	} {
@@ -213,9 +215,33 @@ func testBinary(t *testing.T) string {
 	return binary
 }
 
-func TestXrayAcceptsEveryGeneratedServer(t *testing.T) {
+func TestUnencryptedServersAreAcceptedAndLabelled(t *testing.T) {
+	links := map[string]string{
+		"vless":  "vless://" + testID + "@192.0.2.8:80?type=ws&path=%2F#Open",
+		"header": "vless://" + testID + "@192.0.2.8:80?type=tcp&headerType=http&host=a.example.com#Open",
+		"trojan": "trojan://x@192.0.2.8:80?security=none#Open",
+	}
+	for name, link := range links {
+		s, err := ParseLink(link)
+		if err != nil || !strings.Contains(s.Detail(), "no encryption") {
+			t.Errorf("%s: %q %v", name, s.Detail(), err)
+		}
+	}
 	binary := testBinary(t)
-	for name, link := range goodLinks() {
+	version, _ := exec.Command(binary, "version").Output()
+	if !strings.Contains(string(version), "Xray 26.12.") {
+		t.Skip("only the pinned Xray accepts these servers")
+	}
+	acceptedByCore(t, binary, links)
+}
+
+func TestXrayAcceptsEveryGeneratedServer(t *testing.T) {
+	acceptedByCore(t, testBinary(t), goodLinks())
+}
+
+func acceptedByCore(t *testing.T, binary string, links map[string]string) {
+	t.Helper()
+	for name, link := range links {
 		for _, options := range []Options{{}, fullOptions()} {
 			s, err := ParseLink(link)
 			if err != nil {

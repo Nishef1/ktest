@@ -232,7 +232,7 @@ internal fun MuxPage(core: CoreOptions) {
                 text.toIntOrNull()?.let { saveCoreOptions(context, core, core.copy(muxConcurrency = it)) } ?: "Enter a number from 1 to 128."
             }
         }
-        Note("For servers you added yourself. Fewer new connections can help on networks that slow them down, but one stalled connection then holds up everything in it.")
+        Note("For VLESS and VMess servers you added yourself. Fewer new connections can help on networks that slow them down, but one stalled connection then holds up everything in it.")
     }
 }
 

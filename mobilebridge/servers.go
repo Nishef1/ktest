@@ -373,7 +373,7 @@ func serverOptions(ctx context.Context, servers []serverlist.Server, shield bool
 		DNS: serverDNS(settings.DirectServer()), ReplaceAddress: settings.DomainResolution == coresettings.ResolveReplace,
 		Mux: settings.Mux, MuxConcurrency: settings.MuxConcurrency, Fragment: settings.Fragment,
 		FragmentPackets: settings.FragmentPackets, FragmentLength: settings.FragmentLength, FragmentInterval: settings.FragmentInterval,
-		Addresses: map[string][]netip.Addr{}, AntiDPI: shield,
+		Addresses: map[string][]netip.Addr{}, AntiDPI: shield, SystemCA: currentDeviceCAs() != "",
 	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup

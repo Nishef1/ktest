@@ -283,7 +283,7 @@ internal class ServersState(private val context: Context) {
             try {
                 withContext(Dispatchers.IO) {
                     val core = ConnectionOptions.read(context).core
-                    Mobilebridge.configureCore(core.json(), if (core.trustDevice) userCertificates() else "")
+                    runCatching { Mobilebridge.configureCore(core.json(), if (core.trustDevice) userCertificates() else "") }
                 }
                 for (batch in testBatches(ids)) {
                     if (stopped) break

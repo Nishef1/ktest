@@ -23,6 +23,7 @@ type Options struct {
 	FragmentLength   string
 	FragmentInterval string
 	AntiDPI          bool
+	SystemCA         bool
 }
 
 type document struct {
@@ -69,24 +70,31 @@ type outbound struct {
 	Protocol string           `json:"protocol"`
 	Settings outboundSettings `json:"settings"`
 	Stream   *stream          `json:"streamSettings,omitempty"`
-	Mux      *mux             `json:"mux,omitempty"`
 }
 
-type mux struct {
-	Enabled     bool   `json:"enabled"`
-	Concurrency int    `json:"concurrency"`
-	XUDP        int    `json:"xudpConcurrency,omitempty"`
-	XUDP443     string `json:"xudpProxyUDP443,omitempty"`
+type multiplex struct {
+	Connections int    `json:"maxInnerConns"`
+	XUDP        int    `json:"xudpMaxInnerConns"`
+	XUDP443     string `json:"xudpProxyUDP443"`
 }
 
 type outboundSettings struct {
-	VNext    []vnext   `json:"vnext,omitempty"`
-	Servers  []account `json:"servers,omitempty"`
+	Port       int        `json:"port,omitempty"`
+	ID         string     `json:"id,omitempty"`
+	Encryption string     `json:"encryption,omitempty"`
+	Flow       string     `json:"flow,omitempty"`
+	Security   string     `json:"security,omitempty"`
+	Method     string     `json:"method,omitempty"`
+	Password   string     `json:"password,omitempty"`
+	User       string     `json:"user,omitempty"`
+	Pass       string     `json:"pass,omitempty"`
+	Multiplex  *multiplex `json:"multiplex,omitempty"`
+
 	Fragment *fragment `json:"fragment,omitempty"`
 	Noises   []noise   `json:"noises,omitempty"`
 
 	SecretKey      string          `json:"secretKey,omitempty"`
-	Address        []string        `json:"address,omitempty"`
+	Address        *addresses      `json:"address,omitempty"`
 	Peers          []wireGuardPeer `json:"peers,omitempty"`
 	MTU            int             `json:"mtu,omitempty"`
 	Reserved       []int           `json:"reserved,omitempty"`
@@ -108,27 +116,16 @@ type fragment struct {
 	Interval string `json:"interval"`
 }
 
-type vnext struct {
-	Address string `json:"address"`
-	Port    int    `json:"port"`
-	Users   []user `json:"users"`
+type addresses struct {
+	server string
+	local  []string
 }
 
-type user struct {
-	ID         string `json:"id,omitempty"`
-	Encryption string `json:"encryption,omitempty"`
-	Flow       string `json:"flow,omitempty"`
-	Security   string `json:"security,omitempty"`
-	User       string `json:"user,omitempty"`
-	Pass       string `json:"pass,omitempty"`
-}
-
-type account struct {
-	Address  string `json:"address"`
-	Port     int    `json:"port"`
-	Method   string `json:"method,omitempty"`
-	Password string `json:"password,omitempty"`
-	Users    []user `json:"users,omitempty"`
+func (a *addresses) MarshalJSON() ([]byte, error) {
+	if a.server != "" {
+		return json.Marshal(a.server)
+	}
+	return json.Marshal(a.local)
 }
 
 type stream struct {
@@ -143,6 +140,7 @@ type stream struct {
 	XHTTP       *xhttp       `json:"xhttpSettings,omitempty"`
 	KCP         *kcpSection  `json:"kcpSettings,omitempty"`
 	Sockopt     *sockopt     `json:"sockopt,omitempty"`
+	FinalMask   *finalMask   `json:"finalmask,omitempty"`
 }
 
 type sockopt struct {
@@ -154,6 +152,7 @@ type tlsSection struct {
 	ServerName  string   `json:"serverName,omitempty"`
 	Fingerprint string   `json:"fingerprint,omitempty"`
 	ALPN        []string `json:"alpn,omitempty"`
+	SystemCA    bool     `json:"useSystemCA,omitempty"`
 }
 
 type reality struct {
@@ -197,9 +196,20 @@ type xhttp struct {
 	Extra json.RawMessage `json:"extra,omitempty"`
 }
 
-type kcpSection struct {
-	Header *tcpHeader `json:"header,omitempty"`
-	Seed   string     `json:"seed,omitempty"`
+type kcpSection struct{}
+
+type finalMask struct {
+	UDP []mask `json:"udp"`
+}
+
+type mask struct {
+	Type     string       `json:"type"`
+	Settings maskSettings `json:"settings"`
+}
+
+type maskSettings struct {
+	Header string `json:"header,omitempty"`
+	Value  string `json:"value,omitempty"`
 }
 
 type routing struct {
@@ -309,7 +319,7 @@ func ChainConfig(entries []Entry, ports []int, o Options) ([]byte, error) {
 				return nil, errors.New("the first connection of the chain has no valid address")
 			}
 			root.Outbounds = append(root.Outbounds, outbound{Tag: out + "-upstream", Protocol: "socks",
-				Settings: outboundSettings{Servers: []account{{Address: host, Port: port}}}})
+				Settings: outboundSettings{Address: &addresses{server: host}, Port: port}})
 		}
 	}
 	if len(root.DNS.Hosts) == 0 && len(root.DNS.Servers) == 0 {
@@ -349,7 +359,7 @@ func (s Server) wireGuard(tag, next string, o Options) (outbound, error) {
 		}
 	}
 	out := outbound{Tag: tag, Protocol: "wireguard", Settings: outboundSettings{
-		SecretKey: s.Secret, Address: s.Local, MTU: s.MTU, Reserved: s.Reserved, NoKernelTun: true, DomainStrategy: strategy,
+		SecretKey: s.Secret, Address: &addresses{local: s.Local}, MTU: s.MTU, Reserved: s.Reserved, NoKernelTun: true, DomainStrategy: strategy,
 		Peers: []wireGuardPeer{{Endpoint: net.JoinHostPort(address, strconv.Itoa(s.Port)), PublicKey: s.PublicKey, PreShared: s.PreShared,
 			KeepAlive: s.KeepAlive, AllowedIPs: []string{"0.0.0.0/0", "::/0"}}},
 	}}
@@ -379,19 +389,18 @@ func (s Server) outbound(tag, next string, o Options) (outbound, error) {
 		address = found[0].String()
 	}
 	out := outbound{Tag: tag, Protocol: s.Protocol}
+	out.Settings.Address, out.Settings.Port = &addresses{server: address}, s.Port
 	switch s.Protocol {
 	case "vless":
-		out.Settings.VNext = []vnext{{Address: address, Port: s.Port, Users: []user{{ID: s.Secret, Encryption: s.Encryption, Flow: s.Flow}}}}
+		out.Settings.ID, out.Settings.Encryption, out.Settings.Flow = s.Secret, first(s.Encryption, "none"), s.Flow
 	case "vmess":
-		out.Settings.VNext = []vnext{{Address: address, Port: s.Port, Users: []user{{ID: s.Secret, Security: s.Method}}}}
+		out.Settings.ID, out.Settings.Security = s.Secret, s.Method
 	case "socks":
-		entry := account{Address: address, Port: s.Port}
 		if s.User != "" {
-			entry.Users = []user{{User: s.User, Pass: s.Secret}}
+			out.Settings.User, out.Settings.Pass = s.User, s.Secret
 		}
-		out.Settings.Servers = []account{entry}
 	default:
-		out.Settings.Servers = []account{{Address: address, Port: s.Port, Method: s.Method, Password: s.Secret}}
+		out.Settings.Method, out.Settings.Password = s.Method, s.Secret
 	}
 	st := &stream{Network: s.Network, Security: s.Security, Sockopt: &sockopt{DomainStrategy: "UseIP"}}
 	if o.Fragment && s.Network != "kcp" && s.Security != "none" {
@@ -399,7 +408,7 @@ func (s Server) outbound(tag, next string, o Options) (outbound, error) {
 	}
 	switch s.Security {
 	case "tls":
-		st.TLS = &tlsSection{ServerName: s.serverName(), Fingerprint: first(s.Fingerprint, "chrome"), ALPN: s.ALPN}
+		st.TLS = &tlsSection{ServerName: s.serverName(), Fingerprint: first(s.Fingerprint, "chrome"), ALPN: s.ALPN, SystemCA: o.SystemCA}
 	case "reality":
 		st.Reality = &reality{ServerName: s.serverName(), Fingerprint: first(s.Fingerprint, "chrome"), PublicKey: s.PublicKey,
 			ShortID: s.ShortID, SpiderX: s.SpiderX, MLDSA: s.MLDSA}
@@ -422,18 +431,19 @@ func (s Server) outbound(tag, next string, o Options) (outbound, error) {
 	case "xhttp":
 		st.XHTTP = &xhttp{Path: s.Path, Host: s.Host, Mode: s.Mode, Extra: s.Extra}
 	case "kcp":
-		st.KCP = &kcpSection{Seed: s.Path}
+		st.KCP, st.FinalMask = &kcpSection{}, &finalMask{}
 		if s.HeaderType != "" && s.HeaderType != "none" {
-			st.KCP.Header = &tcpHeader{Type: s.HeaderType}
+			st.FinalMask.UDP = append(st.FinalMask.UDP, mask{Type: "mkcp-legacy", Settings: maskSettings{Header: strings.TrimSuffix(s.HeaderType, "-video")}})
 		}
+		st.FinalMask.UDP = append(st.FinalMask.UDP, mask{Type: "mkcp-legacy", Settings: maskSettings{Value: s.Path}})
 	}
 	if s.Protocol != "socks" {
 		out.Stream = st
 	} else {
 		out.Stream = &stream{Network: "tcp", Security: "none", Sockopt: &sockopt{DomainStrategy: "UseIP"}}
 	}
-	if o.Mux && s.Flow == "" && s.Network != "xhttp" && s.Network != "grpc" && s.Protocol != "socks" {
-		out.Mux = &mux{Enabled: true, Concurrency: o.MuxConcurrency, XUDP: 8, XUDP443: "reject"}
+	if o.Mux && s.Flow == "" && s.Network != "xhttp" && s.Network != "grpc" && (s.Protocol == "vless" || s.Protocol == "vmess") {
+		out.Settings.Multiplex = &multiplex{Connections: o.MuxConcurrency, XUDP: 8, XUDP443: "reject"}
 	}
 	if next != "" {
 		out.Stream.Sockopt = &sockopt{DialerProxy: next}

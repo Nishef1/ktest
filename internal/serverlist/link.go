@@ -151,18 +151,10 @@ func (s *Server) check() error {
 	if s.Flow != "" && s.Flow != "xtls-rprx-vision" && s.Flow != "xtls-rprx-vision-udp443" {
 		return fmt.Errorf("flow %s: %w", clean(s.Flow, 32), errUnsupported)
 	}
-	if s.Security == "none" && (s.Protocol == "trojan" || s.Protocol == "vless" && s.Encryption == "none") && !privateAddress(s.Address) {
-		return errors.New("this server has no encryption, so the core refuses it")
-	}
 	if s.Protocol != "socks" && s.Protocol != "ssh" && s.Protocol != "ikev2" && s.Secret == "" {
 		return errors.New("the server link has no ID or password")
 	}
 	return nil
-}
-
-func privateAddress(address string) bool {
-	ip := net.ParseIP(address)
-	return ip != nil && (ip.IsPrivate() || ip.IsLoopback())
 }
 
 func splitHost(u *url.URL) (string, int, error) {
@@ -482,6 +474,10 @@ func (s Server) Detail() string {
 		parts = append(parts, "TLS")
 	case "reality":
 		parts = append(parts, "Reality")
+	default:
+		if s.Protocol == "trojan" || s.Protocol == "vless" && first(s.Encryption, "none") == "none" && (s.Network != "kcp" || s.Path == "") {
+			parts = append(parts, "no encryption")
+		}
 	}
 	return strings.Join(parts, " · ")
 }

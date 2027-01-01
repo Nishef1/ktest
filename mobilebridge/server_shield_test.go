@@ -53,6 +53,10 @@ func runRemote(t *testing.T, port int, inbound string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cancel(); _ = cmd.Wait() })
+	if port == 0 {
+		time.Sleep(700 * time.Millisecond)
+		return
+	}
 	for range 100 {
 		if c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
 			_ = c.Close()
@@ -201,19 +205,25 @@ func TestAntiDPICoversEveryServerType(t *testing.T) {
 	ssPort := freePort(t)
 	runRemote(t, ssPort, fmt.Sprintf(`{"listen":"127.0.0.1","port":%d,"protocol":"shadowsocks","settings":{"method":"aes-128-gcm","password":"pw"}}`, ssPort))
 	shadow := fmt.Sprintf("ss://%s@127.0.0.1:%d#Shadow", base64.RawURLEncoding.EncodeToString([]byte("aes-128-gcm:pw")), ssPort)
+	kcpPort := freeUDPPort(t)
+	runRemote(t, 0, fmt.Sprintf(`{"listen":"127.0.0.1","port":%d,"protocol":"vless","settings":{"clients":[{"id":"%s"}],"decryption":"none"},"streamSettings":{"network":"kcp","kcpSettings":{},"finalmask":{"udp":[{"type":"mkcp-legacy","settings":{"header":"wechat"}},{"type":"mkcp-legacy","settings":{"value":"seed"}}]}}}`, kcpPort, serverTestID))
+	kcp := fmt.Sprintf("vless://%s@127.0.0.1:%d?type=kcp&seed=seed&headerType=wechat-video#KCP", serverTestID, kcpPort)
 	shell := "ssh://user:secret@" + box.Addr + "#Box"
 	for _, test := range []struct {
 		name, link string
 		udp        bool
 		first      int
-	}{{"vless", plain, false, 60}, {"shadowsocks", shadow, false, 60}, {"reality", reality, false, 0}, {"ssh", shell, false, 4}, {"wireguard", guard, true, 0}} {
+	}{{"vless", plain, false, 60}, {"shadowsocks", shadow, false, 60}, {"reality", reality, false, 0}, {"ssh", shell, false, 4}, {"wireguard", guard, true, 0}, {"mkcp", kcp, true, 0}} {
 		for _, on := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/%v", test.name, on), func(t *testing.T) {
 				setAntiDPI(t, on)
 				var tap *recorder
 				target := web.URL
 				if test.udp {
-					tap, target = recordUDP(t, placeOf(test.link)), "http://198.51.100.8/"
+					tap = recordUDP(t, placeOf(test.link))
+					if test.name == "wireguard" {
+						target = "http://198.51.100.8/"
+					}
 				} else {
 					tap = recordTCP(t, placeOf(test.link))
 				}
@@ -236,7 +246,7 @@ func TestAntiDPICoversEveryServerType(t *testing.T) {
 				defer tap.mu.Unlock()
 				first := tap.pieces[0]
 				t.Logf("first piece %d bytes, %d pieces", len(first), len(tap.pieces))
-				if test.udp {
+				if test.name == "wireguard" {
 					handshake := len(first) == 148 && first[0] == 1
 					if handshake == on {
 						t.Fatalf("anti-DPI %v but the first packet is %d bytes of type %d", on, len(first), first[0])
@@ -284,4 +294,14 @@ func TestEveryTrickKeepsRealityWorking(t *testing.T) {
 
 func entriesThrough(chain serverlist.Chain, upstream string) []serverlist.Entry {
 	return []serverlist.Entry{{Servers: chain.Servers, Upstream: upstream}}
+}
+
+func freeUDPPort(t *testing.T) int {
+	t.Helper()
+	socket, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socket.Close()
+	return socket.LocalAddr().(*net.UDPAddr).Port
 }
