@@ -68,6 +68,15 @@ func loadAetherProfiles(base, ech, ip string, mode ConnectionMode, shape ...tlsS
 // A first-use nested method must bootstrap its inner identity over an outer
 // tunnel before the final carrier can even start. That work cannot fit inside
 // the standard 45-second probe. Existing valid identities take the fast path.
+const warpCarryGrace = 30 * time.Second
+
+func carryWindow(p aetherProfile, left time.Duration) time.Duration {
+	if p.WARPExit() {
+		return min(left, warpCarryGrace)
+	}
+	return left
+}
+
 func profileAttemptBudget(p aetherProfile) time.Duration {
 	if p.Has("--tor-only") {
 		return 7 * time.Minute
@@ -660,7 +669,7 @@ func (m *warpManager) startProfile(ctx context.Context, i int, p aetherProfile) 
 	}
 	deadline := time.Now().Add(attemptTimeout(p))
 	ready := waitForPort(readyCtx, rc.done, port, time.Until(deadline))
-	if ready && exitCarries(readyCtx, rc.done, port, time.Until(deadline)) {
+	if ready && exitCarries(readyCtx, rc.done, port, carryWindow(p, time.Until(deadline))) {
 		return true, rc, ""
 	}
 	reason := "gateway scan/startup budget expired before SOCKS readiness; discovery incomplete"
