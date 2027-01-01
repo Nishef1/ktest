@@ -61,3 +61,25 @@ func TestOnlyAllowedProgramsStayOnline(t *testing.T) {
 		t.Errorf("the block stayed after release: %v", err)
 	}
 }
+
+func TestShortWindowsPathsAreResolved(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a long folder name")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "program.exe")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := fullPath(file)
+	if filepath.Base(filepath.Dir(want)) != "a long folder name" {
+		t.Fatal(want)
+	}
+	short := filepath.Join(filepath.Dir(dir), "ALONGF~1", "program.exe")
+	if _, err := os.Stat(short); err != nil {
+		t.Skip("short names are off on this drive")
+	}
+	if got := fullPath(short); got != want {
+		t.Fatalf("%s is not %s", got, want)
+	}
+}

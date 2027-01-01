@@ -23,9 +23,38 @@ type Switch struct {
 
 var outbound = []wf.LayerID{wf.LayerALEAuthConnectV4, wf.LayerALEAuthConnectV6}
 
+func fullPath(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	}
+	short, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return path
+	}
+	long := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetLongPathName(short, &long[0], uint32(len(long)))
+	if err != nil || n == 0 || int(n) > len(long) {
+		return path
+	}
+	return windows.UTF16ToString(long[:n])
+}
+
+func ownAccess() error {
+	conn, err := net.Dial("udp4", "1.1.1.1:443")
+	if err == nil {
+		_, err = conn.Write([]byte{0})
+		_ = conn.Close()
+	}
+	if errors.Is(err, windows.WSAEACCES) {
+		return errors.New("Windows blocked ktest itself; the block was removed")
+	}
+	return nil
+}
+
 func programs(roots []string) []string {
 	var out []string
 	for _, root := range roots {
+		root = fullPath(root)
 		info, err := os.Stat(root)
 		if err != nil {
 			continue
@@ -55,6 +84,10 @@ func Engage(roots []string) (*Switch, error) {
 	}
 	s := &Switch{session: session, tunnels: map[uint64]bool{}}
 	if err := s.install(allowed); err != nil {
+		_ = session.Close()
+		return nil, err
+	}
+	if err := ownAccess(); err != nil {
 		_ = session.Close()
 		return nil, err
 	}
