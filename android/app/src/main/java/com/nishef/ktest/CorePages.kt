@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -24,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import mobilebridge.Mobilebridge
+import java.util.Base64
 
 private val logLevels = listOf("none", "error", "warning", "info", "debug").map { it to it }
 private val resolutions = listOf(
@@ -154,6 +156,7 @@ internal fun SharePage(saved: ConnectionOptions, connected: Boolean, onCopy: (St
     val addresses = rememberSharedAddresses()
     var error by remember { mutableStateOf<String?>(null) }
     var copied by remember { mutableStateOf(false) }
+    var code by rememberSaveable { mutableStateOf(QR_APP) }
     fun set(next: CoreOptions) { error = saveCoreOptions(context, core, next) }
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         error?.let { Banner(it, Tone.Danger) { error = null } }
@@ -181,8 +184,16 @@ internal fun SharePage(saved: ConnectionOptions, connected: Boolean, onCopy: (St
                     if (addresses.size > 1) Note("If it does not answer, try ${addresses.drop(1).joinToString(" or ")} instead.")
                 }
                 if (!connected) Note("It starts working when KTest is connected.", Tone.Warn)
-                else if (host != null) QrImage("http://$host:${core.lanPort}", "QR code of the help page")
-                if (connected && host != null) Note("Ready. Scan this with the other device, or open http://$host:${core.lanPort} in its browser, to see that it is reachable and how to set it up.", Tone.Good)
+                else if (host != null) {
+                    Segmented(listOf(QR_APP to "Proxy app", QR_BROWSER to "Browser"), code, { code = it })
+                    if (code == QR_APP) {
+                        QrImage(shareProxyLink(core, host), "QR code that adds this connection to a proxy app")
+                        Note("Scan it inside v2rayNG, NekoBox, Hiddify or KTest. It adds this phone as a SOCKS5 server.", Tone.Good)
+                    } else {
+                        QrImage("http://$host:${core.lanPort}", "QR code of the help page")
+                        Note("Scan it with the camera, or open http://$host:${core.lanPort} in the other device's browser, to see that it is reachable and how to set it up.", Tone.Good)
+                    }
+                }
             }
             Panel {
                 SectionLabel("Where to enter it")
@@ -195,6 +206,15 @@ internal fun SharePage(saved: ConnectionOptions, connected: Boolean, onCopy: (St
         } else Text("Turn it on and this phone shows an address to type into the other device. Nothing is installed there.",
             color = colors.textSecondary, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(horizontal = 16.dp))
     }
+}
+
+private const val QR_APP = "app"
+private const val QR_BROWSER = "browser"
+
+internal fun shareProxyLink(core: CoreOptions, host: String): String {
+    val credentials = if (core.lanAuth) "${core.lanUser}:${core.lanPassword}" else ":"
+    val encoded = Base64.getEncoder().encodeToString(credentials.toByteArray()).replace("/", "%2F")
+    return "socks://$encoded@$host:${core.lanPort}#KTest"
 }
 
 @Composable

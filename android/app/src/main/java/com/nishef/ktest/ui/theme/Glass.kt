@@ -23,6 +23,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.translate
@@ -90,15 +92,21 @@ fun Modifier.frostedGlass(source: GraphicsLayer, shape: Shape): Modifier {
     var origin by remember { mutableStateOf(Offset.Zero) }
     val blurs = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val tint = if (blurs) colors.barTint else colors.barSolid
+    val vivid = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.9f) }) }
     return onGloballyPositioned { origin = it.positionInRoot() }
         .clip(shape)
-        .drawBehind {
-            if (blurs) {
-                blurred.renderEffect = BlurEffect(36f, 36f, TileMode.Clamp)
-                blurred.record { translate(-origin.x, -origin.y) { drawLayer(source) } }
-                drawLayer(blurred)
+        .drawWithCache {
+            val sheen = Brush.verticalGradient(0f to colors.sheen, 0.6f to Color.Transparent)
+            onDrawBehind {
+                if (blurs) {
+                    blurred.renderEffect = BlurEffect(44f, 44f, TileMode.Clamp)
+                    blurred.colorFilter = vivid
+                    blurred.record { translate(-origin.x, -origin.y) { drawLayer(source) } }
+                    drawLayer(blurred)
+                }
+                drawRect(tint)
+                drawRect(sheen)
             }
-            drawRect(tint)
         }
         .glassRim(shape)
 }

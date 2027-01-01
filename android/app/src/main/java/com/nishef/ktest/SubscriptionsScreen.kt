@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -45,6 +46,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,6 +69,14 @@ internal fun SubscriptionsScreen(servers: ServersState, scope: CoroutineScope, o
             servers.linkName = ""
         }
     }
+    fun paste() {
+        val copied = clipboardText(context).take(4096)
+        if (copied.isBlank()) servers.error = "The clipboard is empty. Copy a subscription link first."
+        else {
+            servers.link = copied
+            add(copied)
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.padding(start = 4.dp)) { ScreenTitle("Subscriptions", "") }
         Row(
@@ -78,22 +88,19 @@ internal fun SubscriptionsScreen(servers: ServersState, scope: CoroutineScope, o
                 BasicTextField(servers.link, { servers.link = it }, Modifier.fillMaxWidth()
                     .semantics { contentDescription = "Subscription link" }, singleLine = true,
                     textStyle = TextStyle(color = colors.textPrimary, fontSize = 17.sp), cursorBrush = SolidColor(colors.accent),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (servers.link.isNotBlank()) add(servers.link) }))
             }
             Spacer(Modifier.width(10.dp))
             val interaction = remember { MutableInteractionSource() }
             Box(
                 Modifier.pressSpring(interaction, 0.93f).heightIn(min = 46.dp).glassSurface(colors.accentGlass, CircleShape)
-                    .clickable(interactionSource = interaction, indication = null, enabled = !servers.adding, role = Role.Button) {
-                        if (servers.link.isBlank()) {
-                            servers.link = clipboardText(context).take(4096)
-                            if (servers.link.isBlank()) servers.error = "The clipboard is empty. Copy a subscription link first."
-                        } else add(servers.link)
-                    }.padding(horizontal = 18.dp),
+                    .clickable(interactionSource = interaction, indication = null, enabled = !servers.adding, role = Role.Button) { paste() }
+                    .padding(horizontal = 18.dp),
                 contentAlignment = Alignment.Center
             ) {
                 if (servers.adding) CircularProgressIndicator(Modifier.size(18.dp), color = colors.onAccent, strokeWidth = 2.dp)
-                else Text(if (servers.link.isBlank()) "Paste" else "Add", color = colors.onAccent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                else Text("Paste", color = colors.onAccent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         GlassPill("More options", trailing = KIcons.ExpandMore, turned = options) { options = !options }
@@ -114,7 +121,7 @@ internal fun SubscriptionsScreen(servers: ServersState, scope: CoroutineScope, o
         }
         if (servers.loaded && groups.isEmpty()) Panel {
             Text("Nothing here yet", color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text("Copy a subscription link, tap Paste, then Add. Its servers show up in the Servers tab.",
+            Text("Copy a subscription link and tap Paste. Its servers show up in the Servers tab.",
                 color = colors.textSecondary, fontSize = 14.sp, lineHeight = 20.sp)
         }
         groups.forEach { group ->

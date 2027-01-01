@@ -24,6 +24,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
@@ -41,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import com.nishef.ktest.ui.theme.Motion
 import com.nishef.ktest.ui.theme.ScreenPlace
@@ -740,7 +742,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
         }
         if (showBar) Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(104.dp).background(
-                Brush.verticalGradient(listOf(Color.Transparent, LocalNoirColors.current.canvas.copy(alpha = 0.9f)))
+                Brush.verticalGradient(listOf(Color.Transparent, LocalNoirColors.current.canvas.copy(alpha = 0.72f)))
             )
         )
         if (showBar) BottomNav(backdrop, tab, { selectTab(it) }, Modifier.align(Alignment.BottomCenter))
@@ -759,6 +761,7 @@ private fun BottomNav(backdrop: GraphicsLayer, selected: Int, onSelect: (Int) ->
         modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
             .padding(horizontal = 16.dp).padding(bottom = 10.dp)
             .widthIn(max = 480.dp).fillMaxWidth().height(68.dp)
+            .shadow(18.dp, CircleShape, clip = false)
             .frostedGlass(backdrop, CircleShape)
             .padding(4.dp)
     ) {
@@ -769,12 +772,15 @@ private fun BottomNav(backdrop: GraphicsLayer, selected: Int, onSelect: (Int) ->
             translationX = position.value * cell.toPx() * direction
             scaleX = 1f + stretch
             scaleY = 1f - stretch * 0.45f
-        }.background(colors.tabPill, CircleShape))
+        }.glassSurface(colors.tabPill, CircleShape)
+            .background(Brush.verticalGradient(0f to colors.sheen, 0.5f to Color.Transparent), CircleShape))
         Row(Modifier.fillMaxSize().selectableGroup()) {
             for ((index, item) in navigationItems.withIndex()) {
                 val active = index == selected
                 val interaction = remember { MutableInteractionSource() }
-                val tint by animateColorAsState(if (active) colors.accent else colors.textPrimary, Motion.smooth(), label = "tab-tint")
+                val tint by animateColorAsState(if (active) colors.accent else colors.textPrimary.copy(alpha = 0.68f),
+                    Motion.smooth(), label = "tab-tint")
+                val lift by animateFloatAsState(if (active) 1.1f else 1f, Motion.bouncy(), label = "tab-lift")
                 Column(
                     Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
                         .selectable(selected = active, interactionSource = interaction, indication = null,
@@ -783,11 +789,14 @@ private fun BottomNav(backdrop: GraphicsLayer, selected: Int, onSelect: (Int) ->
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Icon(item.second, null, tint = tint, modifier = Modifier.size(27.dp))
-                    Spacer(Modifier.height(1.dp))
-                    Text(item.first, color = tint, fontSize = with(LocalDensity.current) { 12.dp.toSp() },
-                        lineHeight = with(LocalDensity.current) { 15.dp.toSp() }, maxLines = 1, softWrap = false,
-                        fontWeight = FontWeight.SemiBold)
+                    Icon(item.second, null, tint = tint, modifier = Modifier.size(25.dp).graphicsLayer {
+                        scaleX = lift
+                        scaleY = lift
+                    })
+                    Spacer(Modifier.height(3.dp))
+                    Text(item.first, color = tint, fontSize = with(LocalDensity.current) { 11.5.dp.toSp() },
+                        lineHeight = with(LocalDensity.current) { 14.dp.toSp() }, maxLines = 1, softWrap = false,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
                 }
             }
         }
