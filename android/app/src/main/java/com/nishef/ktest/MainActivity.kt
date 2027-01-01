@@ -734,7 +734,8 @@ private fun BottomNav(backdrop: GraphicsLayer, selected: Int, onSelect: (Int) ->
                 ) {
                     Icon(item.second, null, tint = tint, modifier = Modifier.size(27.dp))
                     Spacer(Modifier.height(1.dp))
-                    Text(item.first, color = tint, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1, softWrap = false,
+                    Text(item.first, color = tint, fontSize = with(LocalDensity.current) { 12.dp.toSp() },
+                        lineHeight = with(LocalDensity.current) { 15.dp.toSp() }, maxLines = 1, softWrap = false,
                         fontWeight = FontWeight.SemiBold)
                 }
             }

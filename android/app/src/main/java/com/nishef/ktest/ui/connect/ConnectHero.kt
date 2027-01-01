@@ -124,10 +124,12 @@ private fun markPath(size: Size): Path = Path().apply {
 
 @Composable
 internal fun AppMark(size: Dp = 38.dp) {
-    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(Color.White),
+    val dark = LocalNoirColors.current.canvas == Color.Black
+    val ink = Color(0xFF101114)
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(if (dark) Color.White else ink),
         contentAlignment = Alignment.Center) {
         Canvas(Modifier.height(size * 0.52f).aspectRatio(MARK_WIDTH / MARK_HEIGHT)) {
-            drawPath(markPath(this.size), Color(0xFF101114))
+            drawPath(markPath(this.size), if (dark) ink else Color.White)
         }
     }
 }
