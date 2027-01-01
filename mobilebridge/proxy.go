@@ -33,6 +33,7 @@ type proxySession struct {
 	tunSocks     string
 	lanAddress   string
 	lanError     string
+	stopLAN      func()
 	ctx          context.Context
 	cancel       context.CancelFunc
 	core         *connectionsession.Session
@@ -777,7 +778,7 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 		return "", err
 	}
 	// The session owns the listeners; Android only consumes their addresses.
-	session := &proxySession{generation: generation, split: split != nil, family: family, mode: mode, upstream: upstream, exitLocation: location, socks: core.SOCKS, httpAddress: listeners.http, tunSocks: listeners.tun, lanAddress: listeners.lan, lanError: listeners.lanError, ctx: ctx, cancel: cancel, core: core, closeDNS: closeDNS, dnsOverride: savedDNS, dnsPolicy: dnsPolicy, diagnostics: diagnostics, native: managed, carrier: carrier, localCores: localCores, fronter: fronter, xrayError: xrayError, automatic: automatic}
+	session := &proxySession{generation: generation, split: split != nil, family: family, mode: mode, upstream: upstream, exitLocation: location, socks: core.SOCKS, httpAddress: listeners.http, tunSocks: listeners.tun, lanAddress: listeners.lan, lanError: listeners.lanError, stopLAN: listeners.stopLAN, ctx: ctx, cancel: cancel, core: core, closeDNS: closeDNS, dnsOverride: savedDNS, dnsPolicy: dnsPolicy, diagnostics: diagnostics, native: managed, carrier: carrier, localCores: localCores, fronter: fronter, xrayError: xrayError, automatic: automatic}
 	activeProxy = session
 	session.frontDir = frontDir
 	// Android uses packaged/cached CDN ranges and starts foreign exits only

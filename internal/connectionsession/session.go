@@ -96,12 +96,31 @@ func (s *Session) StartSOCKS(address string, policy smartproxy.ListenerPolicy) (
 	return listener.Addr().String(), nil
 }
 
-func (s *Session) StartShared(address, name string, run func(context.Context, net.Listener) error) (string, error) {
-	listener, err := s.listen(address, name, func(l net.Listener) error { return run(s.ctx, l) })
-	if err != nil {
-		return "", err
+func (s *Session) StartShared(address string, run func(context.Context, net.Listener) error) (string, func(), error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.ctx.Err(); err != nil {
+		return "", nil, err
 	}
-	return listener.Addr().String(), nil
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		return "", nil, err
+	}
+	ctx, cancel := context.WithCancel(s.ctx)
+	done := make(chan struct{})
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		defer close(done)
+		defer cancel()
+		defer listener.Close()
+		_ = run(ctx, listener)
+	}()
+	return listener.Addr().String(), func() {
+		cancel()
+		_ = listener.Close()
+		<-done
+	}, nil
 }
 
 func (s *Session) StartHTTP(address string, dial func(context.Context, string, string) (net.Conn, error)) (string, error) {

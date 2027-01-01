@@ -6,10 +6,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Nishef1/ktest/internal/connectionsession"
 	"github.com/Nishef1/ktest/internal/coresettings"
 	"github.com/Nishef1/ktest/internal/smartproxy"
 )
@@ -98,5 +100,52 @@ func TestSharedPortCarriesRealTraffic(t *testing.T) {
 		if code, body := through(t, scheme+outer.Addr().String(), "http://203.0.113.10/"); code != 200 || body != "shared" {
 			t.Errorf("%s: %d %s", scheme, code, body)
 		}
+	}
+}
+
+func TestSharingTurnsOnAndOffWhileConnected(t *testing.T) {
+	proxy, err := smartproxy.New(smartproxy.Config{Upstreams: smartproxy.PlainUpstreams()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, err := connectionsession.Start(context.Background(), proxy, "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Stop()
+	proxyMu.Lock()
+	previous := activeProxy
+	activeProxy = &proxySession{core: core, socks: core.SOCKS}
+	proxyMu.Unlock()
+	defer func() { proxyMu.Lock(); activeProxy = previous; proxyMu.Unlock() }()
+
+	port := strconv.Itoa(freePort(t))
+	address := net.JoinHostPort("127.0.0.1", port)
+	if err := ShareConnection(`{"lan":true,"lan_port":` + port + `}`); err != nil {
+		t.Fatal(err)
+	}
+	if reply := greet(t, address, 0); reply[0] != 5 {
+		t.Fatalf("SOCKS5 greeting: %v", reply)
+	}
+	if err := ShareConnection(`{"lan":true,"lan_auth":true,"lan_user":"a","lan_password":"b","lan_port":` + port + `}`); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := through(t, "http://"+address, "http://example.com/"); code != http.StatusProxyAuthRequired {
+		t.Fatalf("the new password is not asked for: %d", code)
+	}
+	if err := ShareConnection(`{"lan":false}`); err != nil {
+		t.Fatal(err)
+	}
+	if conn, err := net.DialTimeout("tcp", address, time.Second); err == nil {
+		_ = conn.Close()
+		t.Fatal("the port stayed open")
+	}
+	if core.Err() != nil || core.Proxy == nil {
+		t.Fatalf("sharing ended the connection: %v", core.Err())
+	}
+	select {
+	case <-core.Done():
+		t.Fatal("sharing ended the connection")
+	default:
 	}
 }

@@ -26,7 +26,8 @@ enum class AppTheme {
         fun fromPref(value: String?): AppTheme = when (value?.trim()?.lowercase()) {
             "dark", "noir" -> Dark
             "light" -> Light
-            else -> System
+            "system" -> System
+            else -> Dark
         }
     }
 }
@@ -42,9 +43,8 @@ data class NoirColors(
     val rimBottom: Color,
     val barTint: Color,
     val barSolid: Color,
-    val glowTop: Color,
-    val glowSide: Color,
-    val glowBottom: Color,
+    val canvasTop: Color,
+    val tabPill: Color,
     val textPrimary: Color,
     val textSecondary: Color,
     val accent: Color,
@@ -61,23 +61,22 @@ object DesignTokens {
 
     val dark = NoirColors(
         canvas = Color(0xFF000000),
-        card = Color(0x6B1C1C1F),
-        sheet = Color(0xFF1C1C1E),
-        surface = Color(0x3D787880),
+        card = Color(0x14EBEBF5),
+        sheet = Color(0xFF1C1D21),
+        surface = Color(0x52787880),
         thumb = Color(0x3DFFFFFF),
-        border = Color(0x59545458),
-        rimTop = Color(0x3DFFFFFF),
-        rimBottom = Color(0x0DFFFFFF),
-        barTint = Color(0x3D1C1C1E),
-        barSolid = Color(0xF51C1C1E),
-        glowTop = Color(0x550A84FF),
-        glowSide = Color(0x3DBF5AF2),
-        glowBottom = Color(0x3330D5C8),
+        border = Color(0x24FFFFFF),
+        rimTop = Color(0x80FFFFFF),
+        rimBottom = Color(0x1FFFFFFF),
+        barTint = Color(0xB30D0D0F),
+        barSolid = Color(0xF5141417),
+        canvasTop = Color(0xFF17181D),
+        tabPill = Color(0xFF2B2B2D),
         textPrimary = Color(0xFFFFFFFF),
-        textSecondary = Color(0xFFA1A1A8),
-        accent = Color(0xFF3B9BFF),
-        accentGlass = Color(0x992389FF),
-        clearGlass = Color(0x14FFFFFF),
+        textSecondary = Color(0xFF98989F),
+        accent = Color(0xFF0A93FF),
+        accentGlass = Color(0xFF0A84F5),
+        clearGlass = Color(0x12FFFFFF),
         onAccent = Color(0xFFFFFFFF),
         toggle = Color(0xFF30D158),
         connected = Color(0xFF30D158),
@@ -86,24 +85,23 @@ object DesignTokens {
     )
 
     val light = NoirColors(
-        canvas = Color(0xFFF2F2F7),
-        card = Color(0x8CFFFFFF),
+        canvas = Color(0xFFE9EAEF),
+        card = Color(0xD9FFFFFF),
         sheet = Color(0xFFFFFFFF),
-        surface = Color(0x1F767680),
+        surface = Color(0x29767680),
         thumb = Color(0xB3FFFFFF),
         border = Color(0x2E3C3C43),
         rimTop = Color(0xFFFFFFFF),
-        rimBottom = Color(0x14000000),
-        barTint = Color(0x4DFFFFFF),
+        rimBottom = Color(0x1F000000),
+        barTint = Color(0xB3FFFFFF),
         barSolid = Color(0xF7FFFFFF),
-        glowTop = Color(0x40007AFF),
-        glowSide = Color(0x30AF52DE),
-        glowBottom = Color(0x3332ADE6),
+        canvasTop = Color(0xFFF7F7FA),
+        tabPill = Color(0x1F3C3C43),
         textPrimary = Color(0xFF000000),
         textSecondary = Color(0xFF5C5C62),
         accent = Color(0xFF0066D6),
-        accentGlass = Color(0xD1006FE8),
-        clearGlass = Color(0x59FFFFFF),
+        accentGlass = Color(0xFF0066D6),
+        clearGlass = Color(0xB3FFFFFF),
         onAccent = Color(0xFFFFFFFF),
         toggle = Color(0xFF34C759),
         connected = Color(0xFF1C7A37),
@@ -129,7 +127,7 @@ object DesignTokens {
     val radius12 = 12.dp
     val radius14 = 14.dp
     val radius16 = 16.dp
-    val radiusCard = 24.dp
+    val radiusCard = 26.dp
     val radius24 = 24.dp
 
     val hairline = 1.dp
@@ -146,16 +144,16 @@ object DesignTokens {
     val textButton = 17.sp
     val textButtonSmall = 15.sp
     val textSheetTitle = 22.sp
-    val textTitle = 30.sp
+    val textTitle = 34.sp
 
     val lineNatural = 1.3.em
     val lineSmall = 17.sp
     val lineMedium = 18.sp
     val lineBodySmall = 19.sp
     val lineBody = 20.sp
-    val lineTitle = 36.sp
+    val lineTitle = 41.sp
 
-    val trackingTitle = (-0.8).sp
+    val trackingTitle = (-1.2).sp
 
     val monoFontFamily = FontFamily.Monospace
 }

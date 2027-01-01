@@ -112,7 +112,8 @@ class MainActivity : ComponentActivity() {
 
 internal class KTestActivityState(application: android.app.Application) : AndroidViewModel(application) {
     val tools = ToolsState()
-    val settings = SettingsState(application.getSharedPreferences("ktest_android", Context.MODE_PRIVATE))
+    val settings = SettingsState()
+    val servers = ServersState(application)
     val routeTargets = RouteTargetsState()
     val protocols = ProtocolsState()
     var connecting by mutableStateOf(false)
@@ -132,6 +133,7 @@ internal class KTestActivityState(application: android.app.Application) : Androi
 private fun validNativeMethod(mode: String, saved: String): String {
     if (mode == "sni-spoof") return saved.takeUnless { it == "auto" }.orEmpty()
     if (mode == "lantern" || mode == "mozilla") return saved.trim().uppercase().takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } } ?: "auto"
+    if (mode == SERVER_MODE) return saved.takeIf { it.matches(Regex("auto(:[0-9a-z]+)?|[0-9a-f]{16}")) } ?: AUTOMATIC_SERVER
     if (mode !in nativeModes) return "auto"
     val fallback = "auto"
     return runCatching {
@@ -153,13 +155,16 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     var openProtocol by rememberSaveable { mutableStateOf("") }
     fun selectTab(next: Int) {
-        if (next == tab && next == TAB_SETTINGS) settingsPage = null
-        if (next == tab && next == TAB_PROTOCOLS) openProtocol = ""
+        if (next == tab && next == TAB_SETTINGS) {
+            settingsPage = null
+            appState.tools.expanded = null
+        }
+        if (next == tab && next == TAB_SERVERS) openProtocol = ""
         tab = next
     }
     BackHandler(enabled = tab != TAB_CONNECT) { selectTab(TAB_CONNECT) }
-    BackHandler(enabled = tab == TAB_SETTINGS && settingsPage != null) { settingsPage = null }
-    BackHandler(enabled = tab == TAB_PROTOCOLS && openProtocol.isNotEmpty()) { openProtocol = "" }
+    BackHandler(enabled = tab == TAB_SETTINGS && settingsPage != null) { settingsPage = settingsPage?.parent }
+    BackHandler(enabled = tab == TAB_SERVERS && openProtocol.isNotEmpty()) { openProtocol = "" }
     val scrolls = listOf(rememberScrollState(), rememberScrollState(), rememberScrollState(), rememberScrollState())
     val pageState = rememberSaveableStateHolder()
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -195,10 +200,13 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     }
     var connectAfterConsent by rememberSaveable { mutableStateOf(false) }
     val tools = appState.tools
-    BackHandler(enabled = tab == TAB_TOOLS && tools.expanded != null) { tools.expanded = null }
+    BackHandler(enabled = tab == TAB_SETTINGS && settingsPage == SettingsPage.Tools && tools.expanded != null) { tools.expanded = null }
     val settings = appState.settings
     val routeTargets = appState.routeTargets
     val protocols = appState.protocols
+    val servers = appState.servers
+    LaunchedEffect(tab) { if (tab == TAB_CONNECT || tab == TAB_SERVERS || !servers.loaded) servers.refresh(scope) }
+    var switching by remember { mutableStateOf(false) }
     val proxySnapshot by ProxyService.snapshot.collectAsStateWithLifecycle()
     val serviceConnectionState = proxySnapshot.connectionState
     val exitReport = proxySnapshot.verifiedExitReport
@@ -216,10 +224,10 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     val connectBlocked = protocols.busy || routeTargets.busy || scanBusy || settings.connectionTaskBusy || tools.networkTaskBusy ||
         proxySnapshot.cleanupPending || vpnSnapshot.cleanupPending
     val blockedReason = when {
-        protocols.optimizing.isNotBlank() -> "Protocol settings are being optimized. Cancel that in Protocols to connect now."
-        protocols.busy -> "A protocol test is running. Stop it in Protocols to connect now."
-        scanBusy -> "A CDN scan is running. Stop it in Tools before connecting."
-        tools.networkTaskBusy -> "A network check is running in Tools. Connect when it finishes."
+        protocols.optimizing.isNotBlank() -> "Protocol settings are being optimized. Cancel that in Servers to connect now."
+        protocols.busy -> "A protocol test is running. Stop it in Servers to connect now."
+        scanBusy -> "A CDN scan is running. Stop it in Network tools before connecting."
+        tools.networkTaskBusy -> "A network check is running in Network tools. Connect when it finishes."
         routeTargets.busy || settings.connectionTaskBusy -> "A task is running in Settings. Connect when it finishes."
         connectBlocked -> "The last connection is still closing."
         else -> ""
@@ -268,7 +276,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                 Intent(context, ProxyService::class.java).apply {
                     action = ProxyService.ACTION_CONNECT
                     putExtra(ProxyService.EXTRA_MODE, activeMode.id)
-                    putExtra(ProxyService.EXTRA_TITLE, activeMode.title)
+                    putExtra(ProxyService.EXTRA_TITLE, if (activeMode.id == SERVER_MODE) servers.title(nativeMethod) else activeMode.title)
                     putExtra(ProxyService.EXTRA_UPSTREAM, connectionUpstream(activeMode.id, upstream))
                     putExtra(ProxyService.EXTRA_METHOD, nativeMethod)
                     putExtra(ProxyService.EXTRA_VPN, effectiveCoverage != "proxy")
@@ -294,21 +302,18 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             .setPrimaryClip(ClipData.newPlainText("KTest", text))
     }
-    val selectProtocol: (ProtocolItem) -> Unit = { item ->
-        if (offline) {
-            modeId = item.mode
-            upstream = prefs.getString("upstream_${item.mode}", "") ?: ""
-            val wanted = if (item.mode == "aether") item.method
-                else prefs.getString("method_${item.mode}", "auto") ?: "auto"
-            nativeMethod = validNativeMethod(item.mode, wanted)
-            prefs.edit()
-                .putString("mode", item.mode)
-                .putString("method_${item.mode}", nativeMethod)
-                .apply()
-            error = null
-            ProxyService.lastError = null
-        }
+    val choose: (String, String) -> Unit = { mode, method ->
+        modeId = mode
+        upstream = prefs.getString("upstream_$mode", "") ?: ""
+        nativeMethod = validNativeMethod(mode, method)
+        prefs.edit().putString("mode", mode).putString("method_$mode", nativeMethod).apply()
+        error = null
+        ProxyService.lastError = null
     }
+    val savedMethod: (ProtocolItem) -> String = { item ->
+        if (item.mode == "aether") item.method else prefs.getString("method_${item.mode}", "auto") ?: "auto"
+    }
+    val selectProtocol: (ProtocolItem) -> Unit = { item -> if (offline) choose(item.mode, savedMethod(item)) }
     val protocolList = remember {
         protocolItems(modes, runCatching {
             val methods = JSONObject(Mobilebridge.aetherProfileCatalog("aether", "auto")).getJSONArray("methods")
@@ -460,6 +465,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
         error = null
         when (linkState) {
             LinkState.Active, LinkState.Connecting -> {
+                switching = false
                 if (connectAfterConsent) {
                     connectAfterConsent = false
                 } else {
@@ -480,7 +486,10 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
             }
             LinkState.Disconnecting -> Unit
             LinkState.Idle, LinkState.Unavailable -> {
-                if (activeMode.available && !connectBlocked && canStartOffline()) {
+                if (activeMode.id == SERVER_MODE && servers.loaded && !servers.usable(nativeMethod)) {
+                    error = "Choose a server first."
+                    tab = TAB_SERVERS
+                } else if (activeMode.available && !connectBlocked && canStartOffline()) {
                     val consent = if (effectiveCoverage != "proxy") VpnService.prepare(context) else null
                     if (consent != null) {
                         connectAfterConsent = true
@@ -492,26 +501,36 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
             }
         }
     }
-    val connectControls: @Composable () -> Unit = {
-        ConnectControls(
-            mode = activeMode,
-            method = status.optString("method").takeIf { running }.orEmpty()
-                .ifBlank { proxySnapshot.activeSettings?.requestedMethod ?: nativeMethod }.ifBlank { "auto" },
-            state = linkState, coverage = effectiveCoverage,
-            connectBlocked = connectBlocked, blockedReason = blockedReason,
-            onCoverage = {
-                if (offline) {
-                    coverage = it
-                    prefs.edit().putString("coverage", it).apply()
-                }
-            },
-            onOpenProtocols = {
-                openProtocol = ""
-                tab = TAB_PROTOCOLS
-            }
-        )
+    LaunchedEffect(switching, offline, serviceConnectionState) {
+        if (switching && offline) {
+            switching = false
+            onPower()
+        }
     }
-    val bottomSpace = if (showBar) 92.dp + WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() else 24.dp
+    val chooseRow: (ServerRow) -> Unit = { row ->
+        val method = if (row.item != null && row.key == row.item.id && row.mode != "mozilla") savedMethod(row.item) else row.method
+        when {
+            row.mode == SERVER_MODE && !servers.supported ->
+                servers.error = "Your own servers need a 64-bit ARM phone. This device cannot connect to them."
+            offline -> choose(row.mode, method)
+            linkState == LinkState.Active && !connectBlocked && !(row.mode == modeId && method == nativeMethod) -> {
+                choose(row.mode, method)
+                onPower()
+                switching = true
+            }
+            linkState != LinkState.Active -> servers.error = "Wait for the current task to finish, then choose again."
+        }
+    }
+    val shownMethod = proxySnapshot.activeSettings?.requestedMethod ?: nativeMethod
+    val ownServer = activeMode.id == SERVER_MODE
+    val serverTitle = if (ownServer) servers.title(shownMethod) else protocolTitle(activeMode, shownMethod)
+    val serverSubtitle = if (ownServer) servers.subtitle(shownMethod) else protocolSubtitle(activeMode, shownMethod)
+    val serverPing = when {
+        running -> status.optLong("last_route_ms", 0L)
+        ownServer -> servers.pings[shownMethod] ?: 0L
+        else -> protocols.results["${activeMode.id}/$shownMethod"]?.takeIf { it.ok }?.latencyMs ?: 0L
+    }
+    val bottomSpace = if (showBar) 96.dp + WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() else 24.dp
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize().captureBackdrop(backdrop).ambientBackground().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
             if (wideNavigation) {
@@ -524,7 +543,7 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                         NavigationRailItem(selected = tab == index, onClick = { selectTab(index) },
                             icon = { Icon(item.second, null) }, label = { Text(item.first) },
                             colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = K.mint, selectedTextColor = K.mint,
+                                selectedIconColor = K.cyan, selectedTextColor = K.cyan,
                                 indicatorColor = K.surfaceHigh, unselectedIconColor = K.muted, unselectedTextColor = K.muted))
                     }
                 }
@@ -533,11 +552,10 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                 if (wideNavigation) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                 else Modifier
             )) {
-            Header(linkState, proxySnapshot, vpnSnapshot, showStatus = tab != TAB_CONNECT)
             val place = ScreenPlace(tab, when (tab) {
-                TAB_PROTOCOLS -> openProtocol
-                TAB_TOOLS -> tools.expanded.orEmpty()
-                TAB_SETTINGS -> settingsPage?.name.orEmpty()
+                TAB_SERVERS -> openProtocol
+                TAB_SETTINGS -> if (settingsPage == SettingsPage.Tools && tools.expanded != null) "Tools/${tools.expanded}"
+                    else settingsPage?.name.orEmpty()
                 else -> ""
             })
             AnimatedContent(place, Modifier.weight(1f).fillMaxWidth().imePadding(), label = "tab",
@@ -546,10 +564,13 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                 val page = shown.tab
                 pageState.SaveableStateProvider(shown.key) {
                 BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                val gutter = if (maxWidth < 360.dp) 12.dp else 20.dp
+                val gutter = if (maxWidth < 360.dp) 12.dp else 16.dp
+                val toolsPage = page == TAB_SETTINGS && shown.page.substringBefore('/') == SettingsPage.Tools.name
+                val ownScroll = (page == TAB_SETTINGS && !toolsPage) || (page == TAB_SERVERS && shown.page.isEmpty())
                 Column(
                     Modifier.widthIn(max = 720.dp).fillMaxSize().then(
-                        if (page == TAB_SETTINGS) Modifier.padding(horizontal = gutter)
+                        if (page == TAB_SERVERS && ownScroll) Modifier
+                        else if (ownScroll) Modifier.padding(horizontal = gutter)
                         else Modifier.verticalScroll(
                             if (shown.page.isEmpty()) scrolls[page] else remember { androidx.compose.foundation.ScrollState(0) }
                         ).padding(horizontal = gutter).padding(top = 6.dp, bottom = bottomSpace)
@@ -569,15 +590,26 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                             vpnReport = vpnCapability, ipv6RouteInstalled = vpnSnapshot.ipv6RouteInstalled,
                             destinationFamily = proxySnapshot.activeSettings?.family ?: destinationFamily,
                             onCopy = copy,
-                            firstScreen = (this@BoxWithConstraints.maxHeight - bottomSpace - 48.dp).coerceAtLeast(0.dp),
-                            onPower = onPower, controls = connectControls
+                            firstScreen = (this@BoxWithConstraints.maxHeight - bottomSpace).coerceAtLeast(0.dp),
+                            onPower = onPower, serverTitle = serverTitle, serverSubtitle = serverSubtitle,
+                            serverPing = serverPing, blockedReason = blockedReason,
+                            shared = CoreOptions.parse(prefs.getString(CoreOptions.PREFERENCE, null)),
+                            onServers = { openProtocol = ""; tab = TAB_SERVERS },
+                            onShare = { settingsPage = SettingsPage.Share; tab = TAB_SETTINGS }
                         )
-                        TAB_PROTOCOLS -> {
+                        TAB_SUBSCRIPTIONS -> SubscriptionsScreen(servers, scope, copy) { group ->
+                            servers.filter = group
+                            openProtocol = ""
+                            tab = TAB_SERVERS
+                        }
+                        TAB_SERVERS -> {
                             val item = protocolList.firstOrNull { it.id == shown.page }
                             if (item == null) {
-                                ProtocolList(protocolList, modeId, nativeMethod, protocols, scope, prefs,
-                                    editable = offline || protocols.busy, onSelect = selectProtocol,
-                                    onOpen = { openProtocol = it.id })
+                                ServersScreen(protocolList, servers, protocols, scope, prefs, modeId, nativeMethod,
+                                    connected = running, protocolTests = offline,
+                                    locked = if (connectBlocked && !protocols.busy) blockedReason else "",
+                                    bottomSpace = bottomSpace, gutter = gutter, onSelect = chooseRow,
+                                    onOpen = { openProtocol = it.id }, onSubscriptions = { tab = TAB_SUBSCRIPTIONS }, onCopy = copy)
                             } else {
                                 key(item.id) {
                                     val savedMethod = remember(protocols.revision) {
@@ -613,14 +645,22 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
                                 }
                             }
                         }
-                        TAB_TOOLS -> ToolsScreen(tools, shown.page, scope, copy, offlineAllowed = offline,
+                        else -> if (toolsPage) ToolsScreen(tools, shown.page.substringAfter('/', ""), scope, copy, offlineAllowed = offline,
                             scanAllowed = offline && !routeTargets.busy,
-                            canStart = canStartOffline)
-                        else -> SettingsScreen(
+                            canStart = canStartOffline, onBack = { settingsPage = null })
+                        else SettingsScreen(
                             s = settings, scope = scope, bottomSpace = bottomSpace,
                             nativeLibraryDir = context.applicationInfo.nativeLibraryDir,
                             routeTargets = routeTargets, targetsEditable = offline, canStart = canStartOffline,
-                            openUrl = openUrl,
+                            openUrl = openUrl, onCopy = copy,
+                            onMozilla = { openProtocol = "mozilla/auto"; tab = TAB_SERVERS },
+                            coverage = effectiveCoverage, connected = running,
+                            onCoverage = {
+                                if (offline) {
+                                    coverage = it
+                                    prefs.edit().putString("coverage", it).apply()
+                                }
+                            },
                             page = SettingsPage.entries.firstOrNull { it.name == shown.page }, onPage = { settingsPage = it },
                             theme = appTheme, onThemeChange = onThemeChange,
                             destinationFamily = destinationFamily,
@@ -648,31 +688,8 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     }
 }
 
-@Composable
-private fun Header(state: LinkState, proxy: ProxyServiceSnapshot, vpn: VpnServiceSnapshot, showStatus: Boolean) {
-    val colors = LocalNoirColors.current
-    val quiet = state == LinkState.Idle && proxy.lastError == null && vpn.lastError == null
-    if (!showStatus || quiet) return
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        when (state) {
-            LinkState.Active -> {
-                val label = activeConnectionLabel(proxy, vpn)
-                StatusPill(label, when (label) { "Connected", "VPN active" -> colors.connected; "Exit check failed", "VPN inactive" -> colors.error; else -> colors.probing })
-            }
-            LinkState.Connecting -> StatusPill(if (proxy.connectionState == "recovering") "Recovering" else "Connecting", colors.accent)
-            LinkState.Disconnecting -> StatusPill("Disconnecting", colors.probing)
-            LinkState.Unavailable -> StatusPill("Unavailable", colors.probing)
-            LinkState.Idle -> if (proxy.lastError != null || vpn.lastError != null) StatusPill("Failed", colors.error) else StatusPill("Offline", colors.textSecondary)
-        }
-    }
-}
-
 private val navigationItems = appTabLabels.zip(
-    listOf(KIcons.Power, KIcons.Shield, KIcons.Wrench, KIcons.Settings))
+    listOf(KIcons.Home, KIcons.Servers, KIcons.Cloud, KIcons.Settings))
 
 @Composable
 private fun BottomNav(backdrop: GraphicsLayer, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
@@ -682,9 +699,9 @@ private fun BottomNav(backdrop: GraphicsLayer, selected: Int, onSelect: (Int) ->
     BoxWithConstraints(
         modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
             .padding(horizontal = 16.dp).padding(bottom = 10.dp)
-            .widthIn(max = 480.dp).fillMaxWidth().height(66.dp)
+            .widthIn(max = 480.dp).fillMaxWidth().height(68.dp)
             .frostedGlass(backdrop, CircleShape)
-            .padding(5.dp)
+            .padding(4.dp)
     ) {
         val cell = maxWidth / navigationItems.size
         val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
@@ -693,12 +710,12 @@ private fun BottomNav(backdrop: GraphicsLayer, selected: Int, onSelect: (Int) ->
             translationX = position.value * cell.toPx() * direction
             scaleX = 1f + stretch
             scaleY = 1f - stretch * 0.45f
-        }.glassSurface(colors.clearGlass, CircleShape))
+        }.background(colors.tabPill, CircleShape))
         Row(Modifier.fillMaxSize().selectableGroup()) {
             for ((index, item) in navigationItems.withIndex()) {
                 val active = index == selected
                 val interaction = remember { MutableInteractionSource() }
-                val tint by animateColorAsState(if (active) colors.accent else colors.textSecondary, Motion.smooth(), label = "tab-tint")
+                val tint by animateColorAsState(if (active) colors.accent else colors.textPrimary, Motion.smooth(), label = "tab-tint")
                 Column(
                     Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
                         .selectable(selected = active, interactionSource = interaction, indication = null,
@@ -707,10 +724,10 @@ private fun BottomNav(backdrop: GraphicsLayer, selected: Int, onSelect: (Int) ->
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Icon(item.second, null, tint = tint, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.height(2.dp))
-                    Text(item.first, color = tint, fontSize = 11.sp, maxLines = 1,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+                    Icon(item.second, null, tint = tint, modifier = Modifier.size(27.dp))
+                    Spacer(Modifier.height(1.dp))
+                    Text(item.first, color = tint, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1, softWrap = false,
+                        fontWeight = FontWeight.SemiBold)
                 }
             }
         }

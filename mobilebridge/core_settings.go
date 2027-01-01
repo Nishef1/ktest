@@ -115,6 +115,7 @@ func applyCoreDNS(config *smartproxy.Config, settings coresettings.Settings) (fu
 
 type sessionListeners struct {
 	http, tun, lan, lanError string
+	stopLAN                  func()
 }
 
 func startListeners(ctx context.Context, proxy *smartproxy.Proxy, android bool, settings coresettings.Settings) (*connectionsession.Session, sessionListeners, error) {
@@ -143,17 +144,48 @@ func startListeners(ctx context.Context, proxy *smartproxy.Proxy, android bool, 
 		}
 	}
 	if android && settings.LAN {
-		shared := smartproxy.ListenerPolicy{LAN: true, DenyUDP: !settings.UDP}
-		if settings.LANAuth {
-			shared.User, shared.Password = settings.LANUser, settings.LANPassword
-		}
-		address := net.JoinHostPort("0.0.0.0", strconv.Itoa(settings.LANPort))
-		if out.lan, err = session.StartShared(address, "LAN sharing", func(ctx context.Context, l net.Listener) error {
-			return serveLAN(ctx, proxy, l, session.SOCKS.Addr().String(), shared)
-		}); err != nil {
-			out.lanError = listenerError("LAN sharing", address, err).Error()
-			corelog.Add("error", "lan", out.lanError)
-		}
+		out.lan, out.stopLAN, out.lanError = shareLAN(session, settings)
 	}
 	return session, out, nil
+}
+
+func shareLAN(session *connectionsession.Session, settings coresettings.Settings) (string, func(), string) {
+	shared := smartproxy.ListenerPolicy{LAN: true, DenyUDP: !settings.UDP}
+	if settings.LANAuth {
+		shared.User, shared.Password = settings.LANUser, settings.LANPassword
+	}
+	address := net.JoinHostPort("0.0.0.0", strconv.Itoa(settings.LANPort))
+	bound, stop, err := session.StartShared(address, func(ctx context.Context, l net.Listener) error {
+		return serveLAN(ctx, session.Proxy, l, session.SOCKS.Addr().String(), shared)
+	})
+	if err != nil {
+		failure := listenerError("LAN sharing", address, err).Error()
+		corelog.Add("error", "lan", failure)
+		return "", nil, failure
+	}
+	return bound, stop, ""
+}
+
+func ShareConnection(raw string) error {
+	settings, err := coresettings.Parse(raw)
+	if err != nil {
+		return err
+	}
+	proxyMu.Lock()
+	defer proxyMu.Unlock()
+	session := activeProxy
+	if session == nil || session.core == nil || session.core.Proxy == nil {
+		return nil
+	}
+	if session.stopLAN != nil {
+		session.stopLAN()
+	}
+	session.lanAddress, session.stopLAN, session.lanError = "", nil, ""
+	if settings.LAN {
+		session.lanAddress, session.stopLAN, session.lanError = shareLAN(session.core, settings)
+	}
+	if session.lanError != "" {
+		return errors.New(session.lanError)
+	}
+	return nil
 }

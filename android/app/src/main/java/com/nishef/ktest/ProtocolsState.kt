@@ -46,7 +46,7 @@ internal const val GROUP_WARP = "WARP transports"
 internal const val GROUP_OTHER = "Other networks"
 
 private val warpDetails = mapOf(
-    "auto" to ("Automatic" to "Tries each WARP method and keeps one that works"),
+    "auto" to ("WARP Automatic" to "Tries each WARP method and keeps one that works"),
     "masque-h2" to ("MASQUE HTTP/2" to "Uses TCP. Try it when UDP is blocked"),
     "masque-h3" to ("MASQUE HTTP/3" to "Uses UDP. Usually quicker than HTTP/2"),
     "wireguard" to ("WireGuard" to "A light tunnel over UDP"),
@@ -69,7 +69,7 @@ internal fun protocolItems(available: List<ConnectionMode>, warpMethods: List<St
         "psiphon" to "The Psiphon network, hidden inside CDN traffic",
         "tor" to "The Tor network through bridges. Slower",
         "lantern" to "Shared proxy servers run by Lantern",
-        "mozilla" to "Needs a free Firefox account",
+        "mozilla" to "Mozilla VPN's servers. Needs a free Firefox account",
         "sni-spoof" to "Unblocks some sites. Your IP stays the same"
     ).mapNotNull { (id, detail) ->
         byId[id]?.let { ProtocolItem(id, if (id == "sni-spoof") "" else "auto", it.title, detail, GROUP_OTHER) }
@@ -78,9 +78,15 @@ internal fun protocolItems(available: List<ConnectionMode>, warpMethods: List<St
 }
 
 internal fun protocolTitle(mode: ConnectionMode, method: String): String = when {
-    mode.id == "aether" -> "WARP · " + (warpDetails[method]?.first ?: method)
+    mode.id == "aether" -> warpDetails[method]?.first ?: method
     mode.id in setOf("lantern", "mozilla") && method.length == 2 -> "${mode.title} · ${countryLabel(method)}"
     else -> mode.title
+}
+
+internal fun protocolSubtitle(mode: ConnectionMode, method: String): String = when (mode.id) {
+    "aether" -> "WARP"
+    "mozilla", "lantern" -> if (method.length == 2) "Exit country chosen" else "Auto pick"
+    else -> mode.subtitle
 }
 
 internal fun testMethod(item: ProtocolItem, saved: String?): String = when (item.mode) {

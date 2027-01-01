@@ -37,103 +37,6 @@ import mobilebridge.Mobilebridge
 import org.json.JSONObject
 
 @Composable
-internal fun ProtocolList(
-    items: List<ProtocolItem>, selectedMode: String, selectedMethod: String, state: ProtocolsState,
-    scope: CoroutineScope, preferences: SharedPreferences, editable: Boolean,
-    onSelect: (ProtocolItem) -> Unit, onOpen: (ProtocolItem) -> Unit
-) {
-    val context = LocalContext.current
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ScreenTitle("Protocols", "Tap one to use it. The sliders open its settings.")
-        if (state.testingAll) {
-            Panel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(state.testingTitle, color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text("${state.testDone + 1} of ${state.testTotal} · ${state.elapsed} s",
-                            color = K.muted, fontSize = 13.sp)
-                    }
-                    TextButton(onClick = { state.skip() }, enabled = !state.skipping) {
-                        Text(if (state.skipping) "Skipping…" else "Skip")
-                    }
-                    TextButton(onClick = { state.stop() }) { Text("Stop") }
-                }
-                LinearProgressIndicator(
-                    progress = { if (state.testTotal > 0) state.testDone.toFloat() / state.testTotal else 0f },
-                    modifier = Modifier.fillMaxWidth(), color = K.cyan, trackColor = K.surfaceHigh
-                )
-                Note("One that does not answer in about a minute is passed over; Tor and Psiphon get a little longer. Open a protocol to give it a longer test.")
-            }
-        } else {
-            SecondaryButton("Test all protocols", { state.test(scope, context, preferences, items) },
-                Modifier.fillMaxWidth(), enabled = editable && !state.busy, icon = KIcons.Bolt)
-        }
-        if (!editable) Note("Disconnect to switch, test or tune protocols.")
-        for ((group, entries) in items.groupBy { it.group }) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(group.uppercase(), color = K.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.4.sp, modifier = Modifier.padding(start = 16.dp).semantics { heading() })
-                Panel(padding = 0.dp) {
-                    Column {
-                        entries.forEachIndexed { index, item ->
-                            if (index > 0) RowSeparator(52.dp)
-                            val selected = item.mode == selectedMode &&
-                                (item.mode != "aether" || item.method == selectedMethod)
-                            ProtocolRow(item, selected, state.results[item.id], state.testingId == item.id,
-                                editable, { onSelect(item) }, { onOpen(item) })
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProtocolRow(
-    item: ProtocolItem, selected: Boolean, result: TestResult?, testing: Boolean, editable: Boolean,
-    onSelect: () -> Unit, onOpen: () -> Unit
-) {
-    val colors = LocalNoirColors.current
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            Modifier.weight(1f).heightIn(min = 56.dp)
-                .selectable(selected = selected, role = if (editable) Role.RadioButton else Role.Button,
-                    onClick = if (editable) onSelect else onOpen)
-                .padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(Modifier.width(52.dp), contentAlignment = Alignment.Center) {
-                if (selected) Icon(KIcons.Check, null, tint = colors.accent, modifier = Modifier.size(22.dp))
-                else Box(Modifier.size(18.dp).border(1.5.dp, colors.textSecondary.copy(alpha = 0.45f), CircleShape))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(item.title, color = colors.textPrimary, fontSize = 17.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-                val closed = result?.takeIf { it.ok }?.closed.orEmpty()
-                Text(if (closed.isEmpty()) item.detail else "Not fully open: ${closed.joinToString(", ")}",
-                    color = if (closed.isEmpty()) colors.textSecondary else colors.probing,
-                    fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Spacer(Modifier.width(8.dp))
-            if (testing) {
-                CircularProgressIndicator(Modifier.size(16.dp), color = colors.accent, strokeWidth = 2.dp)
-            } else if (result != null) {
-                Text(result.badge, color = when {
-                    result.skipped -> colors.textSecondary
-                    result.timedOut || (result.ok && result.closed.isNotEmpty()) -> colors.probing
-                    result.ok -> colors.connected
-                    else -> colors.error
-                }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        IconButton(onClick = onOpen, modifier = Modifier.padding(end = 4.dp).size(48.dp)) {
-            Icon(KIcons.Tune, "${item.title} settings", tint = colors.accent, modifier = Modifier.size(20.dp))
-        }
-    }
-}
-
-@Composable
 internal fun ProtocolPage(
     item: ProtocolItem, selected: Boolean, state: ProtocolsState, scope: CoroutineScope,
     preferences: SharedPreferences, editable: Boolean, linkState: LinkState,
@@ -143,7 +46,7 @@ internal fun ProtocolPage(
 ) {
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        PageTitle(item.title, item.detail, "Protocols", onBack)
+        PageTitle(item.title, item.detail, "Servers", onBack)
         if (!editable) Note("Disconnect to change these settings.")
         if (selected) Note("Selected. Connect uses this protocol.", Tone.Good)
         else PrimaryButton("Use this protocol", onUse, enabled = editable && !state.busy)

@@ -1,6 +1,13 @@
 package com.nishef.ktest.ui.theme
 
 import android.os.Build
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
@@ -11,7 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
@@ -28,39 +34,48 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun Modifier.glassRim(shape: Shape): Modifier {
+fun rimBrush(): Brush {
     val colors = LocalNoirColors.current
-    return border(1.dp, Brush.verticalGradient(listOf(colors.rimTop, colors.rimBottom)), shape)
+    return Brush.linearGradient(
+        0f to colors.rimTop, 0.28f to colors.rimBottom, 0.72f to colors.rimBottom,
+        1f to colors.rimTop.copy(alpha = colors.rimTop.alpha * 0.6f)
+    )
 }
 
 @Composable
-fun Modifier.glassSurface(tint: Color, shape: Shape): Modifier {
+fun Modifier.glassRim(shape: Shape): Modifier = border(1.dp, rimBrush(), shape)
+
+@Composable
+fun Modifier.glassSurface(tint: Color, shape: Shape): Modifier = clip(shape).background(tint).border(1.dp, rimBrush(), shape)
+
+@Composable
+fun Modifier.groupedRow(first: Boolean, last: Boolean, radius: Dp = DesignTokens.radiusCard): Modifier {
     val colors = LocalNoirColors.current
-    val sheen = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = 0.18f), 0.5f to Color.White.copy(alpha = 0.02f), 1f to Color.White.copy(alpha = 0.07f)
-    )
-    return clip(shape)
-        .background(tint)
-        .background(sheen)
-        .border(1.dp, Brush.verticalGradient(listOf(colors.rimTop, colors.rimBottom, colors.rimTop.copy(alpha = colors.rimTop.alpha * 0.5f))), shape)
+    return drawWithCache {
+        val corner = radius.toPx()
+        val line = 1.dp.toPx()
+        val top = if (first) 0f else -2f * corner
+        val bottom = size.height + if (last) 0f else 2f * corner
+        val rim = Brush.verticalGradient(
+            listOf(if (first) colors.rimTop else colors.rimBottom, colors.rimBottom), 0f, size.height
+        )
+        onDrawBehind {
+            clipRect {
+                drawRoundRect(colors.card, Offset(0f, top), Size(size.width, bottom - top), CornerRadius(corner))
+                drawRoundRect(rim, Offset(line / 2f, top + line / 2f), Size(size.width - line, bottom - top - line),
+                    CornerRadius(corner - line / 2f), Stroke(line))
+            }
+        }
+    }.clip(RoundedCornerShape(
+        topStart = if (first) radius else 0.dp, topEnd = if (first) radius else 0.dp,
+        bottomStart = if (last) radius else 0.dp, bottomEnd = if (last) radius else 0.dp
+    ))
 }
 
 @Composable
 fun Modifier.ambientBackground(): Modifier {
     val colors = LocalNoirColors.current
-    return drawWithCache {
-        val glows = listOf(
-            Triple(colors.glowTop, Offset(size.width * 0.1f, size.height * 0.06f), size.width * 0.95f),
-            Triple(colors.glowSide, Offset(size.width, size.height * 0.4f), size.width * 0.85f),
-            Triple(colors.glowBottom, Offset(size.width * 0.1f, size.height * 0.9f), size.width * 0.95f)
-        ).map { (color, center, radius) ->
-            Brush.radialGradient(listOf(color, Color.Transparent), center, radius.coerceAtLeast(1f))
-        }
-        onDrawBehind {
-            drawRect(colors.canvas)
-            glows.forEach { drawRect(it) }
-        }
-    }
+    return drawBehind { drawRect(Brush.verticalGradient(0f to colors.canvasTop, 0.75f to colors.canvas)) }
 }
 
 fun Modifier.captureBackdrop(layer: GraphicsLayer): Modifier = drawWithContent {

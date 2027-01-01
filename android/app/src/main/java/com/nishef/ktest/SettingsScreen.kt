@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -34,16 +35,9 @@ import kotlinx.coroutines.withContext
 import mobilebridge.Mobilebridge
 import org.json.JSONObject
 
-internal class SettingsState(preferences: android.content.SharedPreferences) {
+internal class SettingsState {
     val identity = AetherIdentityState()
     val mtu = PathMtuState()
-    private val initial = ConnectionOptions.from(preferences.all)
-    var savedSocksPort by mutableStateOf(initial.socksPort.toString())
-    var savedHttpPort by mutableStateOf(initial.httpPort.toString())
-    var socksPort by mutableStateOf(savedSocksPort)
-    var httpPort by mutableStateOf(savedHttpPort)
-    var portError by mutableStateOf<String?>(null)
-    var portSaved by mutableStateOf(false)
     val connectionTaskBusy: Boolean get() = identity.busy || caBusy || mtu.busy
     var checkingUpdates by mutableStateOf(false)
     var update by mutableStateOf<UpdateInfo?>(null)
@@ -81,9 +75,10 @@ private val notices = listOf(
 internal fun SettingsScreen(
     s: SettingsState, scope: CoroutineScope, nativeLibraryDir: String,
     routeTargets: RouteTargetsState, targetsEditable: Boolean, canStart: () -> Boolean,
-    openUrl: (String) -> Unit,
-    page: SettingsPage?, onPage: (SettingsPage?) -> Unit,
+    openUrl: (String) -> Unit, onCopy: (String) -> Unit,
+    page: SettingsPage?, onPage: (SettingsPage?) -> Unit, onMozilla: () -> Unit,
     theme: AppTheme, onThemeChange: (AppTheme) -> Unit,
+    coverage: String, onCoverage: (String) -> Unit, connected: Boolean,
     destinationFamily: String, onDestinationFamily: (String) -> Unit, onProtocolValues: () -> Unit, bottomSpace: Dp
 ) {
     val context = LocalContext.current.applicationContext
@@ -103,27 +98,45 @@ internal fun SettingsScreen(
     key(page) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp, bottom = bottomSpace),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(if (page == null) 18.dp else 12.dp)
         ) {
             if (page == null) {
-                SettingsHome(saved, targetsEditable, theme, onThemeChange, destinationFamily, onDestinationFamily, onPage)
+                SettingsHome(saved, targetsEditable, coverage, onCoverage, openUrl, onPage, onMozilla)
             } else {
-                PageTitle(page.title, page.detail, "Settings") { onPage(null) }
-                if (!targetsEditable && page != SettingsPage.About && !s.mtu.busy) Note("Disconnect before changing these settings.")
+                PageTitle(page.title, "", page.parent?.title ?: "Settings") { onPage(page.parent) }
+                if (!targetsEditable && page.lockedWhileConnected && !s.mtu.busy) Note("Disconnect before changing these settings.")
                 when (page) {
+                    SettingsPage.Interface -> RowGroup {
+                        ChoiceRow("Theme", theme.name, listOf(AppTheme.Dark, AppTheme.Light, AppTheme.System).map {
+                            it.name to if (it == AppTheme.System) "Same as phone" else it.name
+                        }) { onThemeChange(AppTheme.valueOf(it)) }
+                    }
+                    SettingsPage.Tunnel -> RowGroup {
+                        ChoiceRow("IP version for websites", destinationFamily,
+                            listOf("both" to "IPv4 and IPv6", "ipv4" to "IPv4 only", "ipv6" to "IPv6 only"), targetsEditable,
+                            onPick = onDestinationFamily)
+                        GroupDivider()
+                        LinkRow("MTU test", "Finds the largest packet this network carries") { onPage(SettingsPage.Mtu) }
+                    }
+                    SettingsPage.Core -> CorePage(saved, coverage != "proxy", connected, preferences, onCopy) { onPage(it) }
+                    SettingsPage.Share -> SharePage(saved, connected, onCopy)
+                    SettingsPage.Mux -> MuxPage(saved.core)
+                    SettingsPage.Fragment -> FragmentPage(saved.core)
+                    SettingsPage.Testing -> TestingPage(preferences)
+                    SettingsPage.Log -> CoreLogPage(saved.core.logLevel, onCopy)
                     SettingsPage.Dns -> ManualDnsPanel(saved.dns, targetsEditable, canStart) { value ->
                         preferences.edit().putString("dns_override", value).apply()
                     }
                     SettingsPage.SplitApps -> SplitAppsPanel(saved, targetsEditable, canStart, preferences)
                     SettingsPage.RouteTargets -> RouteTargetsPanel(routeTargets, scope, privateDir, targetsEditable,
                         canStart, s.caReport?.optString("fingerprint").orEmpty())
-                    SettingsPage.ProxyPorts -> ProxyPortsPanel(s, preferences, targetsEditable, canStart)
                     SettingsPage.Mtu -> PathMtuPanel(s.mtu, scope, preferences, targetsEditable, canStart, onProtocolValues)
                     SettingsPage.Fronting -> FrontingPanel(s, scope, preferences, privateDir, routeTargets,
                         targetsEditable, canStart)
                     SettingsPage.Identities -> AetherIdentityBackupPanel(s.identity, scope, privateDir,
                         nativeLibraryDir, targetsEditable, canStart)
                     SettingsPage.About -> AboutPanels(s, scope, nativeLibraryDir, openUrl)
+                    SettingsPage.Tools -> Unit
                 }
             }
         }
@@ -132,80 +145,42 @@ internal fun SettingsScreen(
 
 @Composable
 private fun SettingsHome(
-    saved: ConnectionOptions, editable: Boolean, theme: AppTheme, onThemeChange: (AppTheme) -> Unit,
-    destinationFamily: String, onDestinationFamily: (String) -> Unit, onPage: (SettingsPage) -> Unit
+    saved: ConnectionOptions, editable: Boolean, coverage: String, onCoverage: (String) -> Unit,
+    openUrl: (String) -> Unit, onPage: (SettingsPage) -> Unit, onMozilla: () -> Unit
 ) {
-    ScreenTitle("Settings", "Applies to every protocol")
-    Panel {
-        SectionLabel("Appearance")
-        Segmented(AppTheme.entries.map { it.name to it.name }, theme.name, { onThemeChange(AppTheme.valueOf(it)) })
-        SectionLabel("IP version for websites")
-        Segmented(listOf("both" to "IPv4 + IPv6", "ipv4" to "IPv4", "ipv6" to "IPv6"), destinationFamily,
-            onDestinationFamily, enabled = editable)
+    Box(Modifier.padding(start = 4.dp)) { ScreenTitle("Settings", "") }
+    Row(
+        Modifier.fillMaxWidth().glassCard().clickable(role = Role.Button) { onPage(SettingsPage.About) }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AppMark(50.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("KTest", color = K.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text("Version ${BuildConfig.VERSION_NAME} · About", color = K.muted, fontSize = 13.sp)
+        }
+        Icon(KIcons.ChevronRight, null, tint = K.muted, modifier = Modifier.size(20.dp))
     }
-    Panel(padding = 4.dp) {
-        Column {
-            SettingsPage.entries.forEachIndexed { index, entry ->
-                if (index > 0) RowSeparator(58.dp)
-                val detail = when (entry) {
-                    SettingsPage.Dns -> saved.dns.ifBlank { "Automatic" }
-                    SettingsPage.ProxyPorts -> "SOCKS5 ${saved.socksPort} · HTTP ${saved.httpPort}"
-                    else -> entry.detail
-                }
-                SettingsDestinationRow(entry.title, detail, entry.icon, entry.tint) { onPage(entry) }
+    for (group in 0..2) RowGroup {
+        val pages = SettingsPage.entries.filter { it.group == group }
+        pages.forEachIndexed { index, entry ->
+            if (index > 0) GroupDivider(55.dp)
+            TileRow(entry.title, entry.icon, entry.tint,
+                if (entry == SettingsPage.Share) (if (saved.core.lan) "On" else "Off") else "") { onPage(entry) }
+            if (entry == SettingsPage.Interface) {
+                GroupDivider(55.dp)
+                ChoiceRow("Mode", normalizeCoverage(coverage), listOf("vpn" to "VPN", "proxy" to "Proxy only"), editable,
+                    leading = { ColorTile(KIcons.Power, Color(0xFF28B34B)) }, onPick = onCoverage)
+            }
+            if (entry == SettingsPage.Share) {
+                GroupDivider(55.dp)
+                TileRow("Mozilla", KIcons.Globe, Color(0xFFF2601D), onClick = onMozilla)
             }
         }
-    }
-}
-
-@Composable
-private fun ProxyPortsPanel(
-    s: SettingsState, preferences: android.content.SharedPreferences,
-    targetsEditable: Boolean, canStart: () -> Boolean
-) {
-    var savedSocksPort by s::savedSocksPort
-    var savedHttpPort by s::savedHttpPort
-    var socksPort by s::socksPort
-    var httpPort by s::httpPort
-    var portError by s::portError
-    var portSaved by s::portSaved
-    Panel {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            IconTile(KIcons.Route, K.cyan)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Local proxy ports", color = K.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text("Saved: SOCKS5 $savedSocksPort · HTTP $savedHttpPort", color = K.muted, fontSize = 12.sp)
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            KField(socksPort, { socksPort = it; portSaved = false }, "SOCKS5 port",
-                enabled = targetsEditable, mono = true, keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-            KField(httpPort, { httpPort = it; portSaved = false }, "HTTP port",
-                enabled = targetsEditable, mono = true, keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-            SecondaryButton("Save ports", {
-                if (!canStart()) return@SecondaryButton
-                val socks = socksPort.toIntOrNull()
-                val http = httpPort.toIntOrNull()
-                portError = when {
-                    socks == null || http == null || socks !in 1024..65535 || http !in 1024..65535 ->
-                        "Choose ports from 1024 to 65535."
-                    socks == http -> "SOCKS5 and HTTP ports must be different."
-                    else -> runCatching {
-                        preferences.edit().putInt("listener_socks_port", socks)
-                            .putInt("listener_http_port", http).apply()
-                        savedSocksPort = socks.toString()
-                        savedHttpPort = http.toString()
-                        socksPort = savedSocksPort
-                        httpPort = savedHttpPort
-                        portSaved = true
-                        null
-                    }.getOrElse { it.message ?: "Could not save ports" }
-                }
-            }, Modifier.fillMaxWidth(), enabled = targetsEditable && (socksPort != savedSocksPort || httpPort != savedHttpPort))
-            portError?.let { Note(it, Tone.Warn) }
-            if (portSaved) Note("Saved for the next connection.", Tone.Good)
+        if (group == 2) {
+            GroupDivider(55.dp)
+            TileRow("GitHub", KIcons.OpenInNew, Color(0xFF3A3A40)) { openUrl("https://github.com/Nishef1/ktest") }
         }
     }
 }

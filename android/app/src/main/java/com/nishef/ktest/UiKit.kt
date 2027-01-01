@@ -125,18 +125,32 @@ internal fun SectionLabel(text: String, color: Color = Color.Unspecified) {
 }
 
 @Composable
+internal fun RoundGlassButton(icon: ImageVector, label: String, onClick: () -> Unit, flip: Boolean = false) {
+    val colors = LocalNoirColors.current
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        Modifier.size(DesignTokens.touchTarget).pressSpring(interaction, 0.9f).glassSurface(colors.clearGlass, CircleShape)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, label, tint = colors.textPrimary,
+            modifier = Modifier.size(26.dp).graphicsLayer { rotationZ = if (flip) 180f else 0f })
+    }
+}
+
+@Composable
 internal fun PageTitle(title: String, subtitle: String, parent: String, onBack: () -> Unit) {
     val colors = LocalNoirColors.current
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack, modifier = Modifier.offset(x = (-12).dp).size(DesignTokens.touchTarget)) {
-            Icon(KIcons.ChevronRight, "Back to $parent", tint = colors.accent,
-                modifier = Modifier.size(28.dp).graphicsLayer { rotationZ = 180f })
+    Row(Modifier.padding(bottom = DesignTokens.space8), verticalAlignment = Alignment.CenterVertically) {
+        RoundGlassButton(KIcons.ChevronRight, "Back to $parent", onBack, flip = true)
+        Column(Modifier.weight(1f).padding(horizontal = DesignTokens.space8), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(title, color = colors.textPrimary, fontSize = DesignTokens.textButton, maxLines = 2,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+            if (subtitle.isNotBlank()) Text(subtitle, color = colors.textSecondary, fontSize = DesignTokens.textBodySmall,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
-        Column(Modifier.weight(1f).offset(x = (-10).dp)) {
-            Text(title, color = colors.textPrimary, fontSize = DesignTokens.textSheetTitle,
-                fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
-            if (subtitle.isNotBlank()) Text(subtitle, color = colors.textSecondary, fontSize = DesignTokens.textBodySmall)
-        }
+        Spacer(Modifier.width(DesignTokens.touchTarget))
     }
 }
 
@@ -252,23 +266,23 @@ internal fun SecondaryButton(
 }
 
 @Composable
-internal fun IosSwitch(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+internal fun IosSwitch(checked: Boolean, onChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val colors = LocalNoirColors.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val width by animateDpAsState(if (pressed && enabled) 32.dp else 27.dp, Motion.bouncy(0.3f), label = "switch-width")
+    val width by animateDpAsState(if (pressed && enabled) 42.dp else 37.dp, Motion.bouncy(0.3f), label = "switch-width")
     val travel by animateFloatAsState(if (checked) 1f else 0f, Motion.bouncy(0.36f), label = "switch-thumb")
     val track by animateColorAsState(if (checked) colors.toggle else colors.surface, Motion.smooth(), label = "switch-track")
     Box(
-        modifier.minimumInteractiveComponentSize()
-            .size(width = 51.dp, height = 31.dp)
+        (if (onChange == null) modifier else modifier.minimumInteractiveComponentSize())
+            .size(width = 63.dp, height = 28.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .clip(CircleShape).background(track)
-            .toggleable(value = checked, interactionSource = interaction, indication = null, enabled = enabled,
-                role = Role.Switch, onValueChange = onChange)
+            .then(if (onChange == null) Modifier else Modifier.toggleable(value = checked, interactionSource = interaction,
+                indication = null, enabled = enabled, role = Role.Switch, onValueChange = onChange))
     ) {
-        Box(Modifier.offset { IntOffset((2.dp + (47.dp - width) * travel).roundToPx(), 2.dp.roundToPx()) }
-            .size(width = width, height = 27.dp).shadow(3.dp, CircleShape).background(Color.White, CircleShape))
+        Box(Modifier.offset { IntOffset((2.dp + (59.dp - width) * travel).roundToPx(), 2.dp.roundToPx()) }
+            .size(width = width, height = 24.dp).shadow(3.dp, CircleShape).background(Color.White, CircleShape))
     }
 }
 

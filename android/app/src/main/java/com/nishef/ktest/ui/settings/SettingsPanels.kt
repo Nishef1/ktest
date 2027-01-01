@@ -33,14 +33,6 @@ internal fun PrivacyRow(icon: ImageVector, title: String, body: String) {
     }
 }
 
-@Composable
-internal fun AppMark(size: androidx.compose.ui.unit.Dp = 36.dp) {
-    Box(
-        Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(K.cyan),
-        contentAlignment = Alignment.Center
-    ) { Icon(KIcons.Power, null, tint = Color.White, modifier = Modifier.size(size * 0.56f)) }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ManualDnsPanel(saved: String, editable: Boolean, canStart: () -> Boolean, onSave: (String) -> Unit) {
@@ -77,26 +69,5 @@ internal fun ManualDnsPanel(saved: String, editable: Boolean, canStart: () -> Bo
         if (draft != saved) PrimaryButton("Save DNS", { save(draft) }, enabled = editable)
         error?.let { Note(it, Tone.Warn) }
         Note("In WARP, Psiphon and Tor modes, DNS goes through the tunnel. AdGuard blocks ads and has no unfiltered backup.")
-    }
-}
-
-@Composable
-internal fun SettingsDestinationRow(title: String, detail: String, icon: ImageVector, tint: Color, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(tint), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, color = K.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Text(detail, color = K.muted, fontSize = 12.sp, maxLines = 1, lineHeight = 16.sp,
-                overflow = TextOverflow.Ellipsis)
-        }
-        Icon(KIcons.ChevronRight, null, tint = K.faint, modifier = Modifier.size(18.dp))
     }
 }

@@ -17,6 +17,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.Alignment
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material3.Icon
+import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -29,6 +33,8 @@ internal data class ConnectionMode(
 )
 
 internal val nativeModes = setOf("aether", "tor", "psiphon")
+
+internal val serverMode = ConnectionMode(SERVER_MODE, "My servers", "Servers you added", true, "", "")
 
 internal val modes: List<ConnectionMode> by lazy {
     runCatching {
@@ -51,7 +57,7 @@ internal val modes: List<ConnectionMode> by lazy {
             }
             ConnectionMode(id, title, subtitle, item.getBoolean("available"),
                 item.optString("limitation"), item.optString("details"))
-        }
+        } + serverMode
     }.getOrElse {
         listOf(ConnectionMode("balanced", "Balanced", "Connection catalog unavailable", false,
             "Cannot read the Go engine's mode definitions.", ""))
@@ -71,7 +77,9 @@ internal fun ConnectScreen(
     routeReport: JSONObject?, checkingRoute: Boolean, onCheckRoute: () -> Unit,
     coverage: String, vpnActive: Boolean, vpnReport: JSONObject, ipv6RouteInstalled: Boolean,
     destinationFamily: String,
-    onCopy: (String) -> Unit, firstScreen: Dp, onPower: () -> Unit, controls: @Composable () -> Unit
+    onCopy: (String) -> Unit, firstScreen: Dp, onPower: () -> Unit,
+    serverTitle: String, serverSubtitle: String, serverPing: Long, blockedReason: String, shared: CoreOptions,
+    onServers: () -> Unit, onShare: () -> Unit
 ) {
     val locked = state == LinkState.Active || state == LinkState.Connecting || state == LinkState.Disconnecting || connectBlocked
     val verifiedExit = remember(exitReport) { runCatching { JSONObject(exitReport) }.getOrNull() }
@@ -81,28 +89,22 @@ internal fun ConnectScreen(
         "WARP".takeIf { preferences.getBoolean("fast_use_warp", true) },
         "Tor".takeIf { preferences.getBoolean("fast_use_tor", false) }
     ).joinToString(" or ").ifEmpty { null }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ConnectHero(
-            mode = activeMode,
-            state = state,
-            look = look,
-            countryCode = verifiedExit?.optString("country").orEmpty(),
-            rttMs = status.optLong("last_route_ms", 0L),
-            coverage = coverage,
-            servicePhase = servicePhase,
-            connectedAt = connectedAt,
-            connectBlocked = connectBlocked,
-            screenHeight = firstScreen,
-            onPower = onPower
-        ) {
-            Column {
-                AnimatedVisibility(error != null, enter = fadeIn(Motion.smooth()) + expandVertically(Motion.bouncy()),
-                    exit = fadeOut(Motion.smooth(0.2f)) + shrinkVertically(Motion.smooth())) {
-                    Column(Modifier.padding(bottom = 10.dp)) { Banner(error.orEmpty(), Tone.Danger, onDismissError) }
-                }
-                controls()
-            }
+    val traffic by ProxyService.traffic.collectAsStateWithLifecycle()
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.padding(start = 4.dp)) { ScreenTitle("KTest", "") }
+        AnimatedVisibility(error != null, enter = fadeIn(Motion.smooth()) + expandVertically(Motion.bouncy()),
+            exit = fadeOut(Motion.smooth(0.2f)) + shrinkVertically(Motion.smooth())) {
+            Banner(error.orEmpty(), Tone.Danger, onDismissError)
         }
+        val markHeight = (firstScreen - 430.dp).coerceIn(130.dp, 250.dp)
+        val slack = (firstScreen - markHeight - 400.dp).coerceIn(12.dp, 70.dp)
+        Column(Modifier.padding(top = slack * 0.55f, bottom = slack * 0.3f)) {
+            ConnectHero(serverTitle, state, look, coverage != "proxy", servicePhase, connectedAt, connectBlocked, markHeight, onPower)
+        }
+        if (blockedReason.isNotBlank() && !active) Note(blockedReason, Tone.Warn)
+        ServerCard(serverTitle, serverSubtitle, serverPing, locked, onServers)
+        TrafficCards(if (active) traffic else TrafficSample(traffic.down, traffic.up))
+        if (shared.lan) SharedCard(shared, active, onShare)
         if (activeMode.id == "sni-spoof") {
             Note("SNI Spoof keeps your ISP address. Only TCP is supported.", Tone.Warn)
         }
@@ -121,6 +123,29 @@ internal fun ConnectScreen(
             EndpointsPanel(status, onCopy)
         }
         if (coverage == "proxy") UsagePanel()
+    }
+}
+
+@Composable
+private fun SharedCard(shared: CoreOptions, active: Boolean, onOpen: () -> Unit) {
+    var address by remember { mutableStateOf("") }
+    WhileVisible {
+        while (true) {
+            address = withContext(Dispatchers.IO) { sharedAddresses().firstOrNull().orEmpty() }
+            delay(5_000L)
+        }
+    }
+    Panel(onClick = onOpen) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ColorTile(KIcons.Share, androidx.compose.ui.graphics.Color(0xFF28B34B))
+            Spacer(Modifier.width(13.dp))
+            Column(Modifier.weight(1f)) {
+                Text(if (active) "Sharing with this network" else "Sharing starts when you connect", color = K.text, fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium)
+                Text(if (address.isBlank()) "No Wi-Fi or hotspot" else "$address:${shared.lanPort}", color = K.muted, fontSize = 14.sp)
+            }
+            Icon(KIcons.ChevronRight, null, tint = K.muted, modifier = Modifier.size(20.dp))
+        }
     }
 }
 

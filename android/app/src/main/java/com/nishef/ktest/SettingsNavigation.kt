@@ -4,43 +4,30 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 
 internal const val TAB_CONNECT = 0
-internal const val TAB_PROTOCOLS = 1
-internal const val TAB_TOOLS = 2
+internal const val TAB_SERVERS = 1
+internal const val TAB_SUBSCRIPTIONS = 2
 internal const val TAB_SETTINGS = 3
 
-internal val appTabLabels = listOf("Connect", "Protocols", "Tools", "Settings")
+internal val appTabLabels = listOf("Home", "Servers", "Subscriptions", "Settings")
 
-internal enum class SettingsPage(val title: String, val detail: String) {
-    SplitApps("Split tunneling", "Apps and sites that skip the VPN"),
-    RouteTargets("Route targets", "Sites KTest checks and favors"),
-    Dns("DNS", "Resolver and ad blocking"),
-    Mtu("MTU test", "Largest packet this network carries"),
-    ProxyPorts("Local proxy ports", "SOCKS5 and HTTP"),
-    Fronting("Domain fronting", "Local certificate, browsers only"),
-    Identities("WARP identities", "Registration, backup and restore"),
-    About("About", "Updates, core integrity, privacy and licenses");
-
-    val icon: ImageVector
-        get() = when (this) {
-            SplitApps -> KIcons.Route
-            RouteTargets -> KIcons.Target
-            ProxyPorts -> KIcons.Ethernet
-            Dns -> KIcons.Globe
-            Mtu -> KIcons.Tune
-            Fronting -> KIcons.Key
-            Identities -> KIcons.Person
-            About -> KIcons.Info
-        }
-
-    val tint: Color
-        get() = when (this) {
-            SplitApps -> Color(0xFF007AFF)
-            RouteTargets -> Color(0xFF34A853)
-            Dns -> Color(0xFF5856D6)
-            ProxyPorts -> Color(0xFFE8810C)
-            Mtu -> Color(0xFFD6336C)
-            Fronting -> Color(0xFFAF52DE)
-            Identities -> Color(0xFF12879E)
-            About -> Color(0xFF8E8E93)
-        }
+internal enum class SettingsPage(
+    val title: String, val icon: ImageVector, val tint: Color, val group: Int, val parent: SettingsPage? = null,
+    val lockedWhileConnected: Boolean = false
+) {
+    Interface("Interface", KIcons.Paint, Color(0xFF1AA9C9), 0),
+    Tunnel("VPN and tunnel", KIcons.Shield, Color(0xFF0A7BFF), 0, lockedWhileConnected = true),
+    Core("Core and local proxy", KIcons.Chip, Color(0xFF5E5CE6), 0),
+    Share("Share internet", KIcons.Share, Color(0xFF28B34B), 0),
+    SplitApps("Routing and apps", KIcons.Route, Color(0xFFF08A0B), 0, lockedWhileConnected = true),
+    RouteTargets("Route targets", KIcons.Target, Color(0xFFD6336C), 0, lockedWhileConnected = true),
+    Fronting("Domain fronting", KIcons.Key, Color(0xFFAF52DE), 0, lockedWhileConnected = true),
+    Mux("Multiplexing", KIcons.Layers, Color(0xFF12A594), 1),
+    Fragment("TLS fragmenting", KIcons.Cut, Color(0xFFD9A400), 1),
+    Testing("Testing and updates", KIcons.Bolt, Color(0xFF0A7BFF), 1),
+    Identities("WARP identities", KIcons.Person, Color(0xFF12879E), 1, lockedWhileConnected = true),
+    Tools("Network tools", KIcons.Wrench, Color(0xFF6E6E78), 2),
+    About("About", KIcons.Info, Color(0xFF8E8E93), 2),
+    Dns("Remote DNS", KIcons.Globe, Color(0xFF5856D6), -1, Core, lockedWhileConnected = true),
+    Log("Core log", KIcons.Info, Color(0xFF8E8E93), -1, Core),
+    Mtu("MTU test", KIcons.Tune, Color(0xFFD6336C), -1, Tunnel, lockedWhileConnected = true)
 }

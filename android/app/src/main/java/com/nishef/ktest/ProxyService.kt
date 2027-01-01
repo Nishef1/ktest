@@ -389,7 +389,7 @@ class ProxyService : Service() {
                                     watchBalancedNetwork(net.networkHandle)
                                     Mobilebridge.startAndroidSNISpoofProxy(method,
                                         applicationInfo.nativeLibraryDir, filesDir.canonicalPath)
-                                } else if (mode in listOf("aether", "tor", "psiphon", "lantern", "mozilla") &&
+                                } else if (mode in listOf("aether", "tor", "psiphon", "lantern", "mozilla", "server") &&
                                     (mode != "aether" || upstream.isBlank())) {
                                     runCatching {
                                         getSystemService(ConnectivityManager::class.java).activeNetwork

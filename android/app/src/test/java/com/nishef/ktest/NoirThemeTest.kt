@@ -11,12 +11,12 @@ import org.junit.Test
 class NoirThemeTest {
 
     @Test
-    fun fromPrefKeepsOldChoicesAndFollowsSystemOtherwise() {
+    fun fromPrefKeepsOldChoicesAndIsDarkOtherwise() {
         assertEquals(AppTheme.Dark, AppTheme.fromPref("noir"))
         assertEquals(AppTheme.Dark, AppTheme.fromPref(" Dark "))
         assertEquals(AppTheme.Light, AppTheme.fromPref("LIGHT"))
         for (value in listOf(null, "", "glass", "sepia")) {
-            assertEquals(AppTheme.System, AppTheme.fromPref(value))
+            assertEquals(AppTheme.Dark, AppTheme.fromPref(value))
         }
         for (theme in AppTheme.entries) {
             assertEquals(theme, AppTheme.fromPref(theme.prefValue))

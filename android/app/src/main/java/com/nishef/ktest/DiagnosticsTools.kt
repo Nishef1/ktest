@@ -113,7 +113,7 @@ internal fun CoroutineScope.runTool(
 
 @Composable
 internal fun ToolsScreen(s: ToolsState, page: String, scope: CoroutineScope, onCopy: (String) -> Unit,
-                         offlineAllowed: Boolean, scanAllowed: Boolean, canStart: () -> Boolean) {
+                         offlineAllowed: Boolean, scanAllowed: Boolean, canStart: () -> Boolean, onBack: () -> Unit) {
     val items = listOf(
         ToolTileSpec("diagnose", KIcons.Globe, "Diagnosis",
             busy = s.diagBusy, hasResult = s.diagReport != null, failed = s.diagError != null,
@@ -139,9 +139,9 @@ internal fun ToolsScreen(s: ToolsState, page: String, scope: CoroutineScope, onC
     val active = items.firstOrNull { it.id == page }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (active != null) {
-            PageTitle(active.title, active.subtitle, "Tools") { s.expanded = null }
+            PageTitle(active.title, active.subtitle, "Network tools") { s.expanded = null }
         } else {
-            ScreenTitle("Tools", "Check what this network blocks.")
+            PageTitle("Network tools", "Check what this network blocks", "Settings", onBack)
         }
         if (!offlineAllowed) Note("Disconnect or finish the active task before running diagnostics.", Tone.Warn)
         if (active != null) {

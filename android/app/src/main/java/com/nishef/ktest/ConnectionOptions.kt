@@ -32,7 +32,8 @@ internal data class ConnectionOptions(
     val splitBlockedCIDRs: String = "",
     val mozillaViaFast: Boolean = false,
     val fastWarp: Boolean = true,
-    val fastTor: Boolean = false
+    val fastTor: Boolean = false,
+    val core: CoreOptions = CoreOptions()
 ) {
     companion object {
         const val DEFAULT_DNS = "94.140.14.14:53"
@@ -80,7 +81,8 @@ internal data class ConnectionOptions(
                 splitBlockedCIDRs = string("split_block_cidrs", ""),
                 mozillaViaFast = flag("mozilla_via_fast", false),
                 fastWarp = flag("fast_use_warp", true),
-                fastTor = flag("fast_use_tor", false)
+                fastTor = flag("fast_use_tor", false),
+                core = CoreOptions.parse(values[CoreOptions.PREFERENCE] as? String)
             )
         }
     }
@@ -95,6 +97,7 @@ internal data class ConnectionOptions(
     /** Used only before starting an offline measurement or connection. Do not
      * silently overwrite saved values or inherit stale native globals on error. */
     fun applyToBridge(family: String, vpn: Boolean = false, mode: String = "") {
+        Mobilebridge.configureCore(core.json(), if (core.trustDevice) userCertificates() else "")
         Mobilebridge.setWholeDevice(vpn)
         Mobilebridge.setFastExit(fastWarp)
         Mobilebridge.setFastTor(fastTor)
