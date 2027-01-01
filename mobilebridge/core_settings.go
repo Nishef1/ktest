@@ -148,7 +148,9 @@ func startListeners(ctx context.Context, proxy *smartproxy.Proxy, android bool, 
 			shared.User, shared.Password = settings.LANUser, settings.LANPassword
 		}
 		address := net.JoinHostPort("0.0.0.0", strconv.Itoa(settings.LANPort))
-		if out.lan, err = session.StartSOCKS(address, shared); err != nil {
+		if out.lan, err = session.StartShared(address, "LAN sharing", func(ctx context.Context, l net.Listener) error {
+			return serveLAN(ctx, proxy, l, session.SOCKS.Addr().String(), shared)
+		}); err != nil {
 			out.lanError = listenerError("LAN sharing", address, err).Error()
 			corelog.Add("error", "lan", out.lanError)
 		}

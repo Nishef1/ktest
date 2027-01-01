@@ -1,0 +1,712 @@
+package mobilebridge
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Nishef1/ktest/internal/connectiondns"
+	"github.com/Nishef1/ktest/internal/corelog"
+	"github.com/Nishef1/ktest/internal/coreprocess"
+	"github.com/Nishef1/ktest/internal/coresettings"
+	"github.com/Nishef1/ktest/internal/serverlist"
+	"github.com/Nishef1/ktest/internal/sockswire"
+	"github.com/Nishef1/ktest/internal/xraycfg"
+)
+
+const (
+	serverBatch   = 16
+	serverTimeout = 8 * time.Second
+)
+
+var (
+	serversMu      sync.Mutex
+	serverPingsMu  sync.Mutex
+	serverPings    = map[string]int64{}
+	serverTestMu   sync.Mutex
+	serverTestStop context.CancelFunc
+
+	serverCoreBinary = func(nativeDir string) (string, error) { return xraycfg.AndroidBinary(nativeDir, runtime.GOARCH) }
+)
+
+type serverView struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Country string `json:"country,omitempty"`
+	Detail  string `json:"detail"`
+	Address string `json:"address"`
+}
+
+type groupView struct {
+	ID      string       `json:"id"`
+	Name    string       `json:"name"`
+	URL     string       `json:"url,omitempty"`
+	Updated int64        `json:"updated,omitempty"`
+	Skipped int          `json:"skipped,omitempty"`
+	Servers []serverView `json:"servers"`
+}
+
+type serverChange struct {
+	Group   string `json:"group"`
+	Name    string `json:"name"`
+	Added   int    `json:"added"`
+	Total   int    `json:"total"`
+	Skipped int    `json:"skipped"`
+}
+
+type serverPing struct {
+	ID    string `json:"id"`
+	MS    int64  `json:"ms"`
+	Error string `json:"error,omitempty"`
+}
+
+func CustomServersSupported(nativeDir string) bool {
+	_, err := serverCoreBinary(nativeDir)
+	return err == nil
+}
+
+func ServerGroups(privateDir string) (string, error) {
+	serversMu.Lock()
+	list, err := serverlist.Load(privateDir)
+	serversMu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	views := make([]groupView, 0, len(list.Groups))
+	for _, group := range list.Groups {
+		view := groupView{ID: group.ID, Name: group.Name, URL: group.URL, Updated: group.Updated, Skipped: group.Skipped, Servers: []serverView{}}
+		for _, server := range group.Servers() {
+			view.Servers = append(view.Servers, serverView{ID: server.ID, Name: server.Title(), Country: server.Country(), Detail: server.Detail(), Address: server.Address})
+		}
+		views = append(views, view)
+	}
+	raw, err := json.Marshal(views)
+	return string(raw), err
+}
+
+func changeServers(privateDir string, change func(*serverlist.List) error) error {
+	if !realPrivateDirectory(privateDir) {
+		return errors.New("servers need an app-private directory")
+	}
+	serversMu.Lock()
+	defer serversMu.Unlock()
+	list, err := serverlist.Load(privateDir)
+	if err != nil {
+		return err
+	}
+	if err := change(&list); err != nil {
+		return err
+	}
+	return list.Save(privateDir)
+}
+
+func AddServers(privateDir, text, name, groupID string) (string, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return "", errors.New("paste a subscription link or one or more server links first")
+	}
+	lower := strings.ToLower(text)
+	if (strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://")) && !strings.ContainsAny(text, "\r\n\t ") {
+		return addSubscription(privateDir, text, name)
+	}
+	servers, skipped := serverlist.ParseList(text)
+	if len(servers) == 0 {
+		if _, err := serverlist.ParseLink(text); err != nil && !strings.ContainsAny(text, "\r\n") {
+			return "", err
+		}
+		return "", errors.New("no usable server link was found in this text")
+	}
+	change := serverChange{Skipped: skipped}
+	err := changeServers(privateDir, func(list *serverlist.List) error {
+		if groupID == "" {
+			groupID = serverlist.ManualGroup
+		}
+		group := list.Find(groupID)
+		if group == nil {
+			if groupID != serverlist.ManualGroup {
+				return errors.New("this group no longer exists")
+			}
+			list.Groups = append(list.Groups, serverlist.Group{ID: serverlist.ManualGroup, Name: "My servers", Links: []string{}})
+			group = list.Find(groupID)
+		}
+		if group.URL != "" {
+			return errors.New("an update would remove servers added to a subscription; choose another group")
+		}
+		change.Added = group.Add(servers)
+		change.Group, change.Name, change.Total = group.ID, group.Name, len(group.Links)
+		return nil
+	})
+	return encodeChange(change, err)
+}
+
+func encodeChange(change serverChange, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+	raw, err := json.Marshal(change)
+	return string(raw), err
+}
+
+func addSubscription(privateDir, rawURL, name string) (string, error) {
+	rawURL, err := serverlist.CheckURL(rawURL)
+	if err != nil {
+		return "", err
+	}
+	serversMu.Lock()
+	list, err := serverlist.Load(privateDir)
+	serversMu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	for _, group := range list.Groups {
+		if group.URL == rawURL {
+			return UpdateSubscription(privateDir, group.ID)
+		}
+	}
+	fetched, err := fetchSubscription(rawURL)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(name) == "" {
+		name = fetched.Name
+	}
+	group, err := serverlist.NewGroup(name, rawURL)
+	if err != nil {
+		return "", err
+	}
+	group.Replace(fetched.Servers, fetched.Skipped, time.Now())
+	err = changeServers(privateDir, func(list *serverlist.List) error {
+		list.Groups = append(list.Groups, group)
+		return nil
+	})
+	return encodeChange(serverChange{Group: group.ID, Name: group.Name, Added: len(group.Links), Total: len(group.Links), Skipped: group.Skipped}, err)
+}
+
+func UpdateSubscription(privateDir, groupID string) (string, error) {
+	serversMu.Lock()
+	list, err := serverlist.Load(privateDir)
+	serversMu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	group := list.Find(groupID)
+	if group == nil || group.URL == "" {
+		return "", errors.New("this subscription no longer exists")
+	}
+	fetched, err := fetchSubscription(group.URL)
+	if err != nil {
+		return "", err
+	}
+	var change serverChange
+	err = changeServers(privateDir, func(list *serverlist.List) error {
+		group := list.Find(groupID)
+		if group == nil {
+			return errors.New("this subscription no longer exists")
+		}
+		old := *group
+		group.Replace(fetched.Servers, fetched.Skipped, time.Now())
+		change = serverChange{Group: group.ID, Name: group.Name, Added: old.Add(fetched.Servers), Total: len(group.Links), Skipped: group.Skipped}
+		return nil
+	})
+	return encodeChange(change, err)
+}
+
+func AddServerGroup(privateDir, name string) (string, error) {
+	group, err := serverlist.NewGroup(name, "")
+	if err != nil {
+		return "", err
+	}
+	return group.ID, changeServers(privateDir, func(list *serverlist.List) error {
+		list.Groups = append(list.Groups, group)
+		return nil
+	})
+}
+
+func RenameServerGroup(privateDir, groupID, name string) error {
+	named, err := serverlist.NewGroup(name, "")
+	if err != nil {
+		return err
+	}
+	return changeServers(privateDir, func(list *serverlist.List) error {
+		group := list.Find(groupID)
+		if group == nil {
+			return errors.New("this group no longer exists")
+		}
+		group.Name = named.Name
+		return nil
+	})
+}
+
+func DeleteServerGroup(privateDir, groupID string) error {
+	return changeServers(privateDir, func(list *serverlist.List) error {
+		if !list.Remove(groupID) {
+			return errors.New("this group no longer exists")
+		}
+		return nil
+	})
+}
+
+func DeleteServer(privateDir, groupID, serverID string) error {
+	return changeServers(privateDir, func(list *serverlist.List) error {
+		if !list.RemoveServer(groupID, serverID) {
+			return errors.New("this server no longer exists")
+		}
+		return nil
+	})
+}
+
+func ServerLink(privateDir, serverID string) (string, error) {
+	serversMu.Lock()
+	defer serversMu.Unlock()
+	list, err := serverlist.Load(privateDir)
+	if err != nil {
+		return "", err
+	}
+	server, ok := list.Server(serverID)
+	if !ok {
+		return "", errors.New("this server no longer exists")
+	}
+	return server.Link, nil
+}
+
+func fetchSubscription(rawURL string) (serverlist.Fetched, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	proxyMu.Lock()
+	through := ""
+	if activeProxy != nil && activeProxy.socks != nil {
+		through = activeProxy.socks.Addr().String()
+	}
+	proxyMu.Unlock()
+	if through != "" {
+		attempt, stop := context.WithTimeout(ctx, 20*time.Second)
+		fetched, err := serverlist.Fetch(attempt, rawURL, func(ctx context.Context, _, address string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(address)
+			if err != nil {
+				return nil, err
+			}
+			return sockswire.Dial(ctx, through, host, port, 12*time.Second)
+		}, connectiondns.Roots())
+		stop()
+		if err == nil {
+			return fetched, nil
+		}
+	}
+	return serverlist.Fetch(ctx, rawURL, dialResolved, connectiondns.Roots())
+}
+
+func serverAddresses(ctx context.Context, host string) []netip.Addr {
+	if net.ParseIP(host) != nil {
+		return nil
+	}
+	hosts, err := coresettings.ParseHosts(currentCoreSettings().Hosts)
+	if err == nil {
+		if mapped := hosts.Find(host); len(mapped) > 0 {
+			return mapped
+		}
+	}
+	four, six, err := connectiondns.MobileResolversPolicy("balanced", "", currentDNSOverride(), false)
+	if err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	found := make([][]string, 2)
+	var wg sync.WaitGroup
+	wg.Go(func() { found[0], _ = four(ctx, host) })
+	wg.Go(func() {
+		short, stop := context.WithTimeout(ctx, 2*time.Second)
+		defer stop()
+		found[1], _ = six(short, host)
+	})
+	wg.Wait()
+	var out []netip.Addr
+	for _, family := range found {
+		for _, text := range family {
+			if address, err := netip.ParseAddr(text); err == nil {
+				out = append(out, address)
+			}
+		}
+	}
+	return out
+}
+
+func dialResolved(ctx context.Context, network, address string) (net.Conn, error) {
+	dialer := &net.Dialer{Timeout: 8 * time.Second}
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	var last error
+	for _, found := range serverAddresses(ctx, host) {
+		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(found.String(), port))
+		if err == nil {
+			return conn, nil
+		}
+		last = err
+	}
+	if last != nil {
+		return nil, last
+	}
+	return dialer.DialContext(ctx, network, address)
+}
+
+func serverOptions(ctx context.Context, servers []serverlist.Server) serverlist.Options {
+	settings := currentCoreSettings()
+	o := serverlist.Options{
+		LogLevel: settings.LogLevel, Sniffing: settings.Sniffing, RouteOnly: settings.RouteOnly,
+		DNS: serverDNS(settings.DirectServer()), ReplaceAddress: settings.DomainResolution == coresettings.ResolveReplace,
+		Mux: settings.Mux, MuxConcurrency: settings.MuxConcurrency, Fragment: settings.Fragment,
+		FragmentPackets: settings.FragmentPackets, FragmentLength: settings.FragmentLength, FragmentInterval: settings.FragmentInterval,
+		Addresses: map[string][]netip.Addr{},
+	}
+	if settings.DomainResolution == coresettings.ResolveNone {
+		return o
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	seen := map[string]bool{}
+	for _, server := range servers {
+		if seen[server.Address] {
+			continue
+		}
+		seen[server.Address] = true
+		wg.Go(func() {
+			if addresses := serverAddresses(ctx, server.Address); len(addresses) > 0 {
+				mu.Lock()
+				o.Addresses[server.Address] = addresses
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	return o
+}
+
+func serverDNS(direct string) []string {
+	fallback := []string{"https+local://1.1.1.1/dns-query", "https+local://8.8.8.8/dns-query"}
+	if direct == "" {
+		return fallback
+	}
+	if u, err := url.Parse(direct); err == nil && u.Scheme == "https" {
+		u.Scheme = "https+local"
+		return append([]string{u.String()}, fallback...)
+	}
+	return append([]string{"tcp+local://" + direct}, fallback...)
+}
+
+type serverCore struct {
+	ports []int
+	done  chan struct{}
+	stop  context.CancelFunc
+	err   error
+}
+
+func localPorts(count int) ([]int, error) {
+	ports := make([]int, count)
+	for i := range ports {
+		listener, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			return nil, err
+		}
+		defer listener.Close()
+		ports[i] = listener.Addr().(*net.TCPAddr).Port
+	}
+	return ports, nil
+}
+
+func startServerCore(ctx context.Context, nativeDir, privateDir string, servers []serverlist.Server) (*serverCore, error) {
+	if !realPrivateDirectory(privateDir) {
+		return nil, errors.New("custom servers need an app-private directory")
+	}
+	binary, err := serverCoreBinary(nativeDir)
+	if err != nil {
+		return nil, err
+	}
+	ports, err := localPorts(len(servers))
+	if err != nil {
+		return nil, err
+	}
+	payload, err := serverlist.Config(servers, ports, serverOptions(ctx, servers))
+	if err != nil {
+		return nil, err
+	}
+	stateDir := filepath.Join(privateDir, "xray")
+	if err := os.MkdirAll(stateDir, 0700); err != nil {
+		return nil, err
+	}
+	config, err := privateFile(stateDir, "server-*.json", payload)
+	if err != nil {
+		return nil, err
+	}
+	environment := os.Environ()
+	certificates := ""
+	if extra := currentDeviceCAs(); extra != "" {
+		if certificates, err = privateFile(stateDir, "ca-*.pem", []byte(extra)); err != nil {
+			_ = os.Remove(config)
+			return nil, err
+		}
+		environment = append(environment, "SSL_CERT_FILE="+certificates)
+	}
+	runCtx, cancel := context.WithCancel(context.Background())
+	core := &serverCore{ports: ports, done: make(chan struct{}), stop: cancel}
+	tail := newTailBuffer(1024)
+	command := coreprocess.Command(runCtx, binary, "run", "-c", config)
+	command.Env = environment
+	command.Stdout = io.MultiWriter(tail, &corelog.Writer{})
+	command.Stderr = command.Stdout
+	go func() {
+		defer close(core.done)
+		defer func() {
+			_ = os.Remove(config)
+			if certificates != "" {
+				_ = os.Remove(certificates)
+			}
+		}()
+		err := coreprocess.Run(command)
+		if runCtx.Err() != nil {
+			return
+		}
+		core.err = errors.New("the server core stopped")
+		if text := lastReason(tail.String()); text != "" {
+			core.err = errors.New(text)
+		} else if err != nil {
+			core.err = fmt.Errorf("the server core stopped: %w", err)
+		}
+	}()
+	ready, finish := context.WithTimeout(ctx, 6*time.Second)
+	defer finish()
+	for {
+		conn, err := (&net.Dialer{Timeout: 300 * time.Millisecond}).DialContext(ready, "tcp4", core.address(len(ports)-1))
+		if err == nil {
+			_ = conn.Close()
+			return core, nil
+		}
+		select {
+		case <-core.done:
+			return nil, core.err
+		case <-ready.Done():
+			core.close()
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, errors.New("the server core did not start in time")
+		case <-time.After(40 * time.Millisecond):
+		}
+	}
+}
+
+func lastReason(log string) string {
+	lines := strings.Split(strings.TrimSpace(log), "\n")
+	last := strings.TrimSpace(lines[len(lines)-1])
+	if !strings.HasPrefix(last, "Failed to start") {
+		return ""
+	}
+	parts := strings.Split(last, " > ")
+	return "the server core refused this server: " + parts[len(parts)-1]
+}
+
+func privateFile(dir, pattern string, data []byte) (string, error) {
+	file, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", err
+	}
+	_, writeErr := file.Write(data)
+	if err := errors.Join(file.Chmod(0600), writeErr, file.Close()); err != nil {
+		_ = os.Remove(file.Name())
+		return "", err
+	}
+	return file.Name(), nil
+}
+
+func (c *serverCore) address(i int) string {
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(c.ports[i]))
+}
+
+func (c *serverCore) close() {
+	c.stop()
+	<-c.done
+}
+
+func measureServers(ctx context.Context, nativeDir, privateDir string, servers []serverlist.Server) []serverPing {
+	results := make([]serverPing, len(servers))
+	core, err := startServerCore(ctx, nativeDir, privateDir, servers)
+	if err != nil {
+		if len(servers) > 1 && ctx.Err() == nil {
+			middle := len(servers) / 2
+			return append(measureServers(ctx, nativeDir, privateDir, servers[:middle]), measureServers(ctx, nativeDir, privateDir, servers[middle:])...)
+		}
+		for i, server := range servers {
+			results[i] = serverPing{ID: server.ID, MS: -1, Error: err.Error()}
+		}
+		return results
+	}
+	defer core.close()
+	var wg sync.WaitGroup
+	for i, server := range servers {
+		wg.Go(func() {
+			results[i] = serverPing{ID: server.ID, MS: -1, Error: "Timeout"}
+			for range 2 {
+				bounded, cancel := context.WithTimeout(ctx, serverTimeout)
+				elapsed, _, err := probeHTTPSThroughSOCKS(bounded, core.address(i), realVerifyURL, nil)
+				cancel()
+				if err == nil {
+					results[i] = serverPing{ID: server.ID, MS: max(1, elapsed.Milliseconds())}
+					break
+				}
+				if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
+					break
+				}
+			}
+			serverPingsMu.Lock()
+			serverPings[server.ID] = results[i].MS
+			serverPingsMu.Unlock()
+		})
+	}
+	wg.Wait()
+	return results
+}
+
+func TestServers(nativeDir, privateDir, serverIDs string) (string, error) {
+	ids := strings.FieldsFunc(serverIDs, func(r rune) bool { return r == ',' })
+	if len(ids) == 0 || len(ids) > serverBatch {
+		return "", fmt.Errorf("test 1 to %d servers at once", serverBatch)
+	}
+	serversMu.Lock()
+	list, err := serverlist.Load(privateDir)
+	serversMu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	var servers []serverlist.Server
+	for _, id := range ids {
+		if server, ok := list.Server(id); ok {
+			servers = append(servers, server)
+		}
+	}
+	if len(servers) == 0 {
+		return "", errors.New("these servers no longer exist")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	serverTestMu.Lock()
+	if serverTestStop != nil {
+		serverTestMu.Unlock()
+		return "", errors.New("a server test is already running")
+	}
+	serverTestStop = cancel
+	serverTestMu.Unlock()
+	defer func() {
+		serverTestMu.Lock()
+		serverTestStop = nil
+		serverTestMu.Unlock()
+	}()
+	results := measureServers(ctx, nativeDir, privateDir, servers)
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return "", errors.New("the server test was stopped")
+	}
+	raw, err := json.Marshal(results)
+	return string(raw), err
+}
+
+func CancelServerTests() {
+	serverTestMu.Lock()
+	defer serverTestMu.Unlock()
+	if serverTestStop != nil {
+		serverTestStop()
+	}
+}
+
+func pickServer(ctx context.Context, nativeDir, privateDir string, list serverlist.List, groupID string) (serverlist.Server, error) {
+	var candidates []serverlist.Server
+	seen := map[string]bool{}
+	for _, group := range list.Groups {
+		if groupID != "" && group.ID != groupID {
+			continue
+		}
+		for _, server := range group.Servers() {
+			if !seen[server.ID] {
+				seen[server.ID] = true
+				candidates = append(candidates, server)
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		return serverlist.Server{}, errors.New("add a subscription or a server first")
+	}
+	serverPingsMu.Lock()
+	rank := make(map[string]int64, len(candidates))
+	for _, server := range candidates {
+		ping, known := serverPings[server.ID]
+		switch {
+		case !known:
+			rank[server.ID] = 1 << 30
+		case ping < 0:
+			rank[server.ID] = 1 << 31
+		default:
+			rank[server.ID] = ping
+		}
+	}
+	serverPingsMu.Unlock()
+	sort.SliceStable(candidates, func(a, b int) bool { return rank[candidates[a].ID] < rank[candidates[b].ID] })
+	for start := 0; start < len(candidates) && ctx.Err() == nil; start += serverBatch {
+		batch := candidates[start:min(start+serverBatch, len(candidates))]
+		best := -1
+		results := measureServers(ctx, nativeDir, privateDir, batch)
+		for i, result := range results {
+			if result.MS > 0 && (best < 0 || result.MS < results[best].MS) {
+				best = i
+			}
+		}
+		if best >= 0 {
+			return batch[best], nil
+		}
+	}
+	return serverlist.Server{}, errors.New("none of the tested servers answered")
+}
+
+func launchServerManaged(ctx context.Context, opts nativeOptions) (*nativeCore, error) {
+	serversMu.Lock()
+	list, err := serverlist.Load(opts.privateDir)
+	serversMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	server, ok := list.Server(opts.method)
+	if groupID, automatic := strings.CutPrefix(opts.method, "auto"); automatic || opts.method == "" {
+		setNativeStartupDetail("server", "Looking for the fastest server")
+		picking, cancel := context.WithTimeout(ctx, 50*time.Second)
+		server, err = pickServer(picking, opts.libraryDir, opts.privateDir, list, strings.TrimPrefix(groupID, ":"))
+		cancel()
+		if err != nil {
+			return nil, err
+		}
+	} else if !ok {
+		return nil, errors.New("the selected server no longer exists; choose another one")
+	}
+	setNativeStartupDetail("server", "Connecting to "+server.Title())
+	core, err := startServerCore(ctx, opts.libraryDir, opts.privateDir, []serverlist.Server{server})
+	if err != nil {
+		return nil, err
+	}
+	managed := &nativeCore{address: core.address(0), method: server.ID, tlsSummary: server.Detail(), cancel: core.stop, done: make(chan struct{})}
+	go func() {
+		<-core.done
+		managed.err = core.err
+		close(managed.done)
+	}()
+	return managed, nil
+}

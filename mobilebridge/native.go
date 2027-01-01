@@ -81,8 +81,8 @@ type nativeCore struct {
 }
 
 func StartNativeProxy(mode, method, libraryDir, stateDir string) (string, error) {
-	if mode != "aether" && mode != "tor" && mode != "psiphon" && mode != "lantern" && mode != "mozilla" {
-		return "", errors.New("managed native startup requires Aether, Mozilla, Tor, Psiphon or Lantern mode")
+	if mode != "aether" && mode != "tor" && mode != "psiphon" && mode != "lantern" && mode != "mozilla" && mode != "server" {
+		return "", errors.New("managed native startup requires Aether, Mozilla, Tor, Psiphon, Lantern or a custom server")
 	}
 	return startProxy(mode, "", &nativeOptions{
 		method: method, libraryDir: libraryDir, stateDir: stateDir,
@@ -696,7 +696,7 @@ func (n *nativeCore) stop() {
 
 func verifyModeUpstream(ctx context.Context, mode, address string) (observedExit, error) {
 	verify := verifyLocalUpstream
-	if mode == "aether" {
+	if mode == "aether" || mode == "server" {
 		verify = verifyLocalCarrier
 	}
 	checked, err := verify(ctx, address)

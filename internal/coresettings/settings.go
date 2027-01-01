@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/Nishef1/ktest/internal/connectiondns"
@@ -40,6 +41,12 @@ type Settings struct {
 	LocalDNS         bool   `json:"local_dns"`
 	LocalDNSServer   string `json:"local_dns_server"`
 	Hosts            string `json:"hosts"`
+	Mux              bool   `json:"mux"`
+	MuxConcurrency   int    `json:"mux_concurrency"`
+	Fragment         bool   `json:"fragment"`
+	FragmentPackets  string `json:"fragment_packets"`
+	FragmentLength   string `json:"fragment_length"`
+	FragmentInterval string `json:"fragment_interval"`
 }
 
 func Default() Settings {
@@ -47,6 +54,7 @@ func Default() Settings {
 		Sniffing: true, LogLevel: "warning", DomainResolution: ResolveHosts,
 		LocalProxy: true, LANPort: DefaultLANPort, UDP: true,
 		DirectDNS: DefaultDirectDNS, LocalDNSServer: DefaultLocalDNS,
+		MuxConcurrency: 8, FragmentPackets: "tlshello", FragmentLength: "50-100", FragmentInterval: "10-20",
 	}
 }
 
@@ -78,7 +86,21 @@ func (s Settings) normalized() (Settings, error) {
 	if len(s.LANUser) > 255 || len(s.LANPassword) > 255 {
 		return Settings{}, errors.New("the LAN sharing username and password can have at most 255 characters")
 	}
+	if s.MuxConcurrency < 1 || s.MuxConcurrency > 128 {
+		return Settings{}, errors.New("multiplexing can use 1 to 128 streams per connection")
+	}
 	var err error
+	if s.FragmentPackets != "tlshello" {
+		if s.FragmentPackets, err = normalizeRange(s.FragmentPackets, 1, 100); err != nil {
+			return Settings{}, fmt.Errorf("fragment packets: %w", err)
+		}
+	}
+	if s.FragmentLength, err = normalizeRange(s.FragmentLength, 1, 1500); err != nil {
+		return Settings{}, fmt.Errorf("fragment length: %w", err)
+	}
+	if s.FragmentInterval, err = normalizeRange(s.FragmentInterval, 0, 1000); err != nil {
+		return Settings{}, fmt.Errorf("fragment interval: %w", err)
+	}
 	if s.DirectDNS, err = NormalizeDirectDNS(s.DirectDNS); err != nil {
 		return Settings{}, fmt.Errorf("direct DNS: %w", err)
 	}
@@ -91,6 +113,19 @@ func (s Settings) normalized() (Settings, error) {
 		return Settings{}, err
 	}
 	return s, nil
+}
+
+func normalizeRange(raw string, low, high int) (string, error) {
+	from, to, pair := strings.Cut(strings.ReplaceAll(raw, " ", ""), "-")
+	if !pair {
+		to = from
+	}
+	a, errA := strconv.Atoi(from)
+	b, errB := strconv.Atoi(to)
+	if errA != nil || errB != nil || a < low || b > high || a > b {
+		return "", fmt.Errorf("use a number or a range between %d and %d, such as 10-20", low, high)
+	}
+	return strconv.Itoa(a) + "-" + strconv.Itoa(b), nil
 }
 
 func (s Settings) DirectServer() string {

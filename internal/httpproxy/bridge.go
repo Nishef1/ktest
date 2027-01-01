@@ -18,6 +18,8 @@ import (
 type Server struct {
 	Upstream string
 	Dial     func(context.Context, string, string) (net.Conn, error)
+	Allow    func(user, password string) bool
+	Home     http.Handler
 }
 
 func isLoopback(addr net.Addr) bool {
@@ -29,6 +31,10 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	if !isLoopback(listener.Addr()) {
 		return errors.New("refusing non-loopback HTTP proxy listener")
 	}
+	return s.ServeShared(ctx, listener)
+}
+
+func (s *Server) ServeShared(ctx context.Context, listener net.Listener) error {
 	up, err := net.ResolveTCPAddr("tcp", s.Upstream)
 	if err != nil || up.IP == nil || !up.IP.IsLoopback() || up.Port == 0 {
 		return errors.New("SOCKS5 upstream must be a loopback address")
@@ -140,7 +146,25 @@ func removeHopHeaders(h http.Header) {
 	}
 }
 
+func (s *Server) authorized(r *http.Request) bool {
+	if s.Allow == nil {
+		return true
+	}
+	probe := http.Request{Header: http.Header{"Authorization": r.Header.Values("Proxy-Authorization")}}
+	user, password, ok := probe.BasicAuth()
+	return ok && s.Allow(user, password)
+}
+
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
+	if s.Home != nil && r.Method != http.MethodConnect && (r.URL == nil || !r.URL.IsAbs()) {
+		s.Home.ServeHTTP(w, r)
+		return
+	}
+	if !s.authorized(r) {
+		w.Header().Set("Proxy-Authenticate", `Basic realm="KTest"`)
+		http.Error(w, "username and password required", http.StatusProxyAuthRequired)
+		return
+	}
 	if r.Method == http.MethodConnect {
 		upstream, err := s.socksDial(r.Context(), r.Host)
 		if err != nil {

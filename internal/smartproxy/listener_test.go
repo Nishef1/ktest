@@ -69,7 +69,7 @@ func TestSharedListenerKeepsThePhoneItselfPrivate(t *testing.T) {
 			t.Errorf("%v was not refused: %v", request, got)
 		}
 	}
-	if (ListenerPolicy{LAN: true}).admits(&net.TCPAddr{IP: net.ParseIP("203.0.113.5")}) {
+	if (ListenerPolicy{LAN: true}).Admits(&net.TCPAddr{IP: net.ParseIP("203.0.113.5")}) {
 		t.Error("a public address may use the shared proxy")
 	}
 }

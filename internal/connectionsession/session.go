@@ -96,6 +96,14 @@ func (s *Session) StartSOCKS(address string, policy smartproxy.ListenerPolicy) (
 	return listener.Addr().String(), nil
 }
 
+func (s *Session) StartShared(address, name string, run func(context.Context, net.Listener) error) (string, error) {
+	listener, err := s.listen(address, name, func(l net.Listener) error { return run(s.ctx, l) })
+	if err != nil {
+		return "", err
+	}
+	return listener.Addr().String(), nil
+}
+
 func (s *Session) StartHTTP(address string, dial func(context.Context, string, string) (net.Conn, error)) (string, error) {
 	bridge := &httpproxy.Server{Upstream: s.SOCKS.Addr().String(), Dial: dial}
 	listener, err := s.listen(address, "HTTP", func(l net.Listener) error { return bridge.Serve(s.ctx, l) })

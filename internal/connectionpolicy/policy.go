@@ -108,9 +108,9 @@ func Configure(id string, cfg *smartproxy.Config) {
 		cfg.PreferVerifiedExit = false
 		cfg.RejectExits = true
 		cfg.LocalOnly = true
-	case "aether", "windscribe-aether":
+	case "aether", "windscribe-aether", "server":
 		cfg.ExitRequired = func(string) bool { return true }
-		cfg.FixedExit = id == "aether"
+		cfg.FixedExit = id == "aether" || id == "server"
 	case "psiphon", "tor", "lantern", "mozilla":
 		cfg.ExitOnly = func(string) bool { return true }
 		cfg.FixedExit = true

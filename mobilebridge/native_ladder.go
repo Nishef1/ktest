@@ -45,6 +45,9 @@ func nativeStartupBudget(mode string, o *nativeOptions) time.Duration {
 	if mode == "mozilla" {
 		return 45 * time.Second
 	}
+	if mode == "server" {
+		return 75 * time.Second
+	}
 	if mode == "psiphon" && o.method != "psiphon-warp" {
 		if (o.method == "" || o.method == "auto") && currentViaAetherFirst() {
 			return 15 * time.Minute

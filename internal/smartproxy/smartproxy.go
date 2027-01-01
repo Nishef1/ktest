@@ -662,7 +662,7 @@ func (p *Proxy) ServeWith(ctx context.Context, l net.Listener, policy ListenerPo
 			}
 			return err
 		}
-		if !policy.admits(c.RemoteAddr()) {
+		if !policy.Admits(c.RemoteAddr()) {
 			_ = c.Close()
 			continue
 		}

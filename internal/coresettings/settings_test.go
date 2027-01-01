@@ -17,6 +17,10 @@ func TestEmptyInputGivesDefaults(t *testing.T) {
 
 func TestInvalidSettingsAreRejected(t *testing.T) {
 	for raw, want := range map[string]string{
+		`{"mux_concurrency":0}`:                     "multiplexing",
+		`{"fragment_length":"90-10"}`:               "fragment length",
+		`{"fragment_interval":"a"}`:                 "fragment interval",
+		`{"fragment_packets":"all"}`:                "fragment packets",
 		`{"log_level":"loud"}`:                      "log level",
 		`{"domain_resolution":"maybe"}`:             "domain resolution",
 		`{"lan_port":80}`:                           "LAN sharing port",

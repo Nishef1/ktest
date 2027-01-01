@@ -18,7 +18,7 @@ type ListenerPolicy struct {
 	LAN      bool
 }
 
-func (l ListenerPolicy) admits(peer net.Addr) bool {
+func (l ListenerPolicy) Admits(peer net.Addr) bool {
 	if !l.LAN {
 		return true
 	}

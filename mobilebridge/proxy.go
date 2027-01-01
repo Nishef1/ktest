@@ -342,6 +342,8 @@ func launchSessionCore(ctx context.Context, mode string, native *nativeOptions) 
 	switch {
 	case mode == "lantern":
 		managed, err = launchLanternManaged(ctx, *native)
+	case mode == "server":
+		managed, err = launchServerManaged(ctx, *native)
 	case mode == "mozilla":
 		managed, err = launchMozillaManaged(ctx, *native)
 	case mode == "aether" && native.profile == nil:
@@ -451,7 +453,7 @@ func startProxyConfigured(mode, upstream string, native *nativeOptions, localDir
 	// every cold network. The actual requested connection drives discovery.
 	switch mode {
 	case "balanced", "fast", "aether", "sni-spoof":
-	case "psiphon", "tor", "lantern", "mozilla":
+	case "psiphon", "tor", "lantern", "mozilla", "server":
 		if native == nil {
 			return "", errors.New("this mode requires its managed native backend")
 		}

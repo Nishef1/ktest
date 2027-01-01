@@ -134,7 +134,7 @@ func TestBusyLANPortDoesNotStopTheConnection(t *testing.T) {
 
 func TestConfigureCoreKeepsTheOldSettingsAfterAnError(t *testing.T) {
 	defer func() { _ = ConfigureCore("", "") }()
-	good, _ := json.Marshal(coresettings.Settings{Sniffing: false, LogLevel: "info", DomainResolution: "none", LANPort: 20000})
+	good, _ := json.Marshal(coresettings.Settings{Sniffing: false, LogLevel: "info", DomainResolution: "none", LANPort: 20000, MuxConcurrency: 8, FragmentPackets: "tlshello", FragmentLength: "1-2", FragmentInterval: "1-2"})
 	if err := ConfigureCore(string(good), ""); err != nil {
 		t.Fatal(err)
 	}
