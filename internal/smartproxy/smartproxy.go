@@ -815,6 +815,11 @@ func (p *Proxy) handleWith(ctx context.Context, client net.Conn, policy Listener
 	var records *recordWatch
 	if win.tls && p.localRoute(win.path) {
 		records = &recordWatch{Conn: win.conn, wait: p.cfg.CutTimeout}
+		records.onCut = func() {
+			if ctx.Err() == nil {
+				p.observeCut(ctx, host, port, win.path, serverAddress(win.conn))
+			}
+		}
 		if address := serverAddress(win.conn); p.trickRoute(win.path) {
 			records.whole = func() { p.noteWhole(address) }
 		}
@@ -828,7 +833,6 @@ func (p *Proxy) handleWith(ctx context.Context, client net.Conn, policy Listener
 		return
 	}
 	if records != nil && records.cut.Load() {
-		p.observeCut(ctx, host, port, win.path, serverAddress(win.conn))
 		return
 	}
 	p.observeRelay(ctx, host, port, win.path, result)

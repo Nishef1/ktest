@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -127,7 +128,8 @@ internal fun SpeedPage(preferences: SharedPreferences, connected: Boolean) {
 @Composable
 private fun SpeedValue(label: String, value: String, modifier: Modifier) {
     val colors = LocalNoirColors.current
-    Column(modifier.glassCard(CircleShape).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.glassCard(CircleShape).heightIn(min = 54.dp).padding(vertical = 8.dp), verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, color = colors.textSecondary, fontSize = if (value.isBlank()) 15.sp else 12.sp, maxLines = 1)
         if (value.isNotBlank()) Text(value, color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }

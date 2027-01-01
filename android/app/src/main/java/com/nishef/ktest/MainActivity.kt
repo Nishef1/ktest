@@ -575,9 +575,12 @@ private fun KTestApp(appState: KTestActivityState, appTheme: AppTheme, onThemeCh
     val serverSubtitle = if (ownServer) servers.subtitle(shownMethod) else protocolSubtitle(activeMode, shownMethod)
     var connectionPing by remember(proxySnapshot.connectedAt) { mutableLongStateOf(0L) }
     if (tab == TAB_CONNECT && running && connectLook.connected) WhileVisible {
+        var failures = 0
         while (isActive) {
-            connectionPing = withContext(Dispatchers.IO) { Mobilebridge.connectionPing() }
-            delay(30_000L)
+            val measured = withContext(Dispatchers.IO) { Mobilebridge.connectionPing() }
+            failures = if (measured > 0L) 0 else failures + 1
+            if (measured > 0L || failures > 1) connectionPing = measured
+            delay(if (failures == 1) 5_000L else 30_000L)
         }
     }
     val serverPing = when {

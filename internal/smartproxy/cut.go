@@ -26,6 +26,7 @@ type recordWatch struct {
 	quiet *time.Timer
 	armed atomic.Bool
 	whole func()
+	onCut func()
 	head  [5]byte
 	have  int
 	left  int
@@ -71,7 +72,9 @@ func (w *recordWatch) Read(b []byte) (int, error) {
 		w.whole = nil
 	}
 	if mid && errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, syscall.ETIMEDOUT) && w.read >= deadMinRead && w.read < wholeBytes {
-		w.cut.Store(true)
+		if w.cut.CompareAndSwap(false, true) && w.onCut != nil {
+			w.onCut()
+		}
 	}
 	return n, err
 }
