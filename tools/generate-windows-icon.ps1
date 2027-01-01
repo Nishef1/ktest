@@ -34,13 +34,14 @@ function New-IconBitmap([int]$size) {
         } finally { $tilePath.Dispose() }
 
         $unit = $size / 72.0
-        $weight = $unit * $(if ($size -le 48) { 10.0 } else { 8.5 })
+        $weight = $unit * $(if ($size -le 48) { 10.0 } else { 9.0 })
+        $wallEnd = if ($size -le 48) { 5.0 } else { 7.0 }
         function ConvertTo-IconPoint([double]$x, [double]$y) {
             [Drawing.PointF]::new(($x - 18) * $unit, ($y - 18) * $unit)
         }
         $stem = [Drawing.Pen]::new([Drawing.Color]::FromArgb(255, 244, 250, 252), $weight)
         $accent = [Drawing.Drawing2D.LinearGradientBrush]::new(
-            (ConvertTo-IconPoint 44 29), (ConvertTo-IconPoint 75 78),
+            (ConvertTo-IconPoint 29 30), (ConvertTo-IconPoint 78 78),
             [Drawing.Color]::FromArgb(255, 94, 242, 196),
             [Drawing.Color]::FromArgb(255, 63, 194, 245))
         $arm = [Drawing.Pen]::new($accent, $weight)
@@ -50,11 +51,11 @@ function New-IconBitmap([int]$size) {
                 $pen.EndCap = [Drawing.Drawing2D.LineCap]::Round
                 $pen.LineJoin = [Drawing.Drawing2D.LineJoin]::Round
             }
-            $graphics.DrawLine($stem, (ConvertTo-IconPoint 39 35), (ConvertTo-IconPoint 39 73))
-            $graphics.DrawLine($arm, (ConvertTo-IconPoint 49 54.5), (ConvertTo-IconPoint 69 34.5))
+            $graphics.DrawLine($stem, (ConvertTo-IconPoint 42 35), (ConvertTo-IconPoint 42 (35 + $wallEnd)))
+            $graphics.DrawLine($stem, (ConvertTo-IconPoint 42 (73 - $wallEnd)), (ConvertTo-IconPoint 42 73))
+            $graphics.DrawLine($arm, (ConvertTo-IconPoint 34 54), (ConvertTo-IconPoint 54 54))
             $graphics.DrawLines($arm, [Drawing.PointF[]]@(
-                (ConvertTo-IconPoint 56 34.5), (ConvertTo-IconPoint 69 34.5), (ConvertTo-IconPoint 69 47.5)))
-            $graphics.DrawLine($arm, (ConvertTo-IconPoint 55.5 48.5), (ConvertTo-IconPoint 70 73))
+                (ConvertTo-IconPoint 73 35), (ConvertTo-IconPoint 54 54), (ConvertTo-IconPoint 73 73)))
         } finally {
             $arm.Dispose()
             $accent.Dispose()

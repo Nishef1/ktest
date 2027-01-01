@@ -2,10 +2,10 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M39,35L39,73"
-        android:strokeWidth="8.5" android:strokeLineCap="round"
+    <path android:pathData="M42,35L42,42M42,66L42,73"
+        android:strokeWidth="9" android:strokeLineCap="round"
         android:strokeLineJoin="round" android:strokeColor="#FFFFFFFF" />
-    <path android:pathData="M49,54.5L69,34.5M56,34.5L69,34.5L69,47.5M55.5,48.5L70,73"
-        android:strokeWidth="8.5" android:strokeLineCap="round"
+    <path android:pathData="M34,54L54,54M73,35L54,54L73,73"
+        android:strokeWidth="9" android:strokeLineCap="round"
         android:strokeLineJoin="round" android:strokeColor="#FFFFFFFF" />
 </vector>
